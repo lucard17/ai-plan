@@ -1,0 +1,192 @@
+// Package main is the server half of the proof plugin: a trusted gateway in front of plan's shared service.
+//
+// The browser never talks to plan directly. Every request under /plugins/ai-plan/plan/* is proxied to plan with
+// x-service-key (the gateway secret) and x-acting-* (who the Mattermost user is). Identity comes from Mattermost:
+// the Mattermost-User-Id header that the Mattermost server sets for authenticated plugin requests. plan's page in an
+// iframe sends "Authorization: Bearer <token>" (its shell protocol); the token it gets is a short-lived HMAC ticket minted
+// here by /token, so a request that Mattermost did not authenticate (for example because it could not parse that bearer)
+// can still be tied to a user — but only by a ticket this plugin signed.
+package main
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin"
+)
+
+type configuration struct {
+	PlanURL    string
+	ServiceKey string
+}
+
+type Plugin struct {
+	plugin.MattermostPlugin
+	mu     sync.RWMutex
+	cfg    configuration
+	secret []byte // signs tickets; per process, so a restart logs pages out (they ask again)
+}
+
+const ticketTTL = 10 * time.Minute
+
+func (p *Plugin) OnActivate() error {
+	p.secret = make([]byte, 32)
+	_, err := rand.Read(p.secret)
+	return err
+}
+
+func (p *Plugin) OnConfigurationChange() error {
+	var c configuration
+	if err := p.API.LoadPluginConfiguration(&c); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.cfg = c
+	p.mu.Unlock()
+	return nil
+}
+
+func (p *Plugin) config() configuration { p.mu.RLock(); defer p.mu.RUnlock(); return p.cfg }
+
+func (p *Plugin) sign(uid string, exp int64) string {
+	m := hmac.New(sha256.New, p.secret)
+	fmt.Fprintf(m, "%s.%d", uid, exp)
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (p *Plugin) mint(uid string) string {
+	exp := time.Now().Add(ticketTTL).Unix()
+	return fmt.Sprintf("aiplan.%s.%d.%s", uid, exp, p.sign(uid, exp))
+}
+
+func (p *Plugin) verify(tok string) string {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 4 || parts[0] != "aiplan" || !model.IsValidId(parts[1]) {
+		return ""
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return ""
+	}
+	if !hmac.Equal([]byte(p.sign(parts[1], exp)), []byte(parts[3])) {
+		return ""
+	}
+	return parts[1]
+}
+
+// who: the Mattermost-authenticated user, else the user of a valid ticket. Records how, for the proof page.
+func (p *Plugin) who(r *http.Request) (string, string) {
+	if uid := r.Header.Get("Mattermost-User-Id"); uid != "" {
+		return uid, "mattermost"
+	}
+	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		if uid := p.verify(b); uid != "" {
+			return uid, "ticket"
+		}
+	}
+	return "", ""
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/token":
+		uid := r.Header.Get("Mattermost-User-Id") // a ticket is only ever minted for a Mattermost session
+		if uid == "" {
+			http.Error(w, "", http.StatusUnauthorized)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"token": p.mint(uid)})
+	case r.URL.Path == "/whoami":
+		uid, how := p.who(r)
+		if uid == "" {
+			http.Error(w, "", http.StatusUnauthorized)
+			return
+		}
+		u, appErr := p.API.GetUser(uid)
+		if appErr != nil {
+			http.Error(w, "", http.StatusUnauthorized)
+			return
+		}
+		writeJSON(w, 200, map[string]string{"id": u.Id, "username": u.Username, "email": u.Email, "roles": u.Roles, "via": how})
+	case r.URL.Path == "/plan" || strings.HasPrefix(r.URL.Path, "/plan/"):
+		p.proxy(w, r)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
+	c := p.config()
+	target, err := url.Parse(c.PlanURL)
+	if err != nil || c.PlanURL == "" || len(c.ServiceKey) < 32 {
+		http.Error(w, "ai-plan: plan service URL / key not configured", http.StatusServiceUnavailable)
+		return
+	}
+	uid, _ := p.who(r)
+	var u *model.User
+	if uid != "" {
+		if got, appErr := p.API.GetUser(uid); appErr == nil && got.DeleteAt == 0 && !got.IsBot {
+			u = got
+		}
+	}
+	// Over the plugin RPC the request arrives without a usable Content-Length: buffer the (small, capped) body so plan gets it whole.
+	body, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+	if err != nil {
+		http.Error(w, "", http.StatusBadRequest)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	rp := &httputil.ReverseProxy{Rewrite: func(pr *httputil.ProxyRequest) {
+		pr.SetURL(target)
+		pr.Out.URL.Path = strings.TrimSuffix(target.Path, "/") + strings.TrimPrefix(r.URL.Path, "/plan")
+		pr.Out.URL.RawPath = ""
+		h := pr.Out.Header
+		// the gateway owns these: anything the client sent is dropped
+		for k := range h {
+			lk := strings.ToLower(k)
+			if strings.HasPrefix(lk, "x-acting-") || strings.HasPrefix(lk, "x-bridge-") || lk == "x-service-key" ||
+				lk == "authorization" || lk == "cookie" || strings.HasPrefix(lk, "mattermost-") {
+				h.Del(k)
+			}
+		}
+		h.Set("x-service-key", c.ServiceKey)
+		if u != nil {
+			h.Set("x-acting-user-id", u.Id)
+			name := strings.TrimSpace(u.FirstName + " " + u.LastName)
+			if name == "" {
+				name = u.Username
+			}
+			h.Set("x-acting-user-name", url.PathEscape(name))
+			h.Set("x-acting-user-email", u.Email)
+			roles := []string{}
+			if u.IsSystemAdmin() {
+				roles = append(roles, "admin")
+			}
+			h.Set("x-acting-roles", strings.Join(roles, ","))
+		}
+	}}
+	rp.ServeHTTP(w, r)
+}
+
+func main() { plugin.ClientMain(&Plugin{}) }

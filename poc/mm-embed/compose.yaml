@@ -1,0 +1,54 @@
+# Proof stand: can plan's web UI live inside Mattermost? Disposable: all data in tmpfs, `down.sh` wipes it.
+# Bound to 127.0.0.1 only. Start: ./up.sh   Stop: ./down.sh
+# Topology (= the bootstrap order): plan-db -> plan (service, no published port) <- Mattermost plugin (trusted gateway) <- browser.
+name: aiplan-poc
+services:
+  db:                     # Mattermost's own database
+    image: postgres:17-alpine
+    mem_limit: 512m
+    environment: {POSTGRES_USER: mmuser, POSTGRES_PASSWORD: mmuser-poc, POSTGRES_DB: mattermost}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"], interval: 2s, retries: 30}
+  plan-db:                # step 1: Postgres for plan
+    image: postgres:16-alpine
+    mem_limit: 256m
+    environment: {POSTGRES_USER: plan, POSTGRES_PASSWORD: plan-poc, POSTGRES_DB: plan}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U plan -d plan"], interval: 2s, retries: 30}
+  plan:                   # step 2: plan shared service; reachable only from this network (the plugin), like behind any gateway
+    image: node:22.14.0-alpine3.21
+    mem_limit: 256m
+    depends_on: {plan-db: {condition: service_healthy}}
+    working_dir: /opt/plan
+    volumes: ["${PLAN_SRC:?PLAN_SRC=path to plan.d}:/opt/plan/bin/plan.d:ro", "./data:/data:ro"]
+    environment:
+      PLAN_DB: postgres://plan:plan-poc@plan-db:5432/plan
+      PLAN_PG_URL: postgres://plan:plan-poc@plan-db:5432/plan
+      PLAN_SERVICE_KEY: ${PLAN_SERVICE_KEY:?}
+      PLAN_URL: ""        # no remote: never talk to any other plan server
+      PLAN_MIGRATE: auto
+      TZ: Europe/Moscow
+      NODE_NO_WARNINGS: "1"
+    command: ["node", "/opt/plan/bin/plan.d/plan.mjs", "serve", "--shared", "--host", "0.0.0.0", "--port", "7400"]
+  app:                    # step 3: Mattermost with the plugin
+    image: mattermost/mattermost-team-edition:12.1.0
+    mem_limit: 2g
+    depends_on: {db: {condition: service_healthy}}
+    ports: ["127.0.0.1:${AIPLAN_POC_PORT:-8077}:8065"]
+    tmpfs: ["/mattermost/data:uid=2000,gid=2000", "/mattermost/logs:uid=2000,gid=2000",
+            "/mattermost/plugins:uid=2000,gid=2000,exec", "/mattermost/client/plugins:uid=2000,gid=2000"]
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mmuser:mmuser-poc@db:5432/mattermost?sslmode=disable&connect_timeout=10
+      MM_SERVICESETTINGS_SITEURL: http://127.0.0.1:${AIPLAN_POC_PORT:-8077}
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      MM_RATELIMITSETTINGS_ENABLE: "false"
+      MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
+      MM_LOGSETTINGS_CONSOLELEVEL: "ERROR"
+      MM_TEAMSETTINGS_ENABLEOPENSERVER: "false"
+      MM_PLUGINSETTINGS_ENABLE: "true"
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: "true"
+    healthcheck: {test: ["CMD", "/mattermost/bin/mmctl", "--local", "system", "status"], interval: 3s, retries: 60}
+networks:
+  default:
+    ipam: {config: [{subnet: "${AIPLAN_POC_SUBNET:-10.217.77.0/28}"}]}

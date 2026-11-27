@@ -1,0 +1,17 @@
+{
+  "id": "ai-plan",
+  "name": "ai-plan (proof)",
+  "description": "Proof of concept: plan's Gantt and lists inside Mattermost, the plugin as plan's trusted gateway.",
+  "version": "0.0.1",
+  "min_server_version": "10.0.0",
+  "server": {"executables": {"linux-amd64": "server/dist/plugin-linux-amd64"}},
+  "webapp": {"bundle_path": "webapp/main.js"},
+  "settings_schema": {
+    "settings": [
+      {"key": "PlanURL", "display_name": "plan service URL", "type": "text", "default": "http://plan:7400",
+       "help_text": "Base URL of the plan shared service, reachable from the Mattermost server only."},
+      {"key": "ServiceKey", "display_name": "plan service key", "type": "text", "secret": true,
+       "help_text": "PLAN_SERVICE_KEY of the plan service (32+ chars)."}
+    ]
+  }
+}
