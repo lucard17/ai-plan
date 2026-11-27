@@ -84,7 +84,7 @@ const panelWant = () => LS.get(PANEL_W.key) ?? LS.get("plan.stageW") ?? PANEL_W.
 function stageCtl(root, stage, state) {
     const body = h("div", { class: "sc", "data-keep": "panel" });
     body.panelState = state; // the panel knows the screen state: after a write from the page (event fix) — state.refresh() updates the view
-    const rz = h("div", { class: "rz", title: "panel width — drag with the mouse; double click — default" });
+    const rz = h("div", { class: "rz", title: T("panel width — drag with the mouse; double click — default") });
     stage.removeAttribute("data-keep");
     stage.append(rz, body);
     body.addEventListener("scroll", () => body.querySelector(".ph")?.classList.toggle("stuck", body.scrollTop > 0));
@@ -132,7 +132,7 @@ function stageCtl(root, stage, state) {
         state.stageFull = !!on;
         stage.classList.toggle("full", state.stageFull);
         const b = body.querySelector(".ph .fs");
-        if (b) { b.title = state.stageFull ? "back to the panel (Esc)" : "expand to the whole page"; b.setAttribute("aria-pressed", String(state.stageFull)); }
+        if (b) { b.title = state.stageFull ? T("back to the panel (Esc)") : T("expand to the whole page"); b.setAttribute("aria-pressed", String(state.stageFull)); }
         layout();
     };
     body.toggleFull = () => setFull(!state.stageFull);
@@ -316,7 +316,7 @@ function stageRefs(text, plans, view, c) {
         if (m.index > at) out.push(text.slice(at, m.index));
         // <plan>/Q-<n> — a question (no stage key of this form is created): the "Questions" screen at its card
         const q = /^Q-([1-9]\d{0,8})$/.exec(m[2]);
-        out.push(q ? h("a", { class: "sref qref", href: `${B(view)}/questions#q-${encodeURIComponent(m[1])}-${q[1]}`, title: `question ${m[0]}` }, m[0]) : stageLink(view, c, m[1], m[2], { class: "sref" }, m[0]));
+        out.push(q ? h("a", { class: "sref qref", href: `${B(view)}/questions#q-${encodeURIComponent(m[1])}-${q[1]}`, title: `${T("question ")}${m[0]}` }, m[0]) : stageLink(view, c, m[1], m[2], { class: "sref" }, m[0]));
         at = m.index + m[0].length;
     }
     if (at < text.length) out.push(text.slice(at));
@@ -327,18 +327,18 @@ function stageRefs(text, plans, view, c) {
 // a stage of another plan (input — view.external, output — i.outs) — marked with the plan: the key in full form <plan>/<key>, the plan — in the tooltip
 function flowRow(k, every, c) {
     const x = every.get(k), view = c.view;
-    if (!x) return h("div", { class: "fr gone", title: "the stage is not in the plan" }, h("code", {}, k));
+    if (!x) return h("div", { class: "fr gone", title: T("the stage is not in the plan") }, h("code", {}, k));
     const st = STATUS[x.status] ?? STATUS.plan;
     const color = x.waitingOwner ? "#fbbf24" : x.waitingExternal ? "#93c5fd" : view.tracks?.find((t) => t.key === x.track)?.color ?? x.color ?? "var(--muted)";
-    const label = x.dropped ? "dropped" : x.waitingOwner ? "waits for a decision" : x.waitingExternal ? "waits for something external" : st.label;
+    const label = x.dropped ? T("dropped") : x.waitingOwner ? T("waits for a decision") : x.waitingExternal ? T("waits for something external") : st.label;
     const [plan, ...kk] = c.idOf(x).split("/");
     const other = !view.groups && plan !== view.plan;
-    return stageLink(view, c, plan, kk.join("/"), { class: `fr${other ? " xp" : ""}`, "data-key": x.key, title: `${c.idOf(x)} — ${x.title}${other ? ` · plan «${x.planTitle ?? plan}»` : ""}${x.unavailable ? " · link unavailable: sets no dates" : ""}` },
+    return stageLink(view, c, plan, kk.join("/"), { class: `fr${other ? " xp" : ""}`, "data-key": x.key, title: `${c.idOf(x)} — ${x.title}${other ? `${T(" · plan «")}${x.planTitle ?? plan}»` : ""}${x.unavailable ? T(" · link unavailable: sets no dates") : ""}` },
         h("span", { class: "dot", style: `color:${color}` }, st.mark), h("code", {}, view.groups || other ? c.idOf(x) : x.key),
-        h("span", { class: "ft" }, x.title), h("span", { class: "fd" }, `${x.parked ? parkText(x) : `${fmtS(x.start)}–${fmtS(x.end)}`} · ${label}${x.unavailable ? " · unavailable" : ""}`)); // parked — "≈ N" instead of dates
+        h("span", { class: "ft" }, x.title), h("span", { class: "fd" }, `${x.parked ? parkText(x) : `${fmtS(x.start)}–${fmtS(x.end)}`} · ${label}${x.unavailable ? T(" · unavailable") : ""}`)); // parked — "≈ N" instead of dates
 }
 // an unavailable cross-plan target: the key without a link, with a note (for a reader who cannot see the target's plan — without the key)
-const naRow = (y) => h("div", { class: "fr gone na", title: y.why ? `unavailable: ${y.why}` : "target unavailable: sets no dates" }, h("code", {}, y.key ?? "a stage of another plan"), h("span", { class: "ft" }, `unavailable${y.why ? ` — ${y.why}` : ""}`));
+const naRow = (y) => h("div", { class: "fr gone na", title: y.why ? `${T("unavailable: ")}${y.why}` : T("target unavailable: sets no dates") }, h("code", {}, y.key ?? T("a stage of another plan")), h("span", { class: "ft" }, `${T("unavailable")}${y.why ? ` — ${y.why}` : ""}`));
 const flowBlock = (title, rows, cls) => h("div", { class: `flow ${cls}` }, h("div", { class: "fh" }, title), rows.length ? rows : h("div", { class: "fr none" }, "—"));
 // a link to a "slicing" input: id — a stage key of its own plan or <plan>/<key> of a cross-plan target; the same stageLink as the links
 // of "Inputs" (ui/gantt.js clicks): a click switches the panel to its own stage or goes to the target's plan; id — a code text node, keys are validated by the core
@@ -368,7 +368,7 @@ function loadMermaid() {
         const sc = document.createElement("script");
         sc.src = `${v.base}/${v.mermaid}`; sc.async = true; sc.dataset.plan = "mermaid"; sc.nonce = typeof PLAN_NONCE === "string" ? PLAN_NONCE : ""; // CSP: a script — only with the page nonce (core.mjs, cspOf)
         sc.onload = ready;
-        sc.onerror = () => { MMD.load = null; sc.remove(); rej(new Error("mermaid script not received")); };
+        sc.onerror = () => { MMD.load = null; sc.remove(); rej(new Error(T("mermaid script not received"))); };
         document.head.append(sc);
     }));
 }
@@ -379,7 +379,7 @@ async function mermaidSvg(m, src) {
     try {
         const { svg } = await m.render(id, src);
         const el = MD.svg.sanitize(svg, SVG_PURIFY).firstElementChild;
-        if (el?.nodeName.toLowerCase() !== "svg") throw new Error("empty diagram");
+        if (el?.nodeName.toLowerCase() !== "svg") throw new Error(T("empty diagram"));
         if (MMD.cache.size >= 50) MMD.cache.delete(MMD.cache.keys().next().value);
         MMD.cache.set(src, el);
         return el;
@@ -396,11 +396,11 @@ function mermaidBlocks(box) {
         const src = code.textContent, hit = MMD.cache.get(src);
         // from the cache — at once, in the same turn: a redraw on poll does not change the panel height, and the scroll (mount) lands in place
         if (hit) mmdPut(holder, hit);
-        else if (!vendor()) holder.append(h("div", { class: "mmd-note" }, "the diagram is on the aiplan serve page; here is its source"));
+        else if (!vendor()) holder.append(h("div", { class: "mmd-note" }, T("the diagram is on the aiplan serve page; here is its source")));
         else jobs.push({ holder, pre, src });
     }
     if (!jobs.length) return;
-    const fail = (j, e) => j.holder.replaceChildren(j.pre, h("div", { class: "mmd-err" }, `diagram not parsed: ${String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")}`));
+    const fail = (j, e) => j.holder.replaceChildren(j.pre, h("div", { class: "mmd-err" }, `${T("diagram not parsed: ")}${String(e?.message ?? e).split("\n").filter(Boolean).slice(0, 3).join(" ")}`));
     (async () => {
         let m;
         try { m = await loadMermaid(); } catch (e) { for (const j of jobs) if (j.holder.isConnected) fail(j, e); return; }
@@ -423,13 +423,13 @@ function panelCtx(view, opts = {}) {
     // permanent link — by the stage uid (/s/<uuid>: survives renaming the plan and the stage); without a uid — by the current address
     const linkOf = (i) => { if (i.uid) return `${shareBase(view)}/s/${i.uid}`; const [pl, ...k] = idOf(i).split("/"); return `${shareBase(view)}/p/${encodeURIComponent(pl)}#${k.join("/")}`; };
     const when = (i) => (i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : i.parked ? parkText(i) : "—");
-    const mdOf = (i) => [`**${idOf(i)}** — ${i.title}`, `status: ${i.waitingOwner ? "waits for a decision" : i.waitingExternal ? "waits for something external" : STATUS[i.status]?.label ?? i.status}` +
-        ` · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.days != null ? ` · ${i.days} working days` : ""}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`,
-        i.why ? `reason: ${i.why}` : null, i.mr?.length ? `MR: ${i.mr.map((m) => { const [r, n] = m.split("!"); return view.mrUrl ? `[${m}](${view.mrUrl.replace("{repo}", r).replace("{n}", n)})` : m; }).join(", ")}` : null,
-        i.now ? `remaining: ${i.now.text}${nowWhen(i.now)}` : null,
+    const mdOf = (i) => [`**${idOf(i)}** — ${i.title}`, `${T("status: ")}${i.waitingOwner ? T("waits for a decision") : i.waitingExternal ? T("waits for something external") : STATUS[i.status]?.label ?? i.status}` +
+        ` · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.days != null ? ` · ${i.days}${T(" working days")}` : ""}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`,
+        i.why ? `${T("reason: ")}${i.why}` : null, i.mr?.length ? `MR: ${i.mr.map((m) => { const [r, n] = m.split("!"); return view.mrUrl ? `[${m}](${view.mrUrl.replace("{repo}", r).replace("{n}", n)})` : m; }).join(", ")}` : null,
+        i.now ? `${T("remaining: ")}${i.now.text}${nowWhen(i.now)}` : null,
         // slicing: open inputs that end after the stage — in the same form as in "Hanging"
-        i.cut?.length ? `slicing: ${i.cut.map((n) => `waits ${n.id} (forecast ${fmtS(n.end)})`).join(", ")}` : null,
-        i.note ? `\n${i.note}` : null, i.effect ? `effect: ${i.effect}` : null, `\n${linkOf(i)}`].filter(Boolean).join("\n");
+        i.cut?.length ? `${T("slicing: ")}${i.cut.map((n) => `${T("waits ")}${n.id}${T(" (forecast ")}${fmtS(n.end)})`).join(", ")}` : null,
+        i.note ? `\n${i.note}` : null, i.effect ? `${T("effect: ")}${i.effect}` : null, `\n${linkOf(i)}`].filter(Boolean).join("\n");
     return { view, people, byKey: new Map([...(view.items ?? []), ...(view.external ?? [])].map((i) => [i.key, i])), idOf, linkOf, mdOf, ...opts };
 }
 
@@ -448,7 +448,7 @@ function fixCtl(side, i, c, e) {
     const busy = FIXUI.busy.has(uid);
     const key = (k) => `${uid} ${k}`;
     const val = (k) => FIXUI.d.get(key(k)) ?? "";
-    const op0 = ann ? "restore" : "annul";
+    const op0 = ann ? T("restore") : "annul";
     const radio = (op, label) => h("label", {},
         h("input", { type: "radio", name: `fx-${uid}`, "data-ff": "op", value: op, checked: (val("op") || op0) === op ? "" : null, disabled: busy ? "" : null, onchange: (ev) => FIXUI.d.set(key("op"), ev.target.value) }),
         ` ${label}`);
@@ -456,12 +456,12 @@ function fixCtl(side, i, c, e) {
         if (FIXUI.busy.has(uid)) return;
         const fail = (m) => { FIXUI.err.set(uid, m); FIXUI.open.add(uid); fillPanel(side, i, c); };
         const why = val("why").trim();
-        if (!why) return fail("a reason is needed — a fix is not recorded without one");
+        if (!why) return fail(T("a reason is needed — a fix is not recorded without one"));
         const op = val("op") || op0;
         const body = { ev: op, why };
         if (op === "at") {
             const at = val("at").trim();
-            if (!at) return fail("a date is needed — «another time» cannot be recorded without one");
+            if (!at) return fail(T("a date is needed — «another time» cannot be recorded without one"));
             body.at = at;
         }
         FIXUI.busy.add(uid); FIXUI.err.delete(uid); fillPanel(side, i, c);
@@ -474,13 +474,13 @@ function fixCtl(side, i, c, e) {
         side.panelState?.refresh?.();
     };
     return h("details", { class: "fxf", open: FIXUI.open.has(uid) ? "" : null, ontoggle: (ev) => { if (ev.currentTarget.open) FIXUI.open.add(uid); else FIXUI.open.delete(uid); } },
-        h("summary", { "data-act": "fix" }, "fix"),
-        radio("annul", "annul"),
-        ann ? radio("restore", "restore") : null,
-        radio("at", "another time"),
-        h("input", { type: "date", "data-ff": "at", "aria-label": "new event time", value: val("at"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("at"), ev.target.value) }),
-        h("input", { "data-ff": "why", type: "text", placeholder: "why (required)", value: val("why"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("why"), ev.target.value) }),
-        h("button", { class: "fxgo", type: "button", "data-act": "fix-go", disabled: busy ? "" : null, onclick: () => { send(); } }, "record the fix"),
+        h("summary", { "data-act": T("fix") }, "fix"),
+        radio(T("annul"), "annul"),
+        ann ? radio(T("restore"), "restore") : null,
+        radio("at", T("another time")),
+        h("input", { type: "date", "data-ff": "at", "aria-label": T("new event time"), value: val("at"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("at"), ev.target.value) }),
+        h("input", { "data-ff": "why", type: "text", placeholder: T("why (required)"), value: val("why"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("why"), ev.target.value) }),
+        h("button", { class: "fxgo", type: "button", "data-act": "fix-go", disabled: busy ? "" : null, onclick: () => { send(); } }, T("record the fix")),
         FIXUI.err.has(uid) ? h("div", { class: "err", role: "alert" }, FIXUI.err.get(uid)) : null);
 }
 
@@ -494,27 +494,27 @@ function fillPanel(side, i, c) {
     side.innerHTML = "";
     const st = STATUS[i.status] ?? STATUS.plan;
     // the header is sticky: title, id, copy, ✕ and the status on one line stay on top, the description and journal scroll under it
-    const stLine = i.waitingOwner ? ["waits for a decision", "#fbbf24"] : i.waitingExternal ? ["waits for something external", "#93c5fd"] : [st.label, "var(--soft)"];
-    put(side, h("div", { class: "ph" }, h("span", { class: "x", onclick: c.onClose, title: "close (Esc)" }, "✕"),
-            side.toggleFull ? h("button", { class: "fs", type: "button", onclick: () => side.toggleFull(), title: side.isFull() ? "back to the panel (Esc)" : "expand to the whole page", "aria-pressed": String(side.isFull()) }, "⛶") : null,
+    const stLine = i.waitingOwner ? [T("waits for a decision"), "#fbbf24"] : i.waitingExternal ? [T("waits for something external"), "#93c5fd"] : [st.label, "var(--soft)"];
+    put(side, h("div", { class: "ph" }, h("span", { class: "x", onclick: c.onClose, title: T("close (Esc)") }, "✕"),
+            side.toggleFull ? h("button", { class: "fs", type: "button", onclick: () => side.toggleFull(), title: side.isFull() ? T("back to the panel (Esc)") : T("expand to the whole page"), "aria-pressed": String(side.isFull()) }, "⛶") : null,
             h("h2", { title: i.title }, i.title),
-            h("div", { class: "ids" }, h("code", {}, idOf(i)), copyBtn("⧉ id", idOf(i)), copyBtn("⧉ link", () => linkOf(i)), copyBtn("⧉ markdown", () => mdOf(i), "copy the stage card: id, status, dates, MR, description, link")),
+            h("div", { class: "ids" }, h("code", {}, idOf(i)), copyBtn("⧉ id", idOf(i)), copyBtn(T("⧉ link"), () => linkOf(i)), copyBtn("⧉ markdown", () => mdOf(i), T("copy the stage card: id, status, dates, MR, description, link"))),
             h("div", { class: "stline", style: `color:${stLine[1]}`, title: i.why ?? stLine[0] }, `${st.mark} ${stLine[0]} · ${i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`}${i.why && (i.waitingOwner || i.waitingExternal) ? ` · ${i.why}` : ""}`)),
         c.notice ? h("div", { class: "gonote" }, c.notice) : null,
-        i.note ? mdNode(i.note, view, c) : h("div", { class: "desc miss" }, "no context: what this is, why, when it is done — only the session that runs the stage knows"));
+        i.note ? mdNode(i.note, view, c) : h("div", { class: "desc miss" }, T("no context: what this is, why, when it is done — only the session that runs the stage knows")));
     const dl = h("dl", {},
-        h("dt", {}, "status"), h("dd", {}, i.waitingOwner ? ["waits for a decision — ", mdInline(i.why, view, c)] : i.waitingExternal ? ["waits for something external — ", mdInline(i.why, view, c)] : st.label),
-        h("dt", {}, "assignee"), h("dd", {}, (i.who && people.get(i.who)?.name) ?? i.who ?? "—"),
-        ...(i.agent ? [h("dt", {}, "agent"), h("dd", { class: "agent" }, agentText(i.agent))] : []),
-        ...(i.plan ? [h("dt", {}, "plan"), h("dd", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(i.plan)}` }, view.groups?.find((g) => g.key === i.plan)?.title ?? i.plan))] : []),
-        h("dt", {}, "forecast"), h("dd", {}, i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`),
-        ...(i.parked ? [h("dt", {}, "parked"), h("dd", {}, parkWho(view, i))] : []),
-        h("dt", {}, "effort"), h("dd", {}, effort(i) ?? "—"),
+        h("dt", {}, T("status")), h("dd", {}, i.waitingOwner ? [T("waits for a decision — "), mdInline(i.why, view, c)] : i.waitingExternal ? [T("waits for something external — "), mdInline(i.why, view, c)] : st.label),
+        h("dt", {}, T("assignee")), h("dd", {}, (i.who && people.get(i.who)?.name) ?? i.who ?? "—"),
+        ...(i.agent ? [h("dt", {}, T("agent")), h("dd", { class: "agent" }, agentText(i.agent))] : []),
+        ...(i.plan ? [h("dt", {}, T("plan")), h("dd", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(i.plan)}` }, view.groups?.find((g) => g.key === i.plan)?.title ?? i.plan))] : []),
+        h("dt", {}, T("forecast")), h("dd", {}, i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`),
+        ...(i.parked ? [h("dt", {}, T("parked")), h("dd", {}, parkWho(view, i))] : []),
+        h("dt", {}, T("effort")), h("dd", {}, effort(i) ?? "—"),
         // no baseline — for a stage without an estimate (the measure is the fact), created after the baseline, or unplanned
-        h("dt", {}, "baseline"), h("dd", {}, i.baseStart ? `${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)}` : i.est === null ? "none — no estimate, by the fact" : "none"),
-        h("dt", {}, "slack"), h("dd", {}, i.slack == null ? "—" : i.critical ? "0 — critical path" : `${i.slack} working days`),
+        h("dt", {}, T("baseline")), h("dd", {}, i.baseStart ? `${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)}` : i.est === null ? T("none — no estimate, by the fact") : T("none")),
+        h("dt", {}, T("slack")), h("dd", {}, i.slack == null ? "—" : i.critical ? T("0 — critical path") : `${i.slack}${T(" working days")}`),
         h("dt", {}, "MR"), h("dd", {}, i.mr?.length ? i.mr.flatMap((m, n) => (n ? [", ", mrLink(m)] : [mrLink(m)])) : "—"),
-        i.effect ? h("dt", {}, "effect") : null, i.effect ? h("dd", {}, mdInline(i.effect, view, c)) : null);
+        i.effect ? h("dt", {}, T("effect")) : null, i.effect ? h("dd", {}, mdInline(i.effect, view, c)) : null);
     // inputs — stages this one waits for; outputs — stages that wait for it (over the whole view, not the page filter)
     // stages of other plans: inputs — view.external (ghost bars), outputs — i.outs (who waits for this stage in other plans, visible to the reader)
     const every = new Map([...(view.external ?? []).map((x) => [x.key, x]), ...view.items.map((x) => [x.key, x])]);
@@ -524,33 +524,33 @@ function fillPanel(side, i, c) {
     // "remaining": the current one (text and "held by" — inline markdown, <plan>/Q-<n> — a link to the question), history — folded
     if (i.now || i.nowLog?.length) {
         const past = (i.nowLog ?? []).slice(i.now ? 1 : 0);
-        side.append(h("div", { class: "flow nowb" }, h("div", { class: "fh" }, "Remaining"),
-            i.now ? h("div", { class: "nwc" }, mdInline(i.now.text, view, c), i.now.by ? h("div", { class: "m" }, `by ${fmtS(i.now.by)}`, i.now.overdue ? h("span", { class: "late" }, ` — overdue by ${i.now.overdue} d`) : null) : null,
-                i.now.held ? h("div", { class: "m" }, "held by: ", mdInline(i.now.held, view, c)) : null,
-                h("div", { class: `au${!i.now.author?.via || i.now.author.via === "legacy" ? " legacy" : ""}` }, `${fmtS(i.now.at)} · ${authorLine(view, i.now.author)}`)) : h("div", { class: "fr none" }, "cleared"),
-            past.length ? h("details", { class: "nwh" }, h("summary", {}, `history (${past.length})`), ...past.map((n) => h("div", { class: "ev" },
-                h("div", {}, n.text == null ? "cleared" : mdInline(n.text, view, c)), h("div", { class: "m" }, [fmtS(n.at), n.by ? `by ${fmtS(n.by)}` : null].filter(Boolean).join(" · "), ...(n.held ? [" · held by: ", mdInline(n.held, view, c)] : [])),
+        side.append(h("div", { class: "flow nowb" }, h("div", { class: "fh" }, T("Remaining")),
+            i.now ? h("div", { class: "nwc" }, mdInline(i.now.text, view, c), i.now.by ? h("div", { class: "m" }, `${T("by ")}${fmtS(i.now.by)}`, i.now.overdue ? h("span", { class: "late" }, `${T(" — overdue by ")}${i.now.overdue}${T(" d")}`) : null) : null,
+                i.now.held ? h("div", { class: "m" }, T("held by: "), mdInline(i.now.held, view, c)) : null,
+                h("div", { class: `au${!i.now.author?.via || i.now.author.via === "legacy" ? " legacy" : ""}` }, `${fmtS(i.now.at)} · ${authorLine(view, i.now.author)}`)) : h("div", { class: "fr none" }, T("cleared")),
+            past.length ? h("details", { class: "nwh" }, h("summary", {}, `${T("history (")}${past.length})`), ...past.map((n) => h("div", { class: "ev" },
+                h("div", {}, n.text == null ? T("cleared") : mdInline(n.text, view, c)), h("div", { class: "m" }, [fmtS(n.at), n.by ? `${T("by ")}${fmtS(n.by)}` : null].filter(Boolean).join(" · "), ...(n.held ? [T(" · held by: "), mdInline(n.held, view, c)] : [])),
                 h("div", { class: `au${!n.author?.via || n.author.via === "legacy" ? " legacy" : ""}` }, authorLine(view, n.author))))) : null));
     }
     // "slicing": the stage has started, and its open inputs end after it — links to the inputs and a hint to fix the slicing
-    if (i.cut?.length) side.append(h("div", { class: "cut" }, h("span", { class: "late" }, "slicing: "),
-        ...i.cut.flatMap((n, k) => (k ? [", "] : []).concat(cutStageLink(view, c, i, n.id), ` (forecast ${fmtS(n.end)})`)),
-        ` — and the stage ends ${fmtS(i.end)}; a «waits» link does not move a started stage: fix the slicing`));
+    if (i.cut?.length) side.append(h("div", { class: "cut" }, h("span", { class: "late" }, T("slicing: ")),
+        ...i.cut.flatMap((n, k) => (k ? [", "] : []).concat(cutStageLink(view, c, i, n.id), `${T(" (forecast ")}${fmtS(n.end)})`)),
+        `${T(" — and the stage ends ")}${fmtS(i.end)}${T("; a «waits» link does not move a started stage: fix the slicing")}`));
     // the stage's questions: open ones — with a link to the "Questions" screen (the answer is there), answered and dropped — as a line; a multi-part one — part titles and progress
-    if (i.questions?.length) side.append(h("div", { class: "flow qflow" }, h("div", { class: "fh" }, "Questions"), ...i.questions.map((q) => {
+    if (i.questions?.length) side.append(h("div", { class: "flow qflow" }, h("div", { class: "fh" }, T("Questions")), ...i.questions.map((q) => {
         const multi = q.total > 1, titles = multi ? (q.parts ?? []).map((p, n) => `${n + 1}. ${p.title ?? p.text}`).join(" · ") : q.text.replace(/\s+/g, " ").slice(0, 160);
-        const progress = multi ? ` · answered ${q.answered} of ${q.total}` : "";
+        const progress = multi ? `${T(" · answered ")}${q.answered}${T(" of ")}${q.total}` : "";
         return h("a", { class: "fr", href: `${B(view)}/questions?state=${q.state === "open" ? "open" : "done"}#q-${q.id.replace("/Q-", "-")}`, title: multi ? [q.text, titles].join("\n") : q.text },
-            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
-            h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `waits for ${q.to?.owner ? "the plan owner" : q.to?.name ?? q.to?.key}${progress} · since ${fmtS(q.at)}` : q.state === "answered" ? "answered" : "dropped"}`));
+            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === T("answered") ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
+            h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? "the plan owner" : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
     })));
     // the stage's pilots: a row — a link to the card in the "Pilots" screen; the state badge (pilotBadge, pause/overdue — in its tooltip),
     // an open one with a check — the date in fd
-    if (i.pilots?.length) side.append(h("div", { class: "flow pflow" }, h("div", { class: "fh" }, "Pilots"), ...i.pilots.map((p) => {
+    if (i.pilots?.length) side.append(h("div", { class: "flow pflow" }, h("div", { class: "fh" }, T("Pilots")), ...i.pilots.map((p) => {
         return h("a", { class: "fr", href: pilotHref(view, p.id, p.state), title: p.title, "data-p": p.id },
             pilotDot(p), h("code", {}, `P-${p.n}`),
             h("span", { class: "ft" }, p.title.replace(/\s+/g, " ").slice(0, 160)),
-            h("span", { class: "fd" }, h("span", { class: `pst pst-${pilotStatus(p).k}` }, pilotStatus(p).label), p.state === "open" && !p.paused && p.next ? ` · check ${pilotNextText(p.next)}` : null, pilotWaveText(p)),
+            h("span", { class: "fd" }, h("span", { class: `pst pst-${pilotStatus(p).k}` }, pilotStatus(p).label), p.state === "open" && !p.paused && p.next ? `${T(" · check ")}${pilotNextText(p.next)}` : null, pilotWaveText(p)),
             pilotCoverageText(p) != null ? h("span", { class: "fd pcov" }, ...pilotCoverageNodes(p)) : null,
             pilotThOkText(p) != null ? h("span", { class: "fd th" }, pilotThOkText(p)) : null);
     })));
@@ -558,23 +558,23 @@ function fillPanel(side, i, c) {
     // only to an https kaiten.ru address (cardKaitenUrl, ui/frame.js: url comes from the Kaiten answer, the core does not check it), the rest — as text.
     // Title, column and state — h() text nodes: anyone writes a Kaiten card, only text goes into the DOM
     if (i.card) { const cd = i.card, cu = cardKaitenUrl(cd);
-        side.append(h("div", { class: "flow cflow" }, h("div", { class: "fh" }, "Card"),
-            h("div", { class: "fr", title: `${cd.title ?? ""}${cd.column ? ` · ${cd.column}` : ""}${cardDoneOpen(i) ? " · done in Kaiten, the stage is open" : ""}` },
+        side.append(h("div", { class: "flow cflow" }, h("div", { class: "fh" }, T("Card")),
+            h("div", { class: "fr", title: `${cd.title ?? ""}${cd.column ? ` · ${cd.column}` : ""}${cardDoneOpen(i) ? T(" · done in Kaiten, the stage is open") : ""}` },
                 h("span", { class: "dot", style: `color:${CARD_DOT[cd.state] ?? "var(--muted)"}` }, "▣"), h("code", {}, `C-${cd.n}`),
                 h("span", { class: "ft" }, cd.title ?? "—"),
                 h("span", { class: "fd" }, cd.column ?? "", cd.column && cd.state ? " · " : "",
                     cd.state ? h("span", { class: `cst${cd.state === "done" ? " done" : ""}` }, cardStateText(cd)) : null,
-                    cu ? h("a", { class: "klnk", href: cu, target: "_blank", rel: "noopener noreferrer" }, "in Kaiten") : null))));
+                    cu ? h("a", { class: "klnk", href: cu, target: "_blank", rel: "noopener noreferrer" }, T("in Kaiten")) : null))));
     }
     // rollout of a stage in waves: with a target — the total coverage as a bar and the current wave, waves with another unit are named;
     // without a target — "wave k of n" without a bar (when there is more than one wave and one is open)
     const ro = i.rollout, roEx = ro ? (ro.waves ?? []).filter((x) => x.excluded) : [];
-    if (ro && (rolloutText(ro) || roEx.length)) side.append(h("div", { class: "flow roflow" }, h("div", { class: "fh" }, "Rollout"),
+    if (ro && (rolloutText(ro) || roEx.length)) side.append(h("div", { class: "flow roflow" }, h("div", { class: "fh" }, T("Rollout")),
         rolloutText(ro) ? h("div", { class: "fr none roline" }, ...rolloutNodes(ro)) : null,
         ...roEx.map((w) => h("div", { class: "m roex" }, rolloutExcludedText(w)))));
-    side.append(flowBlock("Inputs", [...(i.waits ?? []).map((k) => flowRow(k, every, c)), ...(i.waitsUnavailable ?? []).map(naRow)], "ins"),
-        flowBlock("Outputs", [...view.items.filter((x) => x.waits?.includes(i.key)).map((x) => flowRow(x.key, every, c)), ...outs.map((o) => flowRow(o.key, outsAt, c))], "outs"),
-        h("div", { style: "color:var(--muted);margin:10px 0 6px" }, "journal"));
+    side.append(flowBlock(T("Inputs"), [...(i.waits ?? []).map((k) => flowRow(k, every, c)), ...(i.waitsUnavailable ?? []).map(naRow)], "ins"),
+        flowBlock(T("Outputs"), [...view.items.filter((x) => x.waits?.includes(i.key)).map((x) => flowRow(x.key, every, c)), ...outs.map((o) => flowRow(o.key, outsAt, c))], "outs"),
+        h("div", { style: "color:var(--muted);margin:10px 0 6px" }, T("journal")));
     // the stage journal: itemEventViews fields — at already effective (fixes folded in), state, at_was, fixes, can.fix.
     // An annulled event is struck through (class ann), below it — fix lines (who/when/why; for "another time" — the previous one),
     // and, when the right is there and writing from the page is available, — the "fix" form (fixCtl). Log/question rows without uid and state — as before
@@ -584,13 +584,13 @@ function fillPanel(side, i, c) {
         const lastFix = (op) => (e.fixes ?? []).filter((f) => f.ev === op).at(-1);
         const fa = ann ? lastFix("annul") : null, fr = ann ? null : lastFix("restore"), ft = e.at_was != null ? lastFix("at") : null;
         side.append(h("div", { class: `ev${ann ? " ann" : ""}`, "data-ev": e.uid ?? null },
-            h("div", { class: "el" }, `${EVENT[e.ev] ?? e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days} working days` : ""}${e.cost != null ? ` · cost ${e.cost < 0.05 ? "< 0.1" : String(Math.round(e.cost * 10) / 10)} working days` : ""}`),
+            h("div", { class: "el" }, `${EVENT[e.ev] ?? e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}${T(" working days")}` : ""}${e.cost != null ? `${T(" · cost ")}${e.cost < 0.05 ? "< 0.1" : String(Math.round(e.cost * 10) / 10)}${T(" working days")}` : ""}`),
             h("div", { class: "m" }, [fmtS(e.at.slice(0, 10)), e.why && mdInline(e.why, view, c), e.effect && mdInline(e.effect, view, c)].filter(Boolean).flatMap((x, n) => (n ? [" · ", x] : [x]))),
-            h("div", { class: `au${!e.via || e.via === "legacy" ? " legacy" : ""}`, title: "who recorded · through what" }, authorLine(view, e)),
-            fa ? h("div", { class: "fx" }, `annulled ${authorLine(view, fa.author)} ${fmtS(String(fa.at).slice(0, 10))}: ${fa.why ?? ""}`) : null,
-            fr ? h("div", { class: "fx" }, `restored ${authorLine(view, fr.author)}: ${fr.why ?? ""}`) : null,
-            ft ? h("div", { class: "fx" }, `was ${pilotNextText(e.at_was)} · ${authorLine(view, ft.author)}: ${ft.why ?? ""}`) : null,
+            h("div", { class: `au${!e.via || e.via === "legacy" ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, e)),
+            fa ? h("div", { class: "fx" }, `${T("annulled ")}${authorLine(view, fa.author)} ${fmtS(String(fa.at).slice(0, 10))}: ${fa.why ?? ""}`) : null,
+            fr ? h("div", { class: "fx" }, `${T("restored ")}${authorLine(view, fr.author)}: ${fr.why ?? ""}`) : null,
+            ft ? h("div", { class: "fx" }, `${T("was ")}${pilotNextText(e.at_was)} · ${authorLine(view, ft.author)}: ${ft.why ?? ""}`) : null,
             writer && e.uid && e.can?.fix ? fixCtl(side, i, c, e) : null));
     }
-    if (!i.events?.length) side.append(h("div", { class: "m" }, "no events"));
+    if (!i.events?.length) side.append(h("div", { class: "m" }, T("no events")));
 }

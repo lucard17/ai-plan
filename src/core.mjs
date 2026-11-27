@@ -5593,7 +5593,7 @@ const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(
 // opts.live: the view address to poll (the page redraws); opts.shell: a shell without data (shared service, a token from the
 // parent window, links under opts.base); without them, a self-contained file
 // the browser part is the ui/ files by screen, glued into one <script> in order (shared code first)
-const UI_FILES = ["frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js"];
+const UI_FILES = ["i18n.js", "frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js"];
 // the page's libraries are in ui/vendor (source, licenses, sha256, updating: ui/vendor/README.md); the version is in the file name.
 // The server serves only these names (vendorAsset): the string from the request is compared with the list and never gets into a file path
 export const VENDOR = Object.freeze({ marked: "marked-18.1.3.umd.js", purify: "purify-3.4.17.min.js", mermaid: "mermaid-12.3.0.min.js" });
@@ -5646,6 +5646,8 @@ export function htmlResponse(v, opts = {}) {
 // without it (the build file) marked and DOMPurify are inlined and mermaid is not, so a diagram is shown as its source.
 // opts.nonce: the response's nonce (htmlResponse); without it, its own (the build file). The build file also carries the policy in <meta>: opened from disk,
 // it has no headers; the file's nonce is visible in the file itself, but it will not let through a script inserted into the DOM or a handler in markup
+// the page language: "ru" for a Russian locale (ru, ru-RU, ru_RU), otherwise English; from the gateway (x-acting-user-locale) or PLAN_LANG
+export const pageLang = (x) => (/^ru(?:$|[-_])/i.test(String(x ?? "").trim()) ? "ru" : "en");
 export function renderPage(v, opts = {}) {
     const { live: liveUrl = null } = opts;
     const nonce = opts.nonce ?? newNonce();
@@ -5662,7 +5664,8 @@ export function renderPage(v, opts = {}) {
     // PLAN_WRITE(path, body): a write from the page (POST JSON to a REST path /api/…; an answer to a question from the "Questions" window): in the shared service's shell,
     // with a Bearer from the parent through the gateway (identity is the gateway's x-acting-*), in local serve with the process token (opts.write: header x-plan-write;
     // the server also checks Origin and Host), in the build file null (no writes). A refusal is an exception with the service's error text
-    const vendorBoot = `const PLAN_TZ = ${jsonForScript(PLAN_TZ)};
+    const lang = pageLang(opts.lang ?? process.env.PLAN_LANG);
+    const vendorBoot = `const PLAN_TZ = ${jsonForScript(PLAN_TZ)}, PLAN_LANG = ${jsonForScript(lang)};
 const PLAN_VENDOR = ${jsonForScript(vendorUrl ? { base: vendorUrl, mermaid: VENDOR.mermaid } : null)};
 const PLAN_NONCE = document.currentScript?.nonce ?? "";
 let PLAN_WRITE = null, PLAN_READ = null;
@@ -5694,7 +5697,7 @@ parent.postMessage({ type: "tool-token-request" }, location.origin);`
 ` : ""}PLAN_READ = (plan) => planGet("/api/p/" + encodeURIComponent(plan));
 live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-store" }); return r.ok ? r.text() : null; } });`
         : `renderGantt(document.getElementById("g"), ${jsonForScript(v)});`;
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${standalone ? `<meta http-equiv="Content-Security-Policy" content="${cspOf(nonce, { meta: true })}">\n` : ""}<title>${escapeHtml(v.title)}</title><style>:root{color-scheme:dark} html,body{margin:0;height:100%;overflow:hidden;background:#0b1220}</style></head>
 <body><div id="g"></div>${libs}<script${na}>
 ${vendorBoot}

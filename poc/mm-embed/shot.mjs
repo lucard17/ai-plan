@@ -18,7 +18,7 @@ const shot = async (name) => { const r = await cdp("Page.captureScreenshot", { f
 await cdp("Page.enable"); await cdp("Network.enable");
 for (const line of readFileSync(jar, "utf8").split("\n")) { const f = line.replace(/^#HttpOnly_/, "").split("\t"); if (f.length === 7) await cdp("Network.setCookie", { name: f[5], value: f[6], url: B, httpOnly: line.startsWith("#HttpOnly_") }); }
 const go = async (u, wait = 6000) => { await cdp("Page.navigate", { url: B + u }); await sleep(2500);
-  if (await ev(`(() => { const a = [...document.querySelectorAll('a,button')].find(x => /View in Browser/.test(x.innerText)); a && a.click(); return !!a; })()`)) await sleep(1500);
+  if (await ev(`(() => { const a = [...document.querySelectorAll('a,button')].find(x => /View in Browser|в браузере/.test(x.innerText)); a && a.click(); return !!a; })()`)) await sleep(1500);
   await sleep(wait); };
 const probe = `(() => { const f = document.querySelector('iframe[title=plan]'); const d = f && f.contentDocument; if (!d) return {frame: !!f};
   const pg = d.querySelector('.pg'); const cs = pg && getComputedStyle(pg); const r = f.getBoundingClientRect();

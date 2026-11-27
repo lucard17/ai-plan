@@ -49,10 +49,18 @@ them on every `.pg` element in the frame, and sets `color-scheme` on the documen
 | `--bg` | page background |
 | `--text` | main text |
 | `--panel`, `--line`, `--muted`, `--hi` | panels, lines, secondary text, emphasis (derived from `--bg`/`--text` when not set) |
+| `--accent` | links and selection tints |
 | `--warn` | warnings, the "today" line |
 
 The Mattermost plugin maps its theme variables onto these (`poc/mm-embed/plugin/webapp/main.js`, `themeOf`).
 
-## 4. Time zone
+## 4. Language
+
+The page is English or Russian. The server decides per request: the gateway's `x-acting-user-locale` (the Mattermost plugin
+sends the user's locale), otherwise `PLAN_LANG` of the service. A Russian locale gives `<html lang="ru">` and `PLAN_LANG = "ru"`
+in the boot script, and the page's own texts come from the catalog `src/ui/i18n.js`. Texts that come from the server's views
+(the CLI's status words, refusals, the plan's data) stay as they are.
+
+## 5. Time zone
 
 The server puts `PLAN_TZ` into the page's boot script. The page shows times in the plan time zone, not the viewer's.

@@ -625,7 +625,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
                 res.writeHead(200, { ...core.API_HEADERS, ...a.headers }); return res.end(a.body);
             }
             // CSP with this answer's nonce (core.htmlResponse): embedding only by the same origin (the host app)
-            const shell = (title, live) => { const r = core.htmlResponse({ title }, { shell: true, base: rel, live }); send(res, 200, r.body, r.headers["content-type"], r.headers); };
+            const shell = (title, live) => { const r = core.htmlResponse({ title }, { shell: true, base: rel, live, lang: req.headers["x-acting-user-locale"] }); send(res, 200, r.body, r.headers["content-type"], r.headers); };
             // route → view address and title: the ui/route.mjs table, the same one the page uses for soft navigation
             const r = shellRoute(path.slice("/ui".length), query, core.FEED_VOCAB);
             if (r?.error) throw new PlanError(...r.error);
@@ -686,7 +686,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
                 if (cache.size >= CACHE_MAX || bytes + hit.size > CACHE_BYTES) forget();
                 cache.set(ck, hit); bytes += hit.size;
             }
-            if (hit.view) { const r = core.htmlResponse(hit.view); return send(res, 200, r.body, r.headers["content-type"], r.headers); }
+            if (hit.view) { const r = core.htmlResponse(hit.view, { lang: req.headers["x-acting-user-locale"] }); return send(res, 200, r.body, r.headers["content-type"], r.headers); }
             return send(res, 200, hit.body);
         }
         const v = await fn(s, ctx, { p, q, b });

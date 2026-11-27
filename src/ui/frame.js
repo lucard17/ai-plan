@@ -62,66 +62,66 @@
 
 const DAY = 86_400_000;
 const STATUS = {
-    done: { fill: 1, mark: "✓", label: "done" },
-    observe: { fill: 0.9, mark: "◉", label: "deployed" },
-    progress: { fill: 0.35, mark: "▶", label: "in progress" },
-    plan: { fill: 0, mark: "○", label: "planned" },
+    done: { fill: 1, mark: "✓", label: T("done") },
+    observe: { fill: 0.9, mark: "◉", label: T("deployed") },
+    progress: { fill: 0.35, mark: "▶", label: T("in progress") },
+    plan: { fill: 0, mark: "○", label: T("planned") },
 };
-const EVENT = { start: "started", review: "waits for a decision", mr: "MR", deployed: "deployed", done: "done", shift: "shift", drop: "dropped", wait: "waits for something external", hitch: "hitch", log: "done", park: "parked", unpark: "back in progress",
-    ask: "question", answer: "answer", reanswer: "answer changed", unask: "question dropped", reopen: "question reopened", redirect: "question redirected", now: "remaining",
-    pilot: "pilot opened", check: "pilot check", accept: "pilot accepted", rollback: "pilot: rollback", extend: "pilot extended" };
+const EVENT = { start: T("started"), review: T("waits for a decision"), mr: "MR", deployed: T("deployed"), done: T("done"), shift: T("shift"), drop: T("dropped"), wait: T("waits for something external"), hitch: T("hitch"), log: T("done"), park: T("parked"), unpark: T("back in progress"),
+    ask: T("question"), answer: T("answer"), reanswer: T("answer changed"), unask: T("question dropped"), reopen: T("question reopened"), redirect: T("question redirected"), now: T("remaining"),
+    pilot: T("pilot opened"), check: T("pilot check"), accept: T("pilot accepted"), rollback: T("pilot: rollback"), extend: T("pilot extended") };
 // pilot: the next check "dd.mm hh:mm" (a date without time — "dd.mm"): the view is cached, and being overdue depends on the current time —
 // the state and the display label are counted on the page from the view by the pilot (pilotStatus below), the clock — the browser's, in the plan time zone
 const pilotNextText = (x) => (x.length > 10 ? `${fmtS(x.slice(0, 10))} ${x.slice(11, 16)}` : fmtS(x));
 // Coverage: the core's numbers — with a narrow no-break thousands separator, percent — with a decimal comma; the unit stays a text node of h().
 const coverageInt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 // no unit (a pilot without a target, a check with k/n) — without it, not "null"
-const coverageText = (c) => `${coverageInt(c.covered)} of ${coverageInt(c.total)}${c.unit ? ` ${c.unit}` : ""} · ${Number(c.pct).toFixed(1)} %`;
-const pilotCoverageText = (p) => p.coverage ? coverageText(p.coverage) : p.target != null ? `target ${coverageInt(p.target)} ${p.unit}` : null;
+const coverageText = (c) => `${coverageInt(c.covered)}${T(" of ")}${coverageInt(c.total)}${c.unit ? ` ${c.unit}` : ""} · ${Number(c.pct).toFixed(1)} %`;
+const pilotCoverageText = (p) => p.coverage ? coverageText(p.coverage) : p.target != null ? `${T("target ")}${coverageInt(p.target)} ${p.unit}` : null;
 const coverageBar = (c) => { const n = Number(c.pct), pct = Number.isFinite(n) ? clamp(n, 0, 100) : 0;
     return h("span", { class: "cov" }, h("span", { class: "covf", style: `width:${pct}%` })); };
 const pilotCoverageNodes = (p) => { const text = pilotCoverageText(p); return text == null ? [] : [text, p.coverage ? coverageBar(p.coverage) : null]; };
 // rollout waves of a stage: text — the same rule as in the cli (plan.mjs pRollout) — with a target, the total coverage of the waves and the number of the current wave
 // (the last open one, and with none open — the last one); without a target — "wave k of n" only when there is more than one wave and one of them is open.
 // The bar — only with a target: the same coverageBar, pct in style — a Number, clamped in it, never a string from the view
-const rolloutWaveText = (ro) => ro.waves.length ? `wave ${Math.max(0, ...ro.waves.filter((x) => x.state === "open").map((x) => x.n)) || ro.waves[ro.waves.length - 1].n} of ${ro.waves.length}` : "";
+const rolloutWaveText = (ro) => ro.waves.length ? `${T("wave ")}${Math.max(0, ...ro.waves.filter((x) => x.state === T("open")).map((x) => x.n)) || ro.waves[ro.waves.length - 1].n}${T(" of ")}${ro.waves.length}` : "";
 const rolloutText = (ro) => { const w = rolloutWaveText(ro);
     if (ro.target == null && !(ro.waves.length > 1 && ro.waves.some((x) => x.state === "open"))) return "";
-    return ro.target != null ? `rollout ${coverageInt(ro.covered)} of ${coverageInt(ro.target)}${ro.unit ? ` ${ro.unit}` : ""} · ${Number(ro.pct).toFixed(1)} %${w ? ` · ${w}` : ""}` : w; };
+    return ro.target != null ? `${T("rollout ")}${coverageInt(ro.covered)}${T(" of ")}${coverageInt(ro.target)}${ro.unit ? ` ${ro.unit}` : ""} · ${Number(ro.pct).toFixed(1)} %${w ? ` · ${w}` : ""}` : w; };
 // a wave with a different unit is not in the sum — the view names it (the same line as in cli show)
-const rolloutExcludedText = (w) => `wave ${w.n} — a different unit (${w.unit})`;
+const rolloutExcludedText = (w) => `${T("wave ")}${w.n}${T(" — a different unit (")}${w.unit})`;
 // a rollout row with a bar: nodes for h() (the unit from the view stays a text node); empty — an empty list
 const rolloutNodes = (ro) => { const t = rolloutText(ro); return t ? [t, ...(ro.target != null ? [coverageBar(ro)] : [])] : []; };
 // the pilot's wave number in rows (" · wave k of n") — only when the stage has more than one wave
-const pilotWaveText = (p) => p.wave && p.wave.of > 1 ? ` · wave ${p.wave.n} of ${p.wave.of}` : null;
+const pilotWaveText = (p) => p.wave && p.wave.of > 1 ? `${T(" · wave ")}${p.wave.n}${T(" of ")}${p.wave.of}` : null;
 // thresholds: "thresholds k of n ✓" — the same line as in the cli (plan.mjs): ✓ — the sign of the check, the numbers — its result; operators on the page:
 // <= and >= as math signs (the core allows a metric name only from letters/digits/_/./- — it gets into the text as a text node of h() anyway)
-const pilotThOkText = (p) => p.thresholdsOk ? `thresholds ${p.thresholdsOk.ok} of ${p.thresholdsOk.total} ✓` : null;
+const pilotThOkText = (p) => p.thresholdsOk ? `${T("thresholds ")}${p.thresholdsOk.ok}${T(" of ")}${p.thresholdsOk.total} ✓` : null;
 const pilotOp = (op) => (op === "<=" ? "≤" : op === ">=" ? "≥" : op);
 // "now" and local times in the plan time zone (PLAN_TZ, set by the server in the page boot script)
 const tzLocal = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: typeof PLAN_TZ === "string" ? PLAN_TZ : "UTC", hourCycle: "h23" });
 const mskNow = () => tzLocal(Date.now()).slice(0, 16);
 // pilot pause: on pause, overdue and "waits for a decision" are not counted (on pause next is kept, pilotStatus does not
 // look at it), views show "paused: <why>" instead, as text and with the class paused
-const pilotPausedText = (p) => (p.paused ? `paused: ${p.paused.why ?? "no reason"}` : null);
-const PILOT_STATE = { open: "open", accepted: "accepted", rolled_back: "rolled back", extended: "extended" };
+const pilotPausedText = (p) => (p.paused ? `${T("paused: ")}${p.paused.why ?? T("no reason")}` : null);
+const PILOT_STATE = { open: T("open"), accepted: T("accepted"), rolled_back: T("rolled back"), extended: T("extended") };
 // pilot display status — one state { k, label, title } for the page, and the same text in the cli (plan.mjs pStatus):
 // closed — reopened beats accepted/rolled back (reopened → P-m), extended with a continuation — extended → P-m; open — paused,
 // no next — waits for a decision, and by whole days in the plan time zone between next and today: ≥1 — overdue N days, 0 — today, earlier — going
 const pilotToShort = (id) => { const at = String(id ?? "").lastIndexOf("/P-"); return at < 0 ? String(id ?? "") : String(id).slice(at + 1); };
 const pilotLateDays = (next) => Math.round((Date.parse(`${mskNow().slice(0, 10)}T00:00:00Z`) - Date.parse(`${String(next).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
 const pilotStatus = (p) => {
-    if (p.state && p.state !== "open") return p.reopened ? { k: "reopened", label: `reopened → ${pilotToShort(p.reopened.to)}`, title: `reopened → ${p.reopened.to}` }
-        : p.state === "extended" && p.end?.to ? { k: "extended", label: `extended → ${pilotToShort(p.end.to)}`, title: `extended → ${p.end.to}` }
+    if (p.state && p.state !== "open") return p.reopened ? { k: "reopened", label: `${T("reopened → ")}${pilotToShort(p.reopened.to)}`, title: `${T("reopened → ")}${p.reopened.to}` }
+        : p.state === "extended" && p.end?.to ? { k: "extended", label: `${T("extended → ")}${pilotToShort(p.end.to)}`, title: `${T("extended → ")}${p.end.to}` }
         : { k: p.state, label: PILOT_STATE[p.state] ?? p.state, title: PILOT_STATE[p.state] ?? p.state };
-    if (p.paused) return { k: "paused", label: "paused", title: `${pilotPausedText(p)}${p.next ? ` · the previous check ${pilotNextText(p.next)} is not counted` : ""}` };
-    if (!p.next) return { k: "waiting", label: "waits for a decision", title: "no next check set — waits for a decision" };
+    if (p.paused) return { k: T("paused"), label: "paused", title: `${pilotPausedText(p)}${p.next ? `${T(" · the previous check ")}${pilotNextText(p.next)}${T(" is not counted")}` : ""}` };
+    if (!p.next) return { k: "waiting", label: T("waits for a decision"), title: T("no next check set — waits for a decision") };
     const d = pilotLateDays(p.next);
     // a check today whose time has already passed (next with hours) is overdue too: by hours, not by days (a rehearsal: "08:00" at 09:xx)
-    return d >= 1 ? { k: "late", label: `overdue ${d} days`, title: `check ${pilotNextText(p.next)} overdue by ${d} days` }
-        : d === 0 && String(p.next).length > 10 && String(p.next) < mskNow() ? { k: "late", label: `overdue since ${String(p.next).slice(11, 16)}`, title: `check ${pilotNextText(p.next)} — the time has passed` }
-        : d === 0 ? { k: "today", label: "today", title: `check ${pilotNextText(p.next)} — today` }
-        : { k: "going", label: "going", title: `check ${pilotNextText(p.next)}` };
+    return d >= 1 ? { k: "late", label: `${T("overdue ")}${d}${T(" days")}`, title: `${T("check ")}${pilotNextText(p.next)}${T(" overdue by ")}${d}${T(" days")}` }
+        : d === 0 && String(p.next).length > 10 && String(p.next) < mskNow() ? { k: "late", label: `${T("overdue since ")}${String(p.next).slice(11, 16)}`, title: `${T("check ")}${pilotNextText(p.next)}${T(" — the time has passed")}` }
+        : d === 0 ? { k: T("today"), label: T("today"), title: `${T("check ")}${pilotNextText(p.next)}${T(" — today")}` }
+        : { k: T("going"), label: "going", title: `${T("check ")}${pilotNextText(p.next)}` };
 };
 // state icon: a circle (CSS) + a label; colors — classes pst-<k>, title — the full phrase (can be overridden: the Gantt badge has the list of
 // the stage's pilots); text only through h()
@@ -131,10 +131,10 @@ const pilotBadge = (p, title) => { const st = pilotStatus(p); return h("span", {
 // order of the worst state for the Gantt badge: the stage's open pilots show one — late > waiting > today > paused > going
 const PILOT_WORST = { late: 0, waiting: 1, today: 2, paused: 3, going: 4 };
 // legend of the nine states (the "?" button in the "Pilots" header): the labels match pilotStatus (overdue — an example with 3 days)
-const pilotLegend = () => h("div", { class: "plg" }, [["going", "going", "check set for a future day"], ["today", "today", "check today"],
-    ["late", "overdue 3 days", "check overdue, N — whole days"], ["waiting", "waits for a decision", "no next check set"],
-    ["paused", "paused", "on pause, the previous check is not counted"], ["accepted", "accepted", "criterion met"], ["rolled_back", "rolled back", "pilot rolled back"],
-    ["extended", "extended → P-9", "a continuation was created"], ["reopened", "reopened → P-9", "the accept/rollback outcome was annulled"]].map(
+const pilotLegend = () => h("div", { class: "plg" }, [[T("going"), "going", T("check set for a future day")], [T("today"), "today", T("check today")],
+    ["late", T("overdue 3 days"), T("check overdue, N — whole days")], ["waiting", T("waits for a decision"), T("no next check set")],
+    [T("paused"), "paused", T("on pause, the previous check is not counted")], [T("accepted"), "accepted", T("criterion met")], ["rolled_back", T("rolled back"), T("pilot rolled back")],
+    ["extended", T("extended → P-9"), T("a continuation was created")], ["reopened", T("reopened → P-9"), T("the accept/rollback outcome was annulled")]].map(
     ([k, label, desc]) => h("div", {}, h("span", { class: `pst pst-${k}` }, h("i", { class: "dot" }), label), h("span", { class: "m" }, desc))));
 // address of a pilot's card in the "Pilots" window (the tab — by state)
 const pilotHref = (view, id, state = "open") => { const at = id.lastIndexOf("/P-"); return `${B(view)}/pilots?state=${state === "open" ? "open" : "closed"}#p-${encodeURIComponent(id.slice(0, at))}-${id.slice(at + 3)}`; };
@@ -143,16 +143,16 @@ const pilotHref = (view, id, state = "open") => { const at = id.lastIndexOf("/P-
 // text, without a link. The parsed URL is checked: "evilkaiten.ru" and "kaiten.ru.evil.com" do not count as the host kaiten.ru
 const cardKaitenUrl = (card) => { try { const u = new URL(String(card?.url ?? "")); return u.protocol === "https:" && u.hostname.toLowerCase().endsWith(".kaiten.ru") ? u.href : null; } catch { return null; } };
 // card state by the type of the Kaiten column (COL_STATE in kaiten.mjs); an unknown one — as it came (a text node of h())
-const CARD_STATE = { queued: "queued", in_progress: "in progress", done: "done" };
+const CARD_STATE = { queued: T("queued"), in_progress: T("in progress"), done: T("done") };
 const cardStateText = (card) => (card?.state ? CARD_STATE[card.state] ?? card.state : null);
 const CARD_DOT = { queued: "var(--muted)", in_progress: "#93c5fd", done: "#22c55e" };
 // a "Hanging" mismatch on a row: in Kaiten the card is done, but the plan's stage is still open (not done and not dropped)
 const cardDoneOpen = (i) => !!i.card && i.card.state === "done" && i.status !== "done" && !i.dropped;
 // a stage's "remaining" as a line: the text and "what holds it" — inline markdown (mdInline, ui/panel.js: <plan>/Q-<n> — a link to the question), "by dd.mm";
 // nowWhen — the same as text (the title attribute, the stage's markdown card)
-const nowWhen = (n) => `${n?.by ? ` · by ${fmtS(n.by)}` : ""}${n?.overdue ? ` — overdue by ${n.overdue} days` : ""}${n?.held ? ` · held by: ${n.held}` : ""}`;
-const nowNodes = (view, n, c = null, max) => [mdInline(n.text, view, c, max), n.by ? ` · by ${fmtS(n.by)}` : null, n.overdue ? h("span", { class: "late" }, ` — overdue by ${n.overdue} days`) : null, ...(n.held ? [" · held by: ", mdInline(n.held, view, c, max)] : [])];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const nowWhen = (n) => `${n?.by ? `${T(" · by ")}${fmtS(n.by)}` : ""}${n?.overdue ? `${T(" — overdue by ")}${n.overdue}${T(" days")}` : ""}${n?.held ? `${T(" · held by: ")}${n.held}` : ""}`;
+const nowNodes = (view, n, c = null, max) => [mdInline(n.text, view, c, max), n.by ? `${T(" · by ")}${fmtS(n.by)}` : null, n.overdue ? h("span", { class: "late" }, `${T(" — overdue by ")}${n.overdue}${T(" days")}`) : null, ...(n.held ? [T(" · held by: "), mdInline(n.held, view, c, max)] : [])];
+const MONTHS = [T("January"), T("February"), T("March"), T("April"), T("May"), T("June"), T("July"), T("August"), T("September"), T("October"), T("November"), T("December")];
 // label — the label column; labelStaged — the same while the stage panel is open (room for bars on a laptop and in an iframe ≈1100 px)
 const L = { day: 32, row: 34, track: 38, head: 56, gap: 10, label: 320, labelStaged: 240 };
 
@@ -161,9 +161,9 @@ const fmt = (d) => `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTC
 const fmtS = (s) => (s ? fmt(toDate(s)) : "—");
 // effort: the forecast in working days; for a closed one — the actual; the difference from the original estimate — in brackets
 // est === null — no estimate (unplanned, by the actual): neither the estimate nor the deviation from it — only the actual
-const effort = (i) => (i.days == null ? (i.parked ? (i.est === null ? "no estimate" : `estimate ${i.est} working days`) : null)
-    : i.est === null ? `${i.status === "done" ? "actual" : i.status === "plan" ? "not started" : "so far"} ${i.status === "plan" ? "" : `${i.days} working days · `}no estimate, by the actual`
-    : `${i.status === "done" ? "actual" : "forecast"} ${i.days} working days${i.est != null && i.est !== i.days ? ` (estimate ${i.est}${i.shift ? `, shift ${i.shift > 0 ? "+" : ""}${i.shift}` : ""})` : ""}`);
+const effort = (i) => (i.days == null ? (i.parked ? (i.est === null ? T("no estimate") : `${T("estimate ")}${i.est}${T(" working days")}`) : null)
+    : i.est === null ? `${i.status === "done" ? T("actual") : i.status === "plan" ? T("not started") : T("so far")} ${i.status === "plan" ? "" : `${i.days}${T(" working days · ")}`}${T("no estimate, by the actual")}`
+    : `${i.status === "done" ? T("actual") : T("forecast")} ${i.days}${T(" working days")}${i.est != null && i.est !== i.days ? `${T(" (estimate ")}${i.est}${i.shift ? `${T(", shift ")}${i.shift > 0 ? "+" : ""}${i.shift}` : ""})` : ""}`);
 let OFF = new Set();
 const isOff = (d) => { const w = d.getUTCDay(); return w === 0 || w === 6 || OFF.has(d.toISOString().slice(0, 10)); };
 const workDays = (a, b) => { let n = 0; for (let x = +a; x <= +b; x += DAY) if (!isOff(new Date(x))) n++; return n; };
@@ -185,25 +185,25 @@ function linkify(text, mrUrl) {
 }
 // the author of a write (events, log entries, milestones): { actor, via } from the core (core.mjs authors). Before authors were recorded, and moved writes — "before the move";
 // an agent — "agent <name> · owner <person's name>"; a local write without an account — "base owner". via — separately: page · cli · agent
-const VIA_LABEL = { ui: "page", cli: "cli", agent: "agent", chat: "via chat", legacy: "before the move" };
+const VIA_LABEL = { ui: T("page"), cli: "cli", agent: T("agent"), chat: T("via chat"), legacy: T("before the move") };
 function authorText(view, r) {
-    if (!r || !r.via || r.via === "legacy") return "before the move";
+    if (!r || !r.via || r.via === "legacy") return T("before the move");
     const a = r.actor;
     const ppl = (view._people ??= new Map((view.people ?? []).map((p) => [p.key, p])));
-    if (a?.kind === "agent") { const o = a.owner_key && ppl.get(a.owner_key); return `agent ${a.name}${o ? ` · owner ${o.name}` : ""}`; }
-    if (r.via === "agent") return `agent · ${a?.name ?? "base owner"}`;
-    return a?.name ?? "base owner";
+    if (a?.kind === "agent") { const o = a.owner_key && ppl.get(a.owner_key); return `${T("agent ")}${a.name}${o ? `${T(" · owner ")}${o.name}` : ""}`; }
+    if (r.via === "agent") return `${T("agent · ")}${a?.name ?? T("base owner")}`;
+    return a?.name ?? T("base owner");
 }
 // the label "author · via what": via is shown when it is known and does not repeat "agent"
 const authorLine = (view, r) => { const t = authorText(view, r); return !r?.via || r.via === "legacy" || r.via === "agent" ? t : `${t} · ${VIA_LABEL[r.via] ?? r.via}`; };
 // copying: the text to the clipboard and a short "copied" at the button
 function copy(text, btn) {
-    const done = () => { if (!btn) return; const was = btn.textContent; btn.textContent = "✓ copied"; btn.classList.add("ok"); setTimeout(() => { btn.textContent = was; btn.classList.remove("ok"); }, 1200); };
+    const done = () => { if (!btn) return; const was = btn.textContent; btn.textContent = T("✓ copied"); btn.classList.add("ok"); setTimeout(() => { btn.textContent = was; btn.classList.remove("ok"); }, 1200); };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => legacy());
     else legacy();
     function legacy() { const ta = h("textarea", { style: "position:fixed;opacity:0" }); ta.value = text; document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); done(); }
 }
-const copyBtn = (label, text, title) => { const b = h("button", { class: "cp", title: title ?? `copy: ${typeof text === "function" ? "" : text}` }, label);
+const copyBtn = (label, text, title) => { const b = h("button", { class: "cp", title: title ?? `${T("copy: ")}${typeof text === "function" ? "" : text}` }, label);
     b.onclick = (ev) => { ev.stopPropagation(); copy(typeof text === "function" ? text() : text, b); }; return b; };
 const origin = () => (typeof location !== "undefined" && location.protocol.startsWith("http") ? location.origin : "");
 // base: the shared service mounts the Gantt under the gateway prefix (view.base) — internal links go through it;
@@ -213,8 +213,8 @@ const B = (view) => view.base ?? "";
 const stageHref = (view, plan, key) => `${origin()}${B(view)}/p/${encodeURIComponent(plan)}#${key}`;
 
 // a stage's agent (view: { key, name, from, silent_since? }) as a line: name (key), where the assignment comes from, whether it is silent. Text only (h puts it as text)
-const AGENT_FROM = { item: "assigned to the stage", track: "by track", plan: "by plan", start: "by the last start" };
-const agentText = (a) => `${a.name}${a.name !== a.key ? ` (${a.key})` : ""} · ${AGENT_FROM[a.from] ?? "—"}${a.silent_since ? ` · silent since ${String(a.silent_since).slice(0, 10)} — the stage is free` : ""}`;
+const AGENT_FROM = { item: T("assigned to the stage"), track: T("by track"), plan: T("by plan"), start: T("by the last start") };
+const agentText = (a) => `${a.name}${a.name !== a.key ? ` (${a.key})` : ""} · ${AGENT_FROM[a.from] ?? "—"}${a.silent_since ? `${T(" · silent since ")}${String(a.silent_since).slice(0, 10)}${T(" — the stage is free")}` : ""}`;
 function h(tag, attrs = {}, ...kids) {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) if (v != null) k === "class" ? (n.className = v) : k.startsWith("on") ? (n[k] = v) : n.setAttribute(k, v);
@@ -290,32 +290,32 @@ const icon = (k) => { const g = s("svg", { width: 20, height: 20, viewBox: "0 0 
 const pill = (n, cls, title) => (n ? h("span", { class: `pill ${cls}`, title }, String(n)) : null);
 // "hanging" counters: yellow — only "waits for a decision" (the same color as the outline and the "waits for a decision" badge on the Gantt); the rest of what hangs —
 // as a neutral number with a breakdown in the tooltip. Red on the page means a violation — the counters are not painted with it
-const KIND_SHORT = { owner: "waits for a decision", pilot: "pilots", external: "waits for something external", observe: "deployed", stale: "stale", late: "late" };
+const KIND_SHORT = { owner: T("waits for a decision"), pilot: T("pilots"), external: T("waits for something external"), observe: T("deployed"), stale: T("stale"), late: T("late") };
 const kindsOf = (plans) => { const k = {}; for (const p of plans) if (!p.closed) for (const [x, n] of Object.entries(p.kinds ?? {})) k[x] = (k[x] ?? 0) + n; return k; };
 const kindsText = (k) => Object.entries(KIND_SHORT).filter(([x]) => k[x]).map(([x, t]) => `${t} ${k[x]}`).join(" · ");
 const hangPills = (k) => { const rest = Object.entries(k).reduce((a, [x, n]) => a + (x === "owner" ? 0 : n), 0);
-    return [pill(k.owner, "w", `waits for a decision ${k.owner}`), pill(rest, "", `also hanging: ${kindsText({ ...k, owner: 0 })}`)]; };
+    return [pill(k.owner, "w", `${T("waits for a decision ")}${k.owner}`), pill(rest, "", `${T("also hanging: ")}${kindsText({ ...k, owner: 0 })}`)]; };
 const RAIL = [
-    { id: "hanging", title: "Hanging", body: secHanging, count: (v) => { const k = kindsOf(v.plans ?? []), all = Object.values(k).reduce((a, n) => a + n, 0);
-        return all ? { n: k.owner || all, cls: k.owner ? "w" : "", title: `hanging ${all}: ${kindsText(k)}` } : null; } },
-    { id: "plans", title: "Plans", body: secPlans },
-    { id: "people", title: "People", when: (v) => (v.people ?? []).length > 0, body: secPeople },
-    { id: "areas", title: "Areas", body: secAreas },
-    { id: "views", title: "Views", body: secViews },
-    { id: "questions", title: "Questions", body: secQuestions, count: (v) => { const n = (v.plans ?? []).reduce((a, p) => a + (p.closed ? 0 : p.questions ?? 0), 0); return n ? { n, cls: "w", title: `open questions ${n}` } : null; } },
-    { id: "pilots", title: "Pilots", body: secPilots, count: (v) => { const n = (v.plans ?? []).reduce((a, p) => a + (p.closed ? 0 : p.pilots ?? 0), 0); return n ? { n, cls: "", title: `open pilots ${n}` } : null; } },
+    { id: "hanging", title: T("Hanging"), body: secHanging, count: (v) => { const k = kindsOf(v.plans ?? []), all = Object.values(k).reduce((a, n) => a + n, 0);
+        return all ? { n: k.owner || all, cls: k.owner ? "w" : "", title: `${T("hanging ")}${all}: ${kindsText(k)}` } : null; } },
+    { id: "plans", title: T("Plans"), body: secPlans },
+    { id: "people", title: T("People"), when: (v) => (v.people ?? []).length > 0, body: secPeople },
+    { id: "areas", title: T("Areas"), body: secAreas },
+    { id: "views", title: T("Views"), body: secViews },
+    { id: "questions", title: T("Questions"), body: secQuestions, count: (v) => { const n = (v.plans ?? []).reduce((a, p) => a + (p.closed ? 0 : p.questions ?? 0), 0); return n ? { n, cls: "w", title: `${T("open questions ")}${n}` } : null; } },
+    { id: "pilots", title: T("Pilots"), body: secPilots, count: (v) => { const n = (v.plans ?? []).reduce((a, p) => a + (p.closed ? 0 : p.pilots ?? 0), 0); return n ? { n, cls: "", title: `${T("open pilots ")}${n}` } : null; } },
     // a goal is not a plan's but above plans: the number of active goals is known only on the goals page itself (other views do not carry it);
     // goal states: active — set and paused (reached and cancelled are not counted)
-    { id: "goals", title: "Goals", body: secGoals, count: (v) => { const n = v.kind === "outcomes" ? (v.rows ?? []).filter((r) => r.state === "set" || r.state === "paused").length : 0; return n ? { n, cls: "", title: `set and paused: ${n}` } : null; } },
-    { id: "feed", title: "Feed", body: secFeed },
-    { id: "done", title: "Done", body: secDone },
+    { id: "goals", title: T("Goals"), body: secGoals, count: (v) => { const n = v.kind === "outcomes" ? (v.rows ?? []).filter((r) => r.state === "set" || r.state === "paused").length : 0; return n ? { n, cls: "", title: `${T("set and paused: ")}${n}` } : null; } },
+    { id: "feed", title: T("Feed"), body: secFeed },
+    { id: "done", title: T("Done"), body: secDone },
 ];
 const navLink = (view, path, cur, kids, title) => h("a", { class: `ni${cur ? " on" : ""}`, href: `${B(view)}${path}`, title }, ...kids);
 const tt = (title, sub) => h("span", { class: "tt" }, h("b", {}, title), sub ? h("small", {}, sub) : null);
 
 function secHanging(view) {
     const box = h("div");
-    box.append(navLink(view, "/hanging", view.kind === "hanging", [tt("Everything hanging", "across all plans"), ...hangPills(kindsOf(view.plans ?? []))]));
+    box.append(navLink(view, "/hanging", view.kind === "hanging", [tt(T("Everything hanging"), T("across all plans")), ...hangPills(kindsOf(view.plans ?? []))]));
     // on "Hanging" itself — its groups; on the others — by plan
     if (view.kind === "hanging") {
         for (const [k, title] of HANG_KINDS) {
@@ -330,7 +330,7 @@ function secPlans(view, state, ctx) {
     const plans = view.plans ?? [];
     const box = h("div");
     const list = h("div");
-    const search = h("input", { class: "q", type: "search", placeholder: "search: title or id", "data-keep": "search", value: state.q ?? "" });
+    const search = h("input", { class: "q", type: "search", placeholder: T("search: title or id"), "data-keep": "search", value: state.q ?? "" });
     const grp = LS.get("plan.grp", { closed: true });
     // the set for "show together" (/all?plans=…): checkboxes at open plans; on the set's page — the set itself (view.subset)
     const sel = (state.sel ??= new Set(view.subset ?? []));
@@ -339,10 +339,10 @@ function secPlans(view, state, ctx) {
         const q = (state.q ?? "").trim().toLowerCase();
         const hit = (p) => !q || p.name.toLowerCase().includes(q) || (p.title ?? "").toLowerCase().includes(q);
         const link = (p, sub) => navLink(view, `/p/${encodeURIComponent(p.name)}`, view.plan === p.name,
-            [sub ? h("span", { class: "tw" }, "└") : null, tt(p.title, p.name), pill(p.gaps, "g", `no context: ${p.gaps} (aiplan check)`), ...hangPills(p.kinds ?? {})], p.title);
+            [sub ? h("span", { class: "tw" }, "└") : null, tt(p.title, p.name), pill(p.gaps, "g", `${T("no context: ")}${p.gaps} (aiplan check)`), ...hangPills(p.kinds ?? {})], p.title);
         // the checkbox — next to the link, not inside it (a click on the checkbox does not open the plan); a closed plan has no checkbox — it is not in "All plans"
         const row = (p, sub) => p.closed ? link(p, sub) : h("div", { class: "nr" },
-            h("input", { type: "checkbox", class: "ck", title: "show together with the other checked plans", "data-plan": p.name, checked: sel.has(p.name) ? "" : null,
+            h("input", { type: "checkbox", class: "ck", title: T("show together with the other checked plans"), "data-plan": p.name, checked: sel.has(p.name) ? "" : null,
                 onchange: (ev) => { if (ev.target.checked) sel.add(p.name); else sel.delete(p.name); fill(); } }), link(p, sub));
         const open = plans.filter((p) => !p.closed);
         const names = new Set(open.map((p) => p.name));
@@ -351,17 +351,17 @@ function secPlans(view, state, ctx) {
         const top = (f) => open.filter((p) => !p.draft_of && !p.mirror && f(p));
         // parked (aiplan park) — its own group: not urgent, not hanging
         const groups = [
-            ["mine", "mine", top((p) => p.owner && !p.parked)],
-            ["shared", "shared", top((p) => !p.owner && !p.parked)],
-            ["parked", "parked", top((p) => p.parked)],
-            ["drafts", "drafts", open.filter((p) => p.draft_of && !names.has(p.draft_of))],
-            ["mirrors", "mirrors", open.filter((p) => p.mirror && !p.draft_of)],
-            ["closed", "closed", plans.filter((p) => p.closed)],
+            [T("mine"), "mine", top((p) => p.owner && !p.parked)],
+            [T("shared"), "shared", top((p) => !p.owner && !p.parked)],
+            [T("parked"), "parked", top((p) => p.parked)],
+            [T("drafts"), "drafts", open.filter((p) => p.draft_of && !names.has(p.draft_of))],
+            [T("mirrors"), "mirrors", open.filter((p) => p.mirror && !p.draft_of)],
+            [T("closed"), "closed", plans.filter((p) => p.closed)],
         ];
-        const out = [navLink(view, "/all", view.plan === "/all" && !view.subset, [tt("All plans", "in one Gantt")])];
+        const out = [navLink(view, "/all", view.plan === "/all" && !view.subset, [tt(T("All plans"), T("in one Gantt"))])];
         if (sel.size) out.push(h("div", { class: "nr sel" }, navLink(view, subsetHref(), view.plan === "/all" && !!view.subset && [...sel].sort().join() === [...view.subset].sort().join(),
-            [tt(`Show together (${sel.size})`, "the checked plans in one Gantt")], [...sel].join(", ")),
-            h("button", { class: "x", type: "button", title: "clear the checks", onclick: () => { sel.clear(); fill(); } }, "×")));
+            [tt(`${T("Show together (")}${sel.size})`, T("the checked plans in one Gantt"))], [...sel].join(", ")),
+            h("button", { class: "x", type: "button", title: T("clear the checks"), onclick: () => { sel.clear(); fill(); } }, "×")));
         for (const [k, title, ps] of groups) {
             const rows = ps.flatMap((p) => { const ds = draftsOf(p.name).filter(hit); return hit(p) || ds.length ? [row(p), ...ds.map((d) => row(d, true))] : []; });
             if (!rows.length) continue;
@@ -369,7 +369,7 @@ function secPlans(view, state, ctx) {
             out.push(h("div", { class: "ng", onclick: () => { grp[k] = !shut; LS.set("plan.grp", grp); fill(); } }, h("span", { class: "tw" }, shut ? "▸" : "▾"), title, h("small", {}, String(ps.length))));
             if (!shut) out.push(...rows);
         }
-        if (out.length === 1 && q) out.push(h("div", { class: "empty" }, "nothing found"));
+        if (out.length === 1 && q) out.push(h("div", { class: "empty" }, T("nothing found")));
         list.replaceChildren(...out);
     };
     search.oninput = () => { state.q = search.value; fill(); };
@@ -387,14 +387,14 @@ function secPeople(view) {
     const row = (p, sub) => {
         const c = sum[p.key] ?? [0, 0, 0];
         const on = cur === p.key;
-        return h("a", { class: `ni${sub ? " ni-sub" : ""}${on ? " on" : ""}`, href: `${B(view)}/all${on ? "" : `?who=${encodeURIComponent(p.key)}`}`, title: on ? "remove the filter" : `stages of ${p.name} across all plans` },
+        return h("a", { class: `ni${sub ? " ni-sub" : ""}${on ? " on" : ""}`, href: `${B(view)}/all${on ? "" : `?who=${encodeURIComponent(p.key)}`}`, title: on ? T("remove the filter") : `${T("stages of ")}${p.name}${T(" across all plans")}` },
             sub ? h("span", { class: "tw" }, "└") : null, h("i", { class: "who-dot", style: `background:${p.color}` }), tt(p.name, p.key),
-            pill(c[0], "a", "in progress"), pill(c[1], "w", "waits for a decision"), pill(c[2], "s", "stale: in progress with no events for 5+ working days"));
+            pill(c[0], "a", T("in progress")), pill(c[1], "w", T("waits for a decision")), pill(c[2], "s", T("stale: in progress with no events for 5+ working days")));
     };
     // agents — under their person (kind = agent, owner_key); while the fields are missing — all in one list
     const agentsOf = (k) => people.filter((a) => a.kind === "agent" && a.owner_key === k);
     const nested = (p) => p.kind === "agent" && p.owner_key && people.some((o) => o.key === p.owner_key);
-    box.append(h("div", { class: "hint" }, ...[["a", "in progress"], ["w", "waits for a decision"], ["s", "stale"]].map(([c, t]) => h("span", {}, pill("N", c), ` ${t}`))));
+    box.append(h("div", { class: "hint" }, ...[["a", T("in progress")], ["w", T("waits for a decision")], ["s", T("stale")]].map(([c, t]) => h("span", {}, pill("N", c), ` ${t}`))));
     for (const p of people.filter((x) => !nested(x))) box.append(row(p), ...agentsOf(p.key).map((a) => row(a, true)));
     return box;
 }
@@ -406,14 +406,14 @@ function secAreas(view) {
     for (const p of open) { const k = p.area ?? ""; (by.get(k) ?? by.set(k, []).get(k)).push(p); }
     const keys = [...by.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));
     if (by.has("")) keys.push("");
-    if (!keys.length) box.append(h("div", { class: "empty" }, "no open plans"));
+    if (!keys.length) box.append(h("div", { class: "empty" }, T("no open plans")));
     for (const k of keys) {
         const ps = by.get(k);
-        box.append(h("div", { class: "ng na", "data-area": k || "-" }, k || "other", h("small", {}, String(ps.length))));
+        box.append(h("div", { class: "ng na", "data-area": k || "-" }, k || T("other"), h("small", {}, String(ps.length))));
         for (const p of ps) box.append(navLink(view, `/p/${encodeURIComponent(p.name)}`, view.plan === p.name, [tt(p.title, p.name), ...hangPills(p.kinds ?? {})], p.title));
     }
     if (!by.has("") || keys.length > 1) return box;
-    box.append(h("div", { class: "hint" }, "no areas set: the plan owner — aiplan area \"<area>\""));
+    box.append(h("div", { class: "hint" }, T("no areas set: the plan owner — aiplan area \"<area>\"")));
     return box;
 }
 function secViews(view, state, ctx) {
@@ -425,13 +425,13 @@ function secViews(view, state, ctx) {
             const name = [view.title, ...ctx.describe()].join(" · ");
             if (!views.some((v) => v.href === here)) { views.push({ name, href: here }); LS.set("plan.views", views); }
             fill();
-        } }, "＋ save the current view"));
-        if (!views.length) box.append(h("div", { class: "empty" }, "no saved views: set the filters (who · show · tracks) and save"));
+        } }, T("＋ save the current view")));
+        if (!views.length) box.append(h("div", { class: "empty" }, T("no saved views: set the filters (who · show · tracks) and save")));
         for (const [n, v] of views.entries()) {
             // ✎ — rename in place: Enter or leaving the field — save (empty — no change), Esc — cancel; what was typed survives a redraw
             // by polling (state.vdraft, a field with data-keep — mount moves the focus and the selection)
             if (state.vedit === n) {
-                const inp = h("input", { class: "q vname", "data-keep": "vname", value: state.vdraft ?? v.name, maxlength: "120", "aria-label": "view name" });
+                const inp = h("input", { class: "q vname", "data-keep": "vname", value: state.vdraft ?? v.name, maxlength: "120", "aria-label": T("view name") });
                 const done = (save) => {
                     if (state.vedit !== n) return;
                     const t = inp.value.trim();
@@ -447,8 +447,8 @@ function secViews(view, state, ctx) {
                 continue;
             }
             box.append(h("a", { class: `ni${v.href === here ? " on" : ""}`, href: v.href, title: v.href }, tt(v.name),
-                h("span", { class: "x", title: "rename the view", "data-act": "rename", onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); state.vedit = n; state.vdraft = undefined; state.vfocus = true; fill(); } }, "✎"),
-                h("span", { class: "x", title: "delete the view", "data-act": "remove", onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); if (state.vedit !== undefined) state.vedit = undefined; views.splice(n, 1); LS.set("plan.views", views); fill(); } }, "×")));
+                h("span", { class: "x", title: T("rename the view"), "data-act": "rename", onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); state.vedit = n; state.vdraft = undefined; state.vfocus = true; fill(); } }, "✎"),
+                h("span", { class: "x", title: T("delete the view"), "data-act": "remove", onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); if (state.vedit !== undefined) state.vedit = undefined; views.splice(n, 1); LS.set("plan.views", views); fill(); } }, "×")));
         }
     };
     fill();
@@ -458,10 +458,10 @@ function secViews(view, state, ctx) {
 function secQuestions(view) {
     const box = h("div"), cur = view.kind === "questions" ? view.filter ?? {} : null;
     const n = (view.plans ?? []).reduce((a, p) => a + (p.closed ? 0 : p.questions ?? 0), 0);
-    box.append(navLink(view, "/questions", cur && !cur.plan && !cur.mine && !cur.to && !cur.who, [tt("All questions", "open, answered and dropped"), pill(n, "w", `open ${n}`)]));
-    box.append(navLink(view, "/questions?mine=1", !!cur?.mine, [tt("To me", "addressed to me")]));
+    box.append(navLink(view, "/questions", cur && !cur.plan && !cur.mine && !cur.to && !cur.who, [tt(T("All questions"), T("open, answered and dropped")), pill(n, "w", `${T("open ")}${n}`)]));
+    box.append(navLink(view, "/questions?mine=1", !!cur?.mine, [tt(T("To me"), T("addressed to me"))]));
     for (const p of (view.plans ?? []).filter((p) => p.questions && !p.closed))
-        box.append(navLink(view, `/questions?plan=${encodeURIComponent(p.name)}`, cur?.plan === p.name, [tt(p.title, p.name), pill(p.questions, "w", `open ${p.questions}`)], p.title));
+        box.append(navLink(view, `/questions?plan=${encodeURIComponent(p.name)}`, cur?.plan === p.name, [tt(p.title, p.name), pill(p.questions, "w", `${T("open ")}${p.questions}`)], p.title));
     return box;
 }
 // "Pilots": open, closed, by plans with open pilots
@@ -471,10 +471,10 @@ function secPilots(view, state) {
     // the tab is the one visible on the page: the view always asks for state=all (route), the screen picks the tab itself
     // (a note at renderPilots, otherwise the address/anchor through pTabFrom) — view.filter.state does not fit for the mark
     const tab = cur ? (state?.ptab ?? pTabFrom(view.rows ?? [])) : null;
-    box.append(navLink(view, "/pilots", cur && !cur.plan && tab !== "closed", [tt("All pilots", "open, by the nearest check"), pill(n, "", `open ${n}`)]));
-    box.append(navLink(view, "/pilots?state=closed", tab === "closed", [tt("Closed", "accepted, rolled back, extended")]));
+    box.append(navLink(view, "/pilots", cur && !cur.plan && tab !== "closed", [tt(T("All pilots"), T("open, by the nearest check")), pill(n, "", `${T("open ")}${n}`)]));
+    box.append(navLink(view, "/pilots?state=closed", tab === "closed", [tt(T("Closed"), T("accepted, rolled back, extended"))]));
     for (const p of (view.plans ?? []).filter((p) => p.pilots && !p.closed))
-        box.append(navLink(view, `/pilots?plan=${encodeURIComponent(p.name)}`, cur?.plan === p.name, [tt(p.title, p.name), pill(p.pilots, "", `open ${p.pilots}`)], p.title));
+        box.append(navLink(view, `/pilots?plan=${encodeURIComponent(p.name)}`, cur?.plan === p.name, [tt(p.title, p.name), pill(p.pilots, "", `${T("open ")}${p.pilots}`)], p.title));
     return box;
 }
 // "Goals" (goal states): by state — set (the default), paused, reached, cancelled; there are no goals
@@ -486,10 +486,10 @@ function secGoals(view, state) {
     const cnt = { set: 0, paused: 0, reached: 0, cancelled: 0 };
     if (view.kind === "outcomes") for (const r of view.rows ?? []) cnt[r.state === "paused" || r.state === "reached" || r.state === "cancelled" ? r.state : "set"]++;
     const n = cnt.set + cnt.paused;
-    box.append(navLink(view, "/goals", cur && tab === "set", [tt("All goals", "set, by number"), n ? pill(n, "", `set and paused ${n}`) : null]));
-    box.append(navLink(view, "/goals?state=paused", tab === "paused", [tt("Paused", "measures go on, the goal does not hang"), cnt.paused ? pill(cnt.paused, "", `paused ${cnt.paused}`) : null]));
-    box.append(navLink(view, "/goals?state=reached", tab === "reached", [tt("Reached", "marked with a date and a reason")]));
-    box.append(navLink(view, "/goals?state=cancelled", tab === "cancelled", [tt("Cancelled", "no longer needed — with a reason")]));
+    box.append(navLink(view, "/goals", cur && tab === "set", [tt(T("All goals"), T("set, by number")), n ? pill(n, "", `${T("set and paused ")}${n}`) : null]));
+    box.append(navLink(view, "/goals?state=paused", tab === "paused", [tt(T("Paused"), T("measures go on, the goal does not hang")), cnt.paused ? pill(cnt.paused, "", `${T("paused ")}${cnt.paused}`) : null]));
+    box.append(navLink(view, "/goals?state=reached", tab === "reached", [tt(T("Reached"), T("marked with a date and a reason"))]));
+    box.append(navLink(view, "/goals?state=cancelled", tab === "cancelled", [tt(T("Cancelled"), T("no longer needed — with a reason"))]));
     return box;
 }
 // "Feed": the entry and quick selections by who writes; on the feed itself — the current one is marked
@@ -497,27 +497,27 @@ function secFeed(view) {
     const box = h("div");
     const cur = view.kind === "feed" ? view.filter ?? {} : null;
     const only = (via) => cur && cur.via === via && !cur.plan && !cur.who && !cur.ev && !cur.kind;
-    box.append(navLink(view, "/feed", cur && !cur.via && !cur.plan && !cur.who && !cur.ev && !cur.kind, [tt("Whole feed", "events, log entries and «parked» of all plans")]));
-    for (const [v, t] of [["human", "People"], ["agent", "Agents"], ["ui", "From the page"], ["cli", "From the cli"], ["legacy", "Before the move"]])
+    box.append(navLink(view, "/feed", cur && !cur.via && !cur.plan && !cur.who && !cur.ev && !cur.kind, [tt(T("Whole feed"), T("events, log entries and «parked» of all plans"))]));
+    for (const [v, t] of [["human", T("People")], ["agent", T("Agents")], ["ui", T("From the page")], ["cli", T("From the cli")], ["legacy", T("Before the move")]])
         box.append(navLink(view, `/feed?via=${v}`, only(v), [tt(t)]));
     return box;
 }
 function secDone(view) {
     const box = h("div");
     const today = toDate(view.today);
-    for (const [n, label] of [[7, "for a week"], [14, "for 2 weeks"], [31, "for a month"]]) {
+    for (const [n, label] of [[7, T("for a week")], [14, T("for 2 weeks")], [31, T("for a month")]]) {
         const since = new Date(+today - (n - 1) * DAY).toISOString().slice(0, 10);
-        box.append(navLink(view, `/done?since=${since}`, view.kind === "done" && view.since === since, [tt(`Done ${label}`, `since ${fmtS(since)}`)]));
+        box.append(navLink(view, `/done?since=${since}`, view.kind === "done" && view.since === since, [tt(`${T("Done ")}${label}`, `${T("since ")}${fmtS(since)}`)]));
     }
     return box;
 }
 const HANG_KINDS = [
-    ["owner", "Waits for a decision", "my decision is needed to move on"],
-    ["pilot", "Pilots", "open pilots: the nearest check on top, an overdue one highlighted"],
-    ["external", "Waits for something external", "a queue, another person, a date — not my decision"],
-    ["observe", "Deployed, not closed", "observation: close with a measured effect"],
-    ["stale", "Stale", "in progress, no events for 5+ working days"],
-    ["late", "Late", "the planned end by the baseline has passed, or the «remaining» date has passed, and there are no writes on the stage after it"],
+    ["owner", T("Waits for a decision"), T("my decision is needed to move on")],
+    ["pilot", T("Pilots"), T("open pilots: the nearest check on top, an overdue one highlighted")],
+    ["external", T("Waits for something external"), T("a queue, another person, a date — not my decision")],
+    ["observe", T("Deployed, not closed"), T("observation: close with a measured effect")],
+    ["stale", T("Stale"), T("in progress, no events for 5+ working days")],
+    ["late", T("Late"), T("the planned end by the baseline has passed, or the «remaining» date has passed, and there are no writes on the stage after it")],
 ];
 
 // ── a popup under a button ("?", "⋯", "tracks"): one is open per page (state.pop) and it survives a redraw;
@@ -553,7 +553,7 @@ function page(view, state, ctx = {}) {
         const sp = h("div", { class: "sp" });
         const body = h("div", { class: "spb", "data-keep": "sec" });
         const head = h("div", { class: "sph" });
-        const rz = h("div", { class: "rz", title: "panel width — drag with the mouse" });
+        const rz = h("div", { class: "rz", title: T("panel width — drag with the mouse") });
         sp.style.width = `${clamp(LS.get("plan.secW", 260), 200, 420)}px`;
         const fill = () => {
             const r = sections.find((x) => x.id === sec);
@@ -728,7 +728,7 @@ function live(container, { first, fetchText, base }) {
         busy = my;
         try { t = await fetchText(); } catch { return; } finally { if (busy === my) busy = -1; }
         if (my !== epoch || t == null || t === last) return;
-        if (typeof t === "object") { if (!state.drawn) container.replaceChildren(h("div", { class: "miss", style: "padding:24px;color:var(--muted);font:14px system-ui,sans-serif" }, `The page did not open: no such page or no access (HTTP ${Number(t.failed) || "?"})`)); return; }
+        if (typeof t === "object") { if (!state.drawn) container.replaceChildren(h("div", { class: "miss", style: "padding:24px;color:var(--muted);font:14px system-ui,sans-serif" }, `${T("The page did not open: no such page or no access (HTTP ")}${Number(t.failed) || "?"})`)); return; }
         if (!force && document.getSelection()?.isCollapsed === false) return;
         last = t;
         draw(JSON.parse(t));

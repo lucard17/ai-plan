@@ -78,12 +78,12 @@ body.plan-drag-v{cursor:row-resize;user-select:none}
 `;
 // parked: a stage without dates — "parked · ≈ N working days" (N — to the stage end along the chain of estimates, if started now); who parked it and when —
 // a journal entry of the stage (self) or of the plan (plan, view.parked); along the chain — what it waits for
-const parkText = (i) => `parked · ≈ ${i.chain} working days`;
+const parkText = (i) => `${T("parked · ≈ ")}${i.chain}${T(" working days")}`;
 function parkWho(view, i) {
     const k = i.parked?.kind;
-    if (k === "chain") return `waits for a parked stage: ${(i.parked.waits ?? []).join(", ")}`;
+    if (k === "chain") return `${T("waits for a parked stage: ")}${(i.parked.waits ?? []).join(", ")}`;
     const r = k === "self" ? i.parked : view.parked;
-    return r ? `${fmtS(r.at)} · ${authorLine(view, r)}${r.why ? ` · ${r.why}` : ""}` : "plan parked";
+    return r ? `${fmtS(r.at)} · ${authorLine(view, r)}${r.why ? ` · ${r.why}` : ""}` : T("plan parked");
 }
 
 // swap plans i ↔ j in the "Selected plans" set: the same screen with a new plans= (other address parameters — as they are); in a host frame —
@@ -117,9 +117,9 @@ export function renderGantt(container, view, state = {}) {
     const todayD = toDate(view.today);
     const wk0 = new Date(+todayD - ((todayD.getUTCDay() + 6) % 7) * DAY), wk1 = new Date(+wk0 + 6 * DAY);
     const FILTERS = [
-        ["owner", "waits for a decision", (i) => i.waitingOwner],
-        ["active", "in progress", (i) => i.status === "progress" || i.status === "observe"],
-        ["week", "this week", (i) => !noAxis && !!i.s && i.status !== "done" && i.s <= wk1 && i.e >= wk0],
+        ["owner", T("waits for a decision"), (i) => i.waitingOwner],
+        ["active", T("in progress"), (i) => i.status === "progress" || i.status === "observe"],
+        ["week", T("this week"), (i) => !noAxis && !!i.s && i.status !== "done" && i.s <= wk1 && i.e >= wk0],
     ];
     // filters from the address — someone else's link or an old saved view: an unknown person, view or track cannot be — we drop them
     const bad = (filter.who && !people.has(filter.who)) || (filter.show && !FILTERS.some(([k]) => k === filter.show)) || [...hidden].some((k) => !view.tracks.some((t) => t.key === k));
@@ -146,8 +146,8 @@ export function renderGantt(container, view, state = {}) {
     const W = days * L.day;
     OFF = new Set(view.daysOff ?? []);
     state.linksHover ??= LS.get("plan.links", "all") === "hover"; // by default all links are visible; "on hover" — a choice kept in the browser
-    const describe = () => [filter.who && `who: ${people.get(filter.who)?.name ?? filter.who}`, filter.show && FILTERS.find(([k]) => k === filter.show)?.[1],
-        hidden.size ? `tracks hidden ${hidden.size}` : null].filter(Boolean);
+    const describe = () => [filter.who && `${T("who: ")}${people.get(filter.who)?.name ?? filter.who}`, filter.show && FILTERS.find(([k]) => k === filter.show)?.[1],
+        hidden.size ? `${T("tracks hidden ")}${hidden.size}` : null].filter(Boolean);
     const { root, work, stage } = page(view, state, { describe });
 
     // ── header — one line: title · id · milestone against the baseline · "about the plan" · "?" (legend) · "⋯" ──
@@ -160,47 +160,47 @@ export function renderGantt(container, view, state = {}) {
         const g = gm;
         const slip = g.end && g.baseEnd && g.end !== g.baseEnd ? (toDate(g.end) > toDate(g.baseEnd) ? workDays(toDate(g.baseEnd), toDate(g.end)) - 1 : -(workDays(toDate(g.end), toDate(g.baseEnd)) - 1)) : 0;
         // a milestone without a baseline (added after it, unplanned) — no comparison with the baseline
-        goalTxt = `milestone: ${g.title} — ${fmtS(g.end)}${!g.baseEnd ? "" : slip ? ` (baseline ${fmtS(g.baseEnd)}, ${slip > 0 ? "+" : ""}${slip} working days)` : " (on baseline)"}`;
-        goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `milestone ${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip} working days)` : ""}`);
+        goalTxt = `${T("milestone: ")}${g.title} — ${fmtS(g.end)}${!g.baseEnd ? "" : slip ? `${T(" (baseline ")}${fmtS(g.baseEnd)}, ${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : T(" (on baseline)")}`;
+        goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `${T("milestone ")}${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : ""}`);
     }
-    const stats = `as of ${fmt(today)} · stages ${items.length}, done ${done}${crit.length ? ` · critical path ${crit.length} stages` : ""}${view.estimate ? ` · parked: ≈ ${view.estimate} working days if started` : ""}`;
-    const parkedEl = view.parked ? h("span", { class: "closed park", title: `parked since ${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""} · to bring back — aiplan unpark ${view.plan}` }, `parked · ≈ ${view.estimate ?? 0} working days`) : null;
+    const stats = `${T("as of ")}${fmt(today)}${T(" · stages ")}${items.length}${T(", done ")}${done}${crit.length ? `${T(" · critical path ")}${crit.length}${T(" stages")}` : ""}${view.estimate ? `${T(" · parked: ≈ ")}${view.estimate}${T(" working days if started")}` : ""}`;
+    const parkedEl = view.parked ? h("span", { class: "closed park", title: `${T("parked since ")}${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""}${T(" · to bring back — aiplan unpark ")}${view.plan}` }, `${T("parked · ≈ ")}${view.estimate ?? 0}${T(" working days")}`) : null;
     const about = h("div", { class: "aboutbox", hidden: state.about ? null : "" },
-        view.closed ? h("div", { class: "closed-why" }, "plan closed: ", mdNode(view.closed.why, view, { view, go: (p, k) => go(p, k) }),
-            view.closed.forced ? ` · closed with open stages: ${view.closed.forced.join(", ")}` : "", " · to bring back — aiplan reopen") : null,
-        view.parked ? h("div", { class: "closed-why" }, `parked since ${fmtS(view.parked.at)} · ${authorLine(view, view.parked)}`, view.parked.why ? [": ", mdInline(view.parked.why, view)] : "",
-            ` · ≈ ${view.estimate ?? 0} working days if started · to bring back — aiplan unpark ${view.plan} (or the first start of a stage)`) : null,
-        view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, "the plan has no description — it is unclear what this program is and why (aiplan about)"),
+        view.closed ? h("div", { class: "closed-why" }, T("plan closed: "), mdNode(view.closed.why, view, { view, go: (p, k) => go(p, k) }),
+            view.closed.forced ? `${T(" · closed with open stages: ")}${view.closed.forced.join(", ")}` : "", T(" · to bring back — aiplan reopen")) : null,
+        view.parked ? h("div", { class: "closed-why" }, `${T("parked since ")}${fmtS(view.parked.at)} · ${authorLine(view, view.parked)}`, view.parked.why ? [": ", mdInline(view.parked.why, view)] : "",
+            ` · ≈ ${view.estimate ?? 0}${T(" working days if started · to bring back — aiplan unpark ")}${view.plan}${T(" (or the first start of a stage)")}`) : null,
+        view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, T("the plan has no description — it is unclear what this program is and why (aiplan about)")),
         h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats));
-    const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? "description, milestone, summary" : "the plan has no description",
-        onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? "summary" : "about the plan"}`; } },
-        `${state.about ? "▾" : "▸"} ${view.groups ? "summary" : "about the plan"}`);
+    const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? T("description, milestone, summary") : T("the plan has no description"),
+        onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? T("summary") : T("about the plan")}`; } },
+        `${state.about ? "▾" : "▸"} ${view.groups ? T("summary") : T("about the plan")}`);
     // the plan summary as markdown: stages by track with status, dates and what they wait for
     const summaryMd = () => [`## ${view.title}${view.groups ? "" : ` (${view.plan})`}`, goalTxt, stats, "",
         ...view.tracks.flatMap((t) => { const own = allItems.filter((i) => i.track === t.key); return own.length ? [`**${t.title}**`, ...own.map((i) =>
-            `- ${STATUS[i.status]?.mark ?? ""} ${idOf(i)} — ${i.title} · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.waitingOwner ? ` · waits for a decision: ${i.why ?? ""}` : i.waitingExternal ? ` · waits for something external: ${i.why ?? ""}` : ""}`), ""] : []; }),
+            `- ${STATUS[i.status]?.mark ?? ""} ${idOf(i)} — ${i.title} · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.waitingOwner ? `${T(" · waits for a decision: ")}${i.why ?? ""}` : i.waitingExternal ? `${T(" · waits for something external: ")}${i.why ?? ""}` : ""}`), ""] : []; }),
         origin() ? sharePage(false) : null].filter((x) => x != null).join("\n");
     const legend = () => h("div", {},
-        h("div", { class: "lg" }, ...[["✓", "done (the check mark inside the bar)"], ["◉", "deployed, under observation"], ["▶", "in progress"], ["○", "planned"]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
-            h("span", { style: "color:color-mix(in oklab, #fde68a 70%, var(--text))" }, "◆"), h("span", {}, "critical path — after the bar"),
-            h("i", { class: "sw", style: "background:var(--soft);opacity:.3" }), h("span", {}, "baseline — a shadow behind the bar, visible when the forecast has moved away from it"),
-            h("span", { style: "color:color-mix(in oklab, #fbbf24 70%, var(--text))" }, "┆"), h("span", {}, "today"),
-            h("i", { class: "sw", style: "border:2px solid #fbbf24" }), h("span", {}, "waits for a decision (outline)"),
-            h("i", { class: "sw", style: "border:2px solid #93c5fd" }), h("span", {}, "waits for something external (outline)"),
-            h("span", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, "┆"), h("span", {}, "started before an input: the stage has started, but what it depends on is not deployed yet"),
-            h("span", { class: "nonote" }, "Stage"), h("span", {}, "dashed underline under the title — the stage has no description")),
-        h("ul", { class: "helpl" }, h("li", {}, "click on a stage — details in the panel on the right; ✕ or Esc — close"),
-            h("li", {}, "hover — the stage's chain: what it waits for and what waits for it"), h("li", {}, "filters are in the page address: a link and «Views» open with them too")));
+        h("div", { class: "lg" }, ...[["✓", T("done (the check mark inside the bar)")], ["◉", T("deployed, under observation")], ["▶", T("in progress")], ["○", T("planned")]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
+            h("span", { style: "color:color-mix(in oklab, #fde68a 70%, var(--text))" }, "◆"), h("span", {}, T("critical path — after the bar")),
+            h("i", { class: "sw", style: "background:var(--soft);opacity:.3" }), h("span", {}, T("baseline — a shadow behind the bar, visible when the forecast has moved away from it")),
+            h("span", { style: "color:color-mix(in oklab, #fbbf24 70%, var(--text))" }, "┆"), h("span", {}, T("today")),
+            h("i", { class: "sw", style: "border:2px solid #fbbf24" }), h("span", {}, T("waits for a decision (outline)")),
+            h("i", { class: "sw", style: "border:2px solid #93c5fd" }), h("span", {}, T("waits for something external (outline)")),
+            h("span", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, "┆"), h("span", {}, T("started before an input: the stage has started, but what it depends on is not deployed yet")),
+            h("span", { class: "nonote" }, T("Stage")), h("span", {}, T("dashed underline under the title — the stage has no description"))),
+        h("ul", { class: "helpl" }, h("li", {}, T("click on a stage — details in the panel on the right; ✕ or Esc — close")),
+            h("li", {}, T("hover — the stage's chain: what it waits for and what waits for it")), h("li", {}, T("filters are in the page address: a link and «Views» open with them too"))));
     put(work, h("div", { class: "top" },
             h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
-            view.closed ? h("span", { class: "closed", title: view.closed.why }, `closed ${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),
-            popBtn(state, "help", "?", legend, "legend and hints"),
+            view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),
+            popBtn(state, "help", "?", legend, T("legend and hints")),
             popBtn(state, "menu", "⋯", () => h("div", {},
-                origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, "⧉ link to the page") : null,
-                h("button", { class: "mi", onclick: (ev) => copy(summaryMd(), ev.currentTarget) }, "⧉ summary (markdown)"),
+                origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, T("⧉ link to the page")) : null,
+                h("button", { class: "mi", onclick: (ev) => copy(summaryMd(), ev.currentTarget) }, T("⧉ summary (markdown)")),
                 // the program area — the "Areas" section; set by the plan owner with a command
-                view.groups || !view.plans ? null : h("div", { class: "mi area", title: "program area — the «Areas» section; set by the owner: aiplan area \"<area>\", remove — aiplan area -" },
-                    "area: ", view.area ? h("b", {}, view.area) : h("span", { class: "miss" }, "other (not set)"))), "more: link, summary, area")),
+                view.groups || !view.plans ? null : h("div", { class: "mi area", title: T("program area — the «Areas» section; set by the owner: aiplan area \"<area>\", remove — aiplan area -") },
+                    T("area: "), view.area ? h("b", {}, view.area) : h("span", { class: "miss" }, T("other (not set)")))), T("more: link, summary, area"))),
         about);
 
     // ── controls — one line of labeled groups: who · show · tracks · links ──
@@ -209,18 +209,18 @@ export function renderGantt(container, view, state = {}) {
     const trackList = () => h("div", { class: "tl" },
         ...view.tracks.map((t) => h("label", {}, h("input", { type: "checkbox", checked: hidden.has(t.key) ? null : "", onchange: () => { hidden.has(t.key) ? hidden.delete(t.key) : hidden.add(t.key); rerender(); } }),
             h("i", { style: `background:${t.color}` }), t.title)),
-        hidden.size ? h("button", { class: "mi", onclick: () => { hidden.clear(); rerender(); } }, "show all") : null);
+        hidden.size ? h("button", { class: "mi", onclick: () => { hidden.clear(); rerender(); } }, T("show all")) : null);
     // the same names for different people — the key tells them apart in "who"
     const sameName = (p) => [...people.values()].some((o) => o !== p && o.name === p.name);
-    const setLinks = (v) => { state.linksHover = v; LS.set("plan.links", v ? "hover" : "all"); rerender(); };
+    const setLinks = (v) => { state.linksHover = v; LS.set("plan.links", v ? "hover" : T("all")); rerender(); };
     work.append(h("div", { class: "ctl" },
-        h("label", {}, "who", select(filter.who, [[null, "all"], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
-        h("label", {}, "show", select(filter.show, [[null, "everything"], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
-        view.groups ? null : h("span", { class: "lbl" }, "tracks", popBtn(state, "tracks", `${hidden.size ? `${shownTracks} of ${view.tracks.length}` : "all"} ▾`, trackList, "which tracks to show")),
+        h("label", {}, T("who"), select(filter.who, [[null, T("all")], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
+        h("label", {}, T("show"), select(filter.show, [[null, T("everything")], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
+        view.groups ? null : h("span", { class: "lbl" }, T("tracks"), popBtn(state, "tracks", `${hidden.size ? `${shownTracks}${T(" of ")}${view.tracks.length}` : T("all")} ▾`, trackList, T("which tracks to show"))),
         h("span", { class: "fill" }),
         // links — as a toggle icon: lit — all are visible, dimmed — only the chain under the cursor and of the selected stage
         h("button", { class: `tb ic${state.linksHover ? "" : " on"}`, "data-links": state.linksHover ? "hover" : "all",
-            title: state.linksHover ? "links: only on hover — click: show all (the choice is kept in the browser)" : "links: all — click: only on hover (the choice is kept in the browser)",
+            title: state.linksHover ? T("links: only on hover — click: show all (the choice is kept in the browser)") : T("links: all — click: only on hover (the choice is kept in the browser)"),
             onclick: () => setLinks(!state.linksHover) }, icon("links"))));
 
     // ── row layout ──
@@ -279,7 +279,7 @@ export function renderGantt(container, view, state = {}) {
         if (noAxis) {
             // without a date axis: the number of the chain's working day, a line every 5
             const k = Math.round((d - E0) / DAY) + 1;
-            if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `parked · ≈ ${view.estimate ?? 0} working days if started · days from the start`));
+            if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `${T("parked · ≈ ")}${view.estimate ?? 0}${T(" working days if started · days from the start")}`));
             if (k >= 1 && (k - 1) % 5 === 0) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
             if (k >= 1) hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, k));
             continue;
@@ -315,28 +315,28 @@ export function renderGantt(container, view, state = {}) {
     const show = (i, ev) => {
         const st = STATUS[i.status] ?? STATUS.plan;
         tip.innerHTML = "";
-        put(tip, h("b", {}, i.title), h("span", { class: "m" }, `  ${idOf(i)}`), h("div", { class: "m" }, `${when(i)} · ${i.waitingOwner ? "waits for a decision" : i.waitingExternal ? "waits for something external" : st.label}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`),
-            i.ghost ? h("div", { class: "m" }, `a stage of plan «${i.planTitle}» — an input of this plan; click — open its plan`) : null,
-            effort(i) ? h("div", { class: "m" }, `effort: ${effort(i)}`) : null,
-            (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? "waits for a decision" : "waits"}: `, mdInline(i.why, view, null, 160)) : null,
-            i.early?.length ? h("div", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
-            i.be && +i.be !== +i.e ? h("div", { class: "m" }, `baseline ${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)} · ${i.e < i.be ? "earlier" : "later"} by ${workDays(...(i.e < i.be ? [i.e, i.be] : [i.be, i.e])) - 1} working days`) : null,
-            i.slack != null ? h("div", { class: "m" }, i.critical ? "critical path" : `slack ${i.slack} working days`) : null,
-            i.parked ? h("div", { class: "m" }, `${i.est === null ? "no estimate" : `estimate ${i.est} working days`} · ${parkWho(view, i)}`) : null,
-            i.unplanned ? h("div", { style: "color:color-mix(in oklab, #c4b5fd 70%, var(--text))" }, `unplanned: ${i.unplanned.why}${i.unplanned.from ? ` · source: ${i.unplanned.from}` : ""}`) : null,
-            i.waits?.length ? h("div", { class: "m" }, `after: ${i.waits.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
-            i.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, i.now, null, 160)) : null,
+        put(tip, h("b", {}, i.title), h("span", { class: "m" }, `  ${idOf(i)}`), h("div", { class: "m" }, `${when(i)} · ${i.waitingOwner ? T("waits for a decision") : i.waitingExternal ? T("waits for something external") : st.label}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`),
+            i.ghost ? h("div", { class: "m" }, `${T("a stage of plan «")}${i.planTitle}${T("» — an input of this plan; click — open its plan")}`) : null,
+            effort(i) ? h("div", { class: "m" }, `${T("effort: ")}${effort(i)}`) : null,
+            (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? T("waits for a decision") : T("waits")}: `, mdInline(i.why, view, null, 160)) : null,
+            i.early?.length ? h("div", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, `${T("started, but not deployed: ")}${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
+            i.be && +i.be !== +i.e ? h("div", { class: "m" }, `${T("baseline ")}${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)} · ${i.e < i.be ? T("earlier") : T("later")}${T(" by ")}${workDays(...(i.e < i.be ? [i.e, i.be] : [i.be, i.e])) - 1}${T(" working days")}`) : null,
+            i.slack != null ? h("div", { class: "m" }, i.critical ? T("critical path") : `${T("slack ")}${i.slack}${T(" working days")}`) : null,
+            i.parked ? h("div", { class: "m" }, `${i.est === null ? T("no estimate") : `${T("estimate ")}${i.est}${T(" working days")}`} · ${parkWho(view, i)}`) : null,
+            i.unplanned ? h("div", { style: "color:color-mix(in oklab, #c4b5fd 70%, var(--text))" }, `${T("unplanned: ")}${i.unplanned.why}${i.unplanned.from ? `${T(" · source: ")}${i.unplanned.from}` : ""}`) : null,
+            i.waits?.length ? h("div", { class: "m" }, `${T("after: ")}${i.waits.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
+            i.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, i.now, null, 160)) : null,
             // cut (plan-cut-lint): open inputs later than the stage end — at most three in the tooltip, the rest as a count
-            i.cut?.length ? h("div", { class: "cut" }, `cut: ${i.cut.slice(0, 3).map((n) => `waits for ${n.id} (forecast ${fmtS(n.end)})`).join(", ")}${i.cut.length > 3 ? ` and ${i.cut.length - 3} more` : ""}`) : null,
-            i.agent ? h("div", { class: "m ag" }, `agent: ${agentText(i.agent)}`) : null,
+            i.cut?.length ? h("div", { class: "cut" }, `${T("cut: ")}${i.cut.slice(0, 3).map((n) => `${T("waits for ")}${n.id}${T(" (forecast ")}${fmtS(n.end)})`).join(", ")}${i.cut.length > 3 ? `${T(" and ")}${i.cut.length - 3} more` : ""}`) : null,
+            i.agent ? h("div", { class: "m ag" }, `${T("agent: ")}${agentText(i.agent)}`) : null,
             // pilots: the state label (pilotStatus); on pause — "paused: <why>" with the class paused, overdue is not counted
-            ...(i.pilots ?? []).filter((p) => p.state === "open").map((p) => h("div", { class: "pl" }, `pilot P-${p.n}: `, mdInline(p.title, view, null, 120),
+            ...(i.pilots ?? []).filter((p) => p.state === "open").map((p) => h("div", { class: "pl" }, `${T("pilot P-")}${p.n}: `, mdInline(p.title, view, null, 120),
                 p.paused ? h("span", { class: "paused" }, ` · ${pilotPausedText(p)}`) : ` · ${pilotStatus(p).label}`,
-                !p.paused && p.next ? ` · check ${pilotNextText(p.next)}` : null,
+                !p.paused && p.next ? `${T(" · check ")}${pilotNextText(p.next)}` : null,
                 pilotCoverageText(p) != null ? ` · ${pilotCoverageText(p)}` : null, pilotThOkText(p) != null ? ` · ${pilotThOkText(p)}` : null, pilotWaveText(p))),
             i.rollout && rolloutText(i.rollout) ? h("div", { class: "m ro" }, rolloutText(i.rollout)) : null,
             i.note ? h("div", { class: "d" }, mdInline(i.note, view, null, 160)) : null,
-            i.effect ? h("div", {}, "effect: ", mdInline(i.effect, view)) : null);
+            i.effect ? h("div", {}, T("effect: "), mdInline(i.effect, view)) : null);
         tip.style.display = "block";
         tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 400)}px`;
         tip.style.top = `${ev.clientY + 14}px`;
@@ -366,18 +366,18 @@ export function renderGantt(container, view, state = {}) {
     // remove what hides the stage; → labels of what was removed (empty — the stage is visible)
     const unhide = (it) => {
         const off = [];
-        if (filter.who && it.who !== filter.who) { filter.who = null; off.push("«who»"); }
-        if (showF && !showF(it)) { filter.show = null; off.push("«show»"); }
-        if (hidden.delete(it.track)) off.push("hidden track");
+        if (filter.who && it.who !== filter.who) { filter.who = null; off.push(T("«who»")); }
+        if (showF && !showF(it)) { filter.show = null; off.push(T("«show»")); }
+        if (hidden.delete(it.track)) off.push(T("hidden track"));
         const g = groupOf(it);
-        if (g && collapsed.delete(g)) off.push("collapsed plan");
+        if (g && collapsed.delete(g)) off.push(T("collapsed plan"));
         return off;
     };
     const openFound = (it) => {
         const off = unhide(it);
         if (!off.length) { open(it); reveal(it); return; }
         state.pinned = it.key; state.revealKey = it.key;
-        state.stageNotice = { key: it.key, text: `the stage was hidden by a filter — removed: ${off.join(", ")}` };
+        state.stageNotice = { key: it.key, text: `${T("the stage was hidden by a filter — removed: ")}${off.join(", ")}` };
         rerender();
     };
     const findAny = (want) => allItems.find((i) => i.key === want || idOf(i) === want);
@@ -398,7 +398,7 @@ export function renderGantt(container, view, state = {}) {
         const it = findAny(want);
         if (it) return openFound(it);
         // a stage in the address that is not in the view (erased, a typo in the link): we do not close the panel silently — we say what is missing
-        if (state.pinned) ctl.body.querySelector(".desc")?.before(h("div", { class: "gonote" }, `stage ${want} is not in this view`));
+        if (state.pinned) ctl.body.querySelector(".desc")?.before(h("div", { class: "gonote" }, `${T("stage ")}${want}${T(" is not in this view")}`));
     };
     if (!state.historyHooked && typeof addEventListener !== "undefined") { state.historyHooked = true; addEventListener("popstate", (e) => state.onPop?.(e)); }
 
@@ -447,12 +447,12 @@ export function renderGantt(container, view, state = {}) {
             const wait = own.filter((i) => i.waitingOwner).length;
             labAt(r.y, h("div", { class: "lgroup", title: g.title, onclick: () => { shut ? collapsed.delete(g.key) : collapsed.add(g.key); rerender(); } },
                 h("span", { class: "tw" }, shut ? "▸" : "▾"), h("span", { class: "k" }, g.key), h("span", { class: "t" }, g.title),
-                h("a", { class: "go", href: `${B(view)}/p/${encodeURIComponent(g.key)}`, title: "open the plan", onclick: (ev) => ev.stopPropagation() }, "↗"),
+                h("a", { class: "go", href: `${B(view)}/p/${encodeURIComponent(g.key)}`, title: T("open the plan"), onclick: (ev) => ev.stopPropagation() }, "↗"),
                 // a set (/all?plans=…): the group order — as in the address, ↑ ↓ move the plan and replace the address
-                view.subset ? h("span", { class: "mv" }, ...[[-1, "↑", "up"], [1, "↓", "down"]].map(([d, t, ti]) => { const i = view.subset.indexOf(g.key), j = i + d;
-                    return h("button", { class: "mvb", type: "button", title: `plan ${ti}`, "data-move": String(d), disabled: i < 0 || j < 0 || j >= view.subset.length ? "" : null,
+                view.subset ? h("span", { class: "mv" }, ...[[-1, "↑", T("up")], [1, "↓", T("down")]].map(([d, t, ti]) => { const i = view.subset.indexOf(g.key), j = i + d;
+                    return h("button", { class: "mvb", type: "button", title: `${T("plan ")}${ti}`, "data-move": String(d), disabled: i < 0 || j < 0 || j >= view.subset.length ? "" : null,
                         onclick: (ev) => { ev.stopPropagation(); moveInSubset(view, i, j); } }, t); })) : null,
-                wait ? h("span", { class: "own" }, `waits for ${wait}`) : null, h("span", { class: "pct" }, `${own.length} stages · ${pct} %`)));
+                wait ? h("span", { class: "own" }, `${T("waits for ")}${wait}`) : null, h("span", { class: "pct" }, `${own.length}${T(" stages · ")}${pct} %`)));
             svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), arrows);
             if (!dated.length) continue; // all stages of the group are parked — no bar
             const bw = x(b) - x(a) + L.day - 4;
@@ -462,8 +462,8 @@ export function renderGantt(container, view, state = {}) {
         }
         if (r.kind === "loadhead") {
             const [la, sv, ar] = r.pin ? [labAt2, svg2, arrows2] : [labAt, svg, arrows];
-            la(r.y, h("div", { class: "ltrack lload" }, h("span", { class: "lt" }, "Load"), h("span", { class: "pct" }, view.groups || !view.loadAll ? "open stages per day" : "per day: this plan / total"),
-                h("button", { class: "tb pin", title: r.pin ? "move the load back to the end of the canvas" : "pin the load as a panel under the Gantt (the choice is kept in the browser)",
+            la(r.y, h("div", { class: "ltrack lload" }, h("span", { class: "lt" }, T("Load")), h("span", { class: "pct" }, view.groups || !view.loadAll ? T("open stages per day") : T("per day: this plan / total")),
+                h("button", { class: "tb pin", title: r.pin ? T("move the load back to the end of the canvas") : T("pin the load as a panel under the Gantt (the choice is kept in the browser)"),
                     onclick: () => { LS.set("plan.loadPin", !r.pin); rerender(); } }, icon("pin"))));
             sv.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), ar);
             continue;
@@ -477,7 +477,7 @@ export function renderGantt(container, view, state = {}) {
             for (let n = 0; n < days; n++) {
                 const dd = new Date(+t0 + n * DAY), key = dd.toISOString().slice(0, 10);
                 if (off(dd) || poff.has(key)) {
-                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "var(--faint)", "font-size": 10, "text-anchor": "middle" }, "off"));
+                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "var(--faint)", "font-size": 10, "text-anchor": "middle" }, T("off")));
                     continue;
                 }
                 // cell: "this plan / total across all plans"; color — by "total" (overload is a property of the person, not of the plan)
@@ -488,18 +488,18 @@ export function renderGantt(container, view, state = {}) {
                 const col = total >= 3 ? "#ef4444" : total === 2 ? "#f59e0b" : "#22c55e";
                 const label = view.groups || total === c ? String(total) : `${c}/${total}`;
                 const cell = s("rect", { x: x(dd) + 2, y: r.y + L.row / 2 - 10, width: L.day - 4, height: 20, rx: 4, fill: col, opacity: total >= 2 ? 0.75 : 0.35 });
-                cell.append(s("title", {}, `${p.name}, ${fmt(dd)}: ${view.groups ? `${total}` : `in this plan ${c} of ${total}`}\n${everywhere.join("\n")}`));
+                cell.append(s("title", {}, `${p.name}, ${fmt(dd)}: ${view.groups ? `${total}` : `${T("in this plan ")}${c}${T(" of ")}${total}`}\n${everywhere.join("\n")}`));
                 bs.append(cell, s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "#0b1220", "font-size": label.length > 2 ? 10 : 11, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" }, label));
             }
             continue;
         }
         if (r.kind === "ghosthead") {
-            labAt(r.y, h("div", { class: "ltrack ghost", title: "stages of other plans that this plan's stages wait for: the dates are from their plan" }, h("span", { class: "t" }, "Inputs from other plans")));
+            labAt(r.y, h("div", { class: "ltrack ghost", title: T("stages of other plans that this plan's stages wait for: the dates are from their plan") }, h("span", { class: "t" }, T("Inputs from other plans"))));
             continue;
         }
         if (r.kind === "ghost") {
             const g = r.i, st = STATUS[g.status] ?? STATUS.plan, w = g.s ? x(g.e) - x(g.s) + L.day - 6 : 0, href = stageHref(view, g.plan, g.key.slice(g.plan.length + 1));
-            labAt(r.y, h("div", { class: "lrow ghost", "data-key": g.key, title: `${g.key} — ${g.title} (plan «${g.planTitle}»)`, onmouseenter: () => focus(g.key), onmouseleave: () => focus(null) },
+            labAt(r.y, h("div", { class: "lrow ghost", "data-key": g.key, title: `${g.key} — ${g.title}${T(" (plan «")}${g.planTitle}»)`, onmouseenter: () => focus(g.key), onmouseleave: () => focus(null) },
                 h("span", { class: "mk" }, st.mark), h("span", { class: "t" }, h("a", { class: "tx one", href }, h("span", { class: "k" }, g.key), " ", g.title))));
             const gg = s("g", { "data-key": g.key, class: "ghost", style: "cursor:pointer" });
             gg.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
@@ -518,7 +518,7 @@ export function renderGantt(container, view, state = {}) {
             const { t, own } = r, dated = own.filter((i) => i.s);
             const a = new Date(Math.min(...dated.map((i) => i.s))), b = new Date(Math.max(...dated.map((i) => i.e)));
             const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
-            labAt(r.y, h("div", { class: "ltrack", style: `box-shadow:inset 4px 0 0 ${t.color}`, title: `${t.title} — track ${t.group ?? view.plan}:${t.key.split("/").at(-1)}` }, h("span", { class: "t" }, t.title), h("span", { class: "pct" }, `${pct} %`)));
+            labAt(r.y, h("div", { class: "ltrack", style: `box-shadow:inset 4px 0 0 ${t.color}`, title: `${t.title}${T(" — track ")}${t.group ?? view.plan}:${t.key.split("/").at(-1)}` }, h("span", { class: "t" }, t.title), h("span", { class: "pct" }, `${pct} %`)));
             svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: t.color, opacity: 0.07 }), arrows);
             if (dated.length) bars.append(s("rect", { x: x(a) + 2, y: r.y + 14, width: x(b) - x(a) + L.day - 4, height: 8, rx: 4, fill: t.color, opacity: 0.55 }));
             continue;
@@ -538,7 +538,7 @@ export function renderGantt(container, view, state = {}) {
             h("span", { class: "mk" }, st.mark),
             // title — up to two lines, the id at its start: the column is narrow, a cut like "Unit-eco…" was unreadable; the "waits…" and
             // "before input" badges — as a second line under the title, so as not to eat its width
-            h("span", { class: "t", title: `${idOf(i)} — ${i.title}${i.note || i.status === "done" ? "" : " — no context"}${i.now ? `\nremaining: ${i.now.text}${nowWhen(i.now)}` : ""}` },
+            h("span", { class: "t", title: `${idOf(i)} — ${i.title}${i.note || i.status === "done" ? "" : T(" — no context")}${i.now ? `${T("\nremaining: ")}${i.now.text}${nowWhen(i.now)}` : ""}` },
                 h("span", { class: `tx${bdAny ? " one" : ""}` },
                     h("span", { class: "k" }, view.groups ? idOf(i) : i.key), " ", h("span", { class: i.note || i.status === "done" ? null : "nonote" }, i.title)),
                 bdAny ? h("span", { class: "bd" },
@@ -546,14 +546,14 @@ export function renderGantt(container, view, state = {}) {
                     ...pOpen.filter((p) => pilotCoverageText(p) != null).map((p) => h("span", { class: "pilcov", "data-p": p.id, title: `P-${p.n}: ${pilotCoverageText(p)}` }, ...pilotCoverageNodes(p))),
                     roTxt ? h("span", { class: "pilcov roline", title: [roTxt, ...roEx.map(rolloutExcludedText)].join(" · ") }, ...rolloutNodes(i.rollout)) : null,
                     // Kaiten card: C-n, in the tooltip — the title and the column; warn — "done in Kaiten, stage open" (a "Hanging" mismatch)
-                    i.card ? h("span", { class: `own card${cardWarn ? " warn" : ""}`, title: [i.card.title, i.card.column, cardWarn ? "done in Kaiten, stage open" : null].filter(Boolean).join(" · ") }, `C-${i.card.n}`) : null,
+                    i.card ? h("span", { class: `own card${cardWarn ? " warn" : ""}`, title: [i.card.title, i.card.column, cardWarn ? T("done in Kaiten, stage open") : null].filter(Boolean).join(" · ") }, `C-${i.card.n}`) : null,
                     // unplanned: appeared after the baseline (a mark or the first baseline snapshot) — where from, in the tooltip
-                    i.unplanned ? h("span", { class: "own unpl", title: `unplanned: ${i.unplanned.why}` }, "unplanned") : null,
-                    parkBadge ? h("span", { class: "own park", title: parkWho(view, i) }, "parked") : null,
-                    i.early?.length ? h("span", { class: "own bad", title: `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}` }, "before input") : null,
-                    i.waitingOwner ? h("span", { class: "own" }, "waits for a decision") : i.waitingExternal ? h("span", { class: "own ext", title: i.why }, "waits for something external") : null) : null),
+                    i.unplanned ? h("span", { class: "own unpl", title: `${T("unplanned: ")}${i.unplanned.why}` }, T("unplanned")) : null,
+                    parkBadge ? h("span", { class: "own park", title: parkWho(view, i) }, T("parked")) : null,
+                    i.early?.length ? h("span", { class: "own bad", title: `${T("started, but not deployed: ")}${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}` }, T("before input")) : null,
+                    i.waitingOwner ? h("span", { class: "own" }, T("waits for a decision")) : i.waitingExternal ? h("span", { class: "own ext", title: i.why }, T("waits for something external")) : null) : null),
             i.who && people.get(i.who) ? h("span", { class: "who", title: people.get(i.who).name, style: `background:${people.get(i.who).color}` }, people.get(i.who).name.slice(0, 1)) : null,
-            i.days != null ? h("span", { class: "dn", title: effort(i) }, `${i.days} d`) : i.parked && i.est !== null ? h("span", { class: "dn", title: `estimate ${i.est} working days` }, `≈${i.est} d`) : null));
+            i.days != null ? h("span", { class: "dn", title: effort(i) }, `${i.days}${T(" d")}`) : i.parked && i.est !== null ? h("span", { class: "dn", title: `${T("estimate ")}${i.est}${T(" working days")}` }, `≈${i.est}${T(" d")}`) : null));
         const g = s("g", { "data-key": i.key, ...(i.cut?.length ? { class: "cut" } : {}), style: "cursor:pointer" });
         g.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
         if (i.bs && (+i.bs !== +i.s || +i.be !== +i.e))
@@ -601,7 +601,7 @@ export function renderGantt(container, view, state = {}) {
         const d = endX < vx ? `M${endX},${src.y + L.row / 2} H${vx} V${mid} H${bx}` : `M${vx},${edge} V${mid} H${bx}`;
         const bad = i.early?.includes(k); // started in fact, but this input is not closed
         const a = s("path", { class: `dep${bad ? " bad" : ""}`, "data-from": k, "data-to": i.key, d, fill: "none" });
-        a.append(s("title", {}, bad ? `${i.title} started, but «${src.title}» is not closed yet` : `${i.title} — after «${src.title}»`));
+        a.append(s("title", {}, bad ? `${i.title}${T(" started, but «")}${src.title}${T("» is not closed yet")}` : `${i.title}${T(" — after «")}${src.title}»`));
         arrows.append(a);
     }
     if (!noAxis && today >= t0 && today <= t1) {
@@ -609,21 +609,21 @@ export function renderGantt(container, view, state = {}) {
         svg.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: H, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
         if (loadPin) svg2.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: LH, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
         hdr.append(s("line", { x1: tx, y1: L.head - 26, x2: tx, y2: L.head, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
-        hdr.append(s("text", { x: tx + 5, y: L.head - 21, fill: "#fbbf24", "font-size": 10.5 }, "today"));
+        hdr.append(s("text", { x: tx + 5, y: L.head - 21, fill: "#fbbf24", "font-size": 10.5 }, T("today")));
     }
 
     // one scroll area in both directions: the header with dates sticks on top, the labels — on the left, the corner — to both
     const grid = h("div", { class: "grid", style: `grid-template-columns:var(--lw) ${W}px` },
-        h("div", { class: "corner lhead" }, "stage"), h("div", { class: "hdr" }, hdr), labels, h("div", { class: "body" }, body));
+        h("div", { class: "corner lhead" }, T("stage")), h("div", { class: "hdr" }, hdr), labels, h("div", { class: "body" }, body));
     const frame = h("div", { class: "frame", "data-keep": "frame" }, grid);
     if (allItems.length && !items.some((i) => !hidden.has(i.track)) && (filter.who || filter.show || hidden.size))
-        work.append(h("div", { class: "nores" }, "nothing matches the filter · ",
-            h("button", { class: "tb", onclick: () => { filter.who = null; filter.show = null; hidden.clear(); rerender(); } }, "reset")));
+        work.append(h("div", { class: "nores" }, T("nothing matches the filter · "),
+            h("button", { class: "tb", onclick: () => { filter.who = null; filter.show = null; hidden.clear(); rerender(); } }, T("reset"))));
     work.append(frame);
     // pinned load: the height is dragged by the top edge and kept in the browser; the horizontal scroll — shared with the Gantt
     let loadp = null;
     if (loadPin) {
-        const rzh = h("div", { class: "rzh", title: "load panel height — drag with the mouse" });
+        const rzh = h("div", { class: "rzh", title: T("load panel height — drag with the mouse") });
         loadp = h("div", { class: "loadp", "data-keep": "load" },
             h("div", { class: "grid", style: `grid-template-columns:var(--lw) ${W}px` }, labels2, h("div", { class: "body" }, body2)));
         const wrap = h("div", { class: "loadw" }, rzh, loadp);

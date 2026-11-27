@@ -74,6 +74,7 @@ cache; test helpers — `test/lib/`), the core without the CLI — `node test/co
 | `PLAN_TOKEN` | env, otherwise the same config file | a bearer token the gateway accepts (with Mattermost as the gateway — a personal access token); no sign-in and no token cache |
 | `PLAN_SERVICE_KEY` + `PLAN_REMOTE_ACTOR` | env (development, tests) | the direct service key and identity (`x-service-key` + `x-acting-*`) |
 | `PLAN_TZ` | env (CLI and service) | the time zone of "today" and of the day boundary, an IANA name; default `UTC`; an unknown zone refuses at start |
+| `PLAN_LANG` | env (service, local serve) | the page language when the gateway sends no `x-acting-user-locale`: `ru` or `en` (default) |
 | `PLAN_VIA` | session env | `agent` → `via=agent` (locally and with the header `x-plan-via`); not set — `agent` inside Claude Code (`CLAUDECODE=1`), otherwise `cli` |
 | `PLAN_AGENT` | session env | the agent's name: locally — into the journal as it is; on the server — with the header `x-plan-agent`, key `<account>.<name>`. Not set — the Claude Code session name (`/rename`): `CLAUDE_CODE_SESSION_ID` → the last `custom-title` of the session transcript `<CLAUDE_CONFIG_DIR\|~/.claude>/projects/*/<id>.jsonl` (`session.mjs`); no name or it is not `[A-Za-z0-9_~-]{1,32}` — a write without an agent and a warning per write |
 | `PLAN_AGENT_SILENT_H` | env | a stage's agent with no journal records for longer than N hours (24 by default) is "silent": its stages do not hold off another agent's writes |

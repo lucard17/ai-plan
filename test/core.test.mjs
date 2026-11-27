@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 process.env.PLAN_TZ ??= "Europe/Moscow"; const { createDraft, draftDiff, applyDraft, dropDraft, hangingView, openStore, PlanError, withActor, withAgent, agentKey, eventShape, upsertPlan, initPlan, importPlan, patchPlan, setOff, removeOff, offList, upsertTrack, addItem, addEvent, addLog, planView, itemView, applyStructure, exportPlan, checkPlan, listPlans, doneView, feedView,
-    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, observeNames, lookupName, park, unpark, todayTz, rowOrder }
+    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, pageLang, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, observeNames, lookupName, park, unpark, todayTz, rowOrder }
     = await import("../src/core.mjs");
 
 import { openPgSync } from "../src/pgsync.mjs";
@@ -502,6 +502,10 @@ assert.equal(scriptSafe("a = 1; // <!-- no tag"), true);
 assert.equal(scriptSafe("x = '</SCRIPT>'"), false, "</script is refused");
 assert.equal(scriptSafe("x = '<!--'; y = '<script>'"), false, "<!-- together with <script is refused");
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }), new RegExp(`marked v18\\.1\\.3[\\s\\S]*DOMPurify`), "build glues in marked and DOMPurify");
+// page language: the gateway's x-acting-user-locale → PLAN_LANG of the page; Russian only for a ru locale, the catalog is glued in
+assert.deepEqual(["ru", "ru-RU", "ru_RU", "RU", "en", "de", "", null, "rus", "russian"].map((x) => pageLang(x)), ["ru", "ru", "ru", "ru", "en", "en", "en", "en", "en", "en"], "pageLang: ru locales only");
+assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "ru-RU" }), /<html lang="ru">[\s\S]*PLAN_LANG = "ru"[\s\S]*const PLAN_RU = \{[\s\S]*"waits for a decision": "ждёт решения"/, "lang ru: the page is Russian, the catalog is in it");
+assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──
 {

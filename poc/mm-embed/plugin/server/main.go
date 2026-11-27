@@ -179,6 +179,9 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 			}
 			h.Set("x-acting-user-name", url.PathEscape(name))
 			h.Set("x-acting-user-email", u.Email)
+			if u.Locale != "" {
+				h.Set("x-acting-user-locale", u.Locale)
+			}
 			roles := []string{}
 			if u.IsSystemAdmin() {
 				roles = append(roles, "admin")

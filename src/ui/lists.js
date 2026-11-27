@@ -86,7 +86,7 @@ const LISTS_CSS = `
 export function renderHanging(container, view, state = {}) {
     const { root, work } = page(view, state);
     const rows = view.rows ?? [];
-    work.append(h("div", { class: "top" }, h("h1", {}, "What is hanging"), h("span", { class: "m" }, `as of ${fmtS(view.today)} · across all plans · ${rows.length} stages · a stage opens on the Gantt of its plan`)));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("What is hanging")), h("span", { class: "m" }, `${T("as of ")}${fmtS(view.today)}${T(" · across all plans · ")}${rows.length}${T(" stages · a stage opens on the Gantt of its plan")}`)));
     const box = h("div", { class: "hang", "data-keep": "list" });
     for (const [k, title, hint] of HANG_KINDS) {
         const own = rows.filter((r) => r.kind === k);
@@ -100,32 +100,32 @@ export function renderHanging(container, view, state = {}) {
         if (k === "pilot") {
             for (const r of own) { const pl = r.pilot, href = pilotHref(view, pl.id), st = pilotStatus(pl), sid = `${r.plan}/${r.key}`;
                 tb.append(h("tr", { class: `pl${st.k === "late" ? " late" : ""}${st.k === "waiting" ? " wait" : ""}`, "data-p": pl.id },
-                    h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — open the pilot` }, pl.id), h("div", {}, copyBtn("⧉", pl.id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, "copy link"))),
-                    h("td", {}, h("b", {}, mdInline(pl.title, view)), h("div", { class: "note" }, "stage ", h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` }, sid), ` — ${r.title}`),
-                        pl.where ? h("div", { class: "why" }, "where: ", mdInline(pl.where, view, null, 220)) : null,
+                    h("td", { class: "p" }, h("a", { href, title: `${r.planTitle}${T(" — open the pilot")}` }, pl.id), h("div", {}, copyBtn("⧉", pl.id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link")))),
+                    h("td", {}, h("b", {}, mdInline(pl.title, view)), h("div", { class: "note" }, T("stage "), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` }, sid), ` — ${r.title}`),
+                        pl.where ? h("div", { class: "why" }, T("where: "), mdInline(pl.where, view, null, 220)) : null,
                         pilotCoverageText(pl) != null ? h("div", { class: "note pcov" }, ...pilotCoverageNodes(pl)) : null,
                         pilotThOkText(pl) != null ? h("div", { class: "note th" }, pilotThOkText(pl)) : null,
                         // stage rollout: the pilot row of the open wave carries the stage's total coverage with a bar
                         r.rollout?.target != null && rolloutText(r.rollout) ? h("div", { class: "note roline" }, ...rolloutNodes(r.rollout)) : null,
-                        pl.criterion ? h("div", { class: "note" }, "criterion: ", mdInline(pl.criterion, view, null, 220)) : null,
-                        r.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, r.now, null, 220)) : null),
-                    h("td", { class: "d" }, pilotBadge(pl), pl.next && !pl.paused ? ` check ${pilotNextText(pl.next)}` : null,
-                        h("br"), `since ${fmtS(r.since)}`, pilotWaveText(pl)))); }
+                        pl.criterion ? h("div", { class: "note" }, T("criterion: "), mdInline(pl.criterion, view, null, 220)) : null,
+                        r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null),
+                    h("td", { class: "d" }, pilotBadge(pl), pl.next && !pl.paused ? `${T(" check ")}${pilotNextText(pl.next)}` : null,
+                        h("br"), `${T("since ")}${fmtS(r.since)}`, pilotWaveText(pl)))); }
             box.append(tb);
             continue;
         }
         for (const r of own) { const id = r.key ? `${r.plan}/${r.key}` : r.question, href = r.key ? `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` : qhref(r.question);
           tb.append(h("tr", {},
-            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — ${r.key ? "open the stage" : "open the question"}` }, id),
-                h("div", {}, copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, "copy link"))),
+            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — ${r.key ? T("open the stage") : T("open the question")}` }, id),
+                h("div", {}, copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link")))),
             h("td", {}, h("b", {}, r.title), r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
-                r.to?.length ? h("div", { class: "note" }, `waits for: ${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
-                r.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, r.now, null, 220)) : null,
+                r.to?.length ? h("div", { class: "note" }, `${T("waits for: ")}${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
+                r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null,
                 r.note ? h("div", { class: "note" }, mdInline(r.note, view, null, 220)) : null),
-            h("td", { class: "d" }, r.since ? `since ${fmtS(r.since)}` : "", h("br"), r.parked ? "parked" : r.key ? `forecast ${fmtS(r.end)}` : "plan question"))); }
+            h("td", { class: "d" }, r.since ? `${T("since ")}${fmtS(r.since)}` : "", h("br"), r.parked ? T("parked") : r.key ? `${T("forecast ")}${fmtS(r.end)}` : T("plan question")))); }
         box.append(tb);
     }
-    if (!rows.length) box.append(h("div", { class: "sub" }, "nothing is hanging"));
+    if (!rows.length) box.append(h("div", { class: "sub" }, T("nothing is hanging")));
     work.append(box);
     mount(container, root, state);
 }
@@ -155,16 +155,16 @@ export function renderDone(container, view, state = {}) {
     const { root, work } = page(view, state);
     const mrA = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? h("a", { href: view.mrUrl.replace("{repo}", r).replace("{n}", n), target: "_blank" }, m) : m; };
     const mrMd = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? `[${m}](${view.mrUrl.replace("{repo}", r).replace("{n}", n)})` : m; };
-    const md = () => ["| date | id | what | effect | MR |", "| --- | --- | --- | --- | --- |",
+    const md = () => [T("| date | id | what | effect | MR |"), "| --- | --- | --- | --- | --- |",
         ...rows.map((r) => `| ${fmtS(r.at)} | ${r.id} | ${r.title} | ${r.effect ?? ""} | ${r.mr.map(mrMd).join(", ") || "—"} |`)].join("\n");
-    const periods = [["7", "week"], ["14", "2 weeks"], ["31", "month"]].map(([n, label]) => {
+    const periods = [["7", T("week")], ["14", T("2 weeks")], ["31", T("month")]].map(([n, label]) => {
         const since = new Date(+toDate(view.today) - (Number(n) - 1) * DAY).toISOString().slice(0, 10);
         return h("a", { href: `${B(view)}/done?since=${since}${location.search.replace(/^\?/, "&").replace(/&since=[^&]*/g, "")}`, class: `chip flt ${since === view.since ? "sel" : ""}`, style: "text-decoration:none" }, label);
     });
     const ms = rows.filter((r) => r.kind === "milestone"), logs = rows.filter((r) => r.kind === "log");
-    work.append(h("div", { class: "top" }, h("h1", {}, "Done"),
-        h("span", { class: "m" }, `from ${fmtS(view.since)} to ${fmtS(view.today)} · milestones ${ms.length}, log entries ${logs.length}${rows.length !== all.length ? ` (of ${all.length} records)` : ""}`),
-        h("span", { class: "fill" }), h("span", { class: "per" }, ...periods), origin() ? copyBtn("⧉ report", md, "markdown table of the period (with filters) — for reports") : null));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Done")),
+        h("span", { class: "m" }, `${T("from ")}${fmtS(view.since)}${T(" to ")}${fmtS(view.today)}${T(" · milestones ")}${ms.length}${T(", log entries ")}${logs.length}${rows.length !== all.length ? `${T(" (of ")}${all.length}${T(" records)")}` : ""}`),
+        h("span", { class: "fill" }), h("span", { class: "per" }, ...periods), origin() ? copyBtn(T("⧉ report"), md, T("markdown table of the period (with filters) — for reports")) : null));
     const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => { f[key] = ev.target.value || null; rerender(); } },
         ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
     const humans = people.filter((p) => p.kind !== "agent");
@@ -180,29 +180,29 @@ export function renderDone(container, view, state = {}) {
     }
     const anyOpen = !!state.allLogs;
     work.append(h("div", { class: "ctl" },
-        h("label", {}, "plan", select(f.plan, [[null, "all"], ...plans.map(([n, t]) => [n, `${t} · ${n}`])], "plan")),
-        h("label", {}, "who", select(f.who, [[null, "all"], ...humans.map((p) => [p.key, p.name])], "who")),
-        h("label", {}, "via", select(f.via, [[null, "all"], ...FEED_VIA], "via")),
-        h("label", { title: "expand log entries under all stages and plans" }, h("input", { type: "checkbox", "data-f": "all", checked: anyOpen ? "" : null, onchange: (ev) => { state.allLogs = ev.target.checked; renderDone(container, view, state); } }), "log entries expanded")));
+        h("label", {}, T("plan"), select(f.plan, [[null, T("all")], ...plans.map(([n, t]) => [n, `${t} · ${n}`])], "plan")),
+        h("label", {}, T("who"), select(f.who, [[null, T("all")], ...humans.map((p) => [p.key, p.name])], "who")),
+        h("label", {}, T("via"), select(f.via, [[null, T("all")], ...FEED_VIA], "via")),
+        h("label", { title: T("expand log entries under all stages and plans") }, h("input", { type: "checkbox", "data-f": "all", checked: anyOpen ? "" : null, onchange: (ev) => { state.allLogs = ev.target.checked; renderDone(container, view, state); } }), T("log entries expanded"))));
     const box = h("div", { class: "hang done", "data-keep": "list" });
-    const author = (r) => h("span", { class: `au${!r.via || r.via === "legacy" ? " legacy" : ""}`, title: "who recorded · through what" }, authorLine(view, r));
+    const author = (r) => h("span", { class: `au${!r.via || r.via === "legacy" ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, r));
     const fold = (id, n) => { const on = anyOpen || open.has(id);
-        return h("button", { class: `fold${on ? " on" : ""}`, "data-fold": id, title: on ? "fold log entries" : "show log entries", onclick: () => { open.has(id) ? open.delete(id) : open.add(id); renderDone(container, view, state); } }, `${on ? "−" : "+"}${n} log entries`); };
+        return h("button", { class: `fold${on ? " on" : ""}`, "data-fold": id, title: on ? T("fold log entries") : T("show log entries"), onclick: () => { open.has(id) ? open.delete(id) : open.add(id); renderDone(container, view, state); } }, `${on ? "−" : "+"}${n}${T(" log entries")}`); };
     const logRows = (id, ls) => (anyOpen || open.has(id) ? ls.slice().sort((a, b) => b.at.localeCompare(a.at) || lnum(b.id) - lnum(a.id)).map((r) => h("tr", { class: "sub" },
         h("td", { class: "d" }, fmtS(r.at)),
         h("td", {}, mdInline(r.title, view), r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))),
         h("td", { class: "p" }, h("code", {}, r.id), " ", copyBtn("⧉", r.id)))) : []);
     for (const [pl, g] of [...groups.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last))) {
         const nMs = [...g.items.values()].filter((x) => x.ms).length, nLog = [...g.items.values()].reduce((a, x) => a + x.logs.length, 0) + g.loose.length;
-        box.append(h("h3", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}`, style: "color:inherit" }, g.title), h("small", {}, `${pl} · milestones ${nMs} · log entries ${nLog}`)));
+        box.append(h("h3", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}`, style: "color:inherit" }, g.title), h("small", {}, `${pl}${T(" · milestones ")}${nMs}${T(" · log entries ")}${nLog}`)));
         const tb = h("table");
         for (const it of [...g.items.values()].sort((a, b) => (b.ms ? 1 : 0) - (a.ms ? 1 : 0) || b.last.localeCompare(a.last))) {
             const id = `${pl}/${it.key}`, href = `${B(view)}/p/${encodeURIComponent(pl)}#${encodeURIComponent(it.key)}`;
             const r = it.ms;
             tb.append(h("tr", { class: r ? "ms" : "st" },
                 h("td", { class: "d" }, fmtS(r ? r.at : it.last)),
-                h("td", {}, r ? h("b", {}, "◆ ", r.title) : h("span", { class: "stt" }, "stage: ", it.title),
-                    r?.effect ? h("div", { class: "why" }, "effect: ", mdInline(r.effect, view)) : null,
+                h("td", {}, r ? h("b", {}, "◆ ", r.title) : h("span", { class: "stt" }, T("stage: "), it.title),
+                    r?.effect ? h("div", { class: "why" }, T("effect: "), mdInline(r.effect, view)) : null,
                     r?.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null,
                     h("div", { class: "fl" }, r ? author(r) : null, it.logs.length ? fold(id, it.logs.length) : null)),
                 h("td", { class: "p" }, h("a", { href }, id), h("div", {}, copyBtn("⧉", id)))));
@@ -211,22 +211,22 @@ export function renderDone(container, view, state = {}) {
         if (g.loose.length) {
             const id = `${pl}/`;
             tb.append(h("tr", { class: "st" }, h("td", { class: "d" }, fmtS(g.loose.map((x) => x.at).sort().at(-1))),
-                h("td", {}, h("span", { class: "stt" }, "by plan, without a stage"), h("div", { class: "fl" }, fold(id, g.loose.length))),
+                h("td", {}, h("span", { class: "stt" }, T("by plan, without a stage")), h("div", { class: "fl" }, fold(id, g.loose.length))),
                 h("td", { class: "p" }, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}` }, pl))));
             tb.append(...logRows(id, g.loose));
         }
         box.append(tb);
     }
-    if (!rows.length) box.append(h("div", { class: "sub" }, all.length ? "nothing matches the filter" : "nothing recorded in the period"));
+    if (!rows.length) box.append(h("div", { class: "sub" }, all.length ? T("nothing matches the filter") : T("nothing recorded in the period")));
     work.append(box);
     mount(container, root, state);
 }
 // "Feed": events, log entries and "parked" of all visible plans by write time, newest on top, in pages (next → ?before=). Filters —
 // in the address (?plan=&who=&via=&ev=&kind=) and applied on the server: changing a filter — navigation to the same page with a new address. Explicit
 // park / unpark — rows "⏸ parked … — "why"" / "▶ unparked …"; an implicit return — the mark "back on dates" on the event row
-const FEED_KIND = [["event", "events"], ["log", "log entries"], ["park", "parked/unparked"], ["question", "questions"], ["now", "remaining"], ["pilot", "pilots"], ["fix", "fixes"]];
-const PARK_LABEL = { park: "⏸ parked", unpark: "▶ unparked" };
-const FEED_VIA = [["human", "people"], ["agent", "agents"], ["ui", "from the page"], ["cli", "from cli"], ["legacy", "before the move"]];
+const FEED_KIND = [["event", T("events")], ["log", T("log entries")], ["park", T("parked/unparked")], ["question", T("questions")], ["now", T("remaining")], ["pilot", T("pilots")], ["fix", T("fixes")]];
+const PARK_LABEL = { park: T("⏸ parked"), unpark: T("▶ unparked") };
+const FEED_VIA = [["human", T("people")], ["agent", T("agents")], ["ui", T("from the page")], ["cli", T("from cli")], ["legacy", T("before the move")]];
 // a moment as an ISO-like "YYYY-MM-DDTHH:MM:SS" in the plan time zone (tzLocal — frame.js)
 const mskOf = (t) => tzLocal(t).replace(" ", "T");
 function feedHref(view, patch = {}) {
@@ -244,60 +244,60 @@ export function renderFeed(container, view, state = {}) {
     // author: only those who have records (view.authors): people, under each — their agents; "base owner" (records without an account) — with its
     // local agents; people without an account and without records are not in the list — there is nothing to pick for them
     const au = view.authors ?? [], humans = au.filter((p) => p.kind !== "agent"), agents = au.filter((p) => p.kind === "agent");
-    const sub = (a) => [a.key, `└ agent ${a.name}`];
-    const whoOpts = [[null, "all"], ...humans.flatMap((p) => [[p.key, p.name], ...agents.filter((a) => a.owner_key === p.key).map(sub)]),
-        ...(view.baseOwner ? [["~base", "base owner"], ...agents.filter((a) => !a.owner_key).map(sub)] : agents.filter((a) => !a.owner_key).map((a) => [a.key, `agent ${a.name}`])),
-        ...agents.filter((a) => a.owner_key && !humans.some((p) => p.key === a.owner_key)).map((a) => [a.key, `agent ${a.name}`])];
+    const sub = (a) => [a.key, `${T("└ agent ")}${a.name}`];
+    const whoOpts = [[null, T("all")], ...humans.flatMap((p) => [[p.key, p.name], ...agents.filter((a) => a.owner_key === p.key).map(sub)]),
+        ...(view.baseOwner ? [["~base", T("base owner")], ...agents.filter((a) => !a.owner_key).map(sub)] : agents.filter((a) => !a.owner_key).map((a) => [a.key, `${T("agent ")}${a.name}`])),
+        ...agents.filter((a) => a.owner_key && !humans.some((p) => p.key === a.owner_key)).map((a) => [a.key, `${T("agent ")}${a.name}`])];
     if (f.who && !whoOpts.some(([k]) => k === f.who)) whoOpts.push([f.who, f.who]);
-    const planOpts = [[null, "all"], ...(view.plans ?? []).map((p) => [p.name, `${p.title} · ${p.name}`])];
-    const evOpts = [[null, "all"], ...Object.entries(EVENT).filter(([k]) => k !== "log").map(([k, t]) => [k, t]), ["log", "log entry"], ["fix", "fix"]];
+    const planOpts = [[null, T("all")], ...(view.plans ?? []).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    const evOpts = [[null, T("all")], ...Object.entries(EVENT).filter(([k]) => k !== "log").map(([k, t]) => [k, t]), ["log", T("log entry")], [T("fix"), "fix"]];
     const on = [f.plan, f.who, f.via, f.ev, f.kind].filter(Boolean).length;
-    work.append(h("div", { class: "top" }, h("h1", {}, "Feed"),
-        h("span", { class: "m" }, `who recorded what · newest on top · on the page ${rows.length}${view.next ? " (older exist)" : ""}${view.before ? " · older page" : ""}`)));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Feed")),
+        h("span", { class: "m" }, `${T("who recorded what · newest on top · on the page ")}${rows.length}${view.next ? T(" (older exist)") : ""}${view.before ? T(" · older page") : ""}`)));
     work.append(h("div", { class: "ctl" },
-        h("label", {}, "plan", select(f.plan, planOpts, "plan")),
-        h("label", {}, "author", select(f.who, whoOpts, "who")),
-        h("label", {}, "via", select(f.via, [[null, "all"], ...FEED_VIA], "via")),
-        h("label", {}, "kind", select(f.kind, [[null, "all"], ...FEED_KIND], "kind")),
-        h("label", {}, "event", select(f.ev, evOpts, "ev")),
-        on ? h("a", { class: "tb", href: feedHref(view, { plan: null, who: null, via: null, ev: null, kind: null }), style: "text-decoration:none" }, "reset") : null));
+        h("label", {}, T("plan"), select(f.plan, planOpts, "plan")),
+        h("label", {}, T("author"), select(f.who, whoOpts, "who")),
+        h("label", {}, T("via"), select(f.via, [[null, T("all")], ...FEED_VIA], "via")),
+        h("label", {}, T("kind"), select(f.kind, [[null, T("all")], ...FEED_KIND], "kind")),
+        h("label", {}, T("event"), select(f.ev, evOpts, "ev")),
+        on ? h("a", { class: "tb", href: feedHref(view, { plan: null, who: null, via: null, ev: null, kind: null }), style: "text-decoration:none" }, T("reset")) : null));
     const box = h("div", { class: "hang feed", "data-keep": "list" });
     const mrA = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? h("a", { href: view.mrUrl.replace("{repo}", r).replace("{n}", n), target: "_blank" }, m) : m; };
     let day = null, tb = null;
     for (const r of rows) {
         const m = mskOf(r.t), d = m.slice(0, 10);
         if (d !== day) { day = d; box.append(h("h3", {}, fmtS(d))); tb = h("table"); box.append(tb); }
-        const late = r.at && r.at.slice(0, 10) !== d ? ` · for ${fmtS(r.at.slice(0, 10))}` : "";
+        const late = r.at && r.at.slice(0, 10) !== d ? `${T(" · for ")}${fmtS(r.at.slice(0, 10))}` : "";
         const href = `${B(view)}/p/${encodeURIComponent(r.plan)}${r.key ? `#${encodeURIComponent(r.key)}` : ""}`;
         const legacy = !r.via || r.via === "legacy";
         const park = r.src === "park";
-        const back = r.back?.length ? h("span", { class: "back", title: r.back.includes("plan") ? r.back.includes("item") ? "the stage and the plan were parked — on dates again from this event" : "the plan was parked — on dates again from this event" : "the stage was parked — on dates again from this event" }, "back on dates") : null;
+        const back = r.back?.length ? h("span", { class: "back", title: r.back.includes("plan") ? r.back.includes("item") ? T("the stage and the plan were parked — on dates again from this event") : T("the plan was parked — on dates again from this event") : T("the stage was parked — on dates again from this event") }, T("back on dates")) : null;
         tb.append(h("tr", { class: park ? `pk ${r.ev}` : null },
-            h("td", { class: "t", title: `recorded ${m.slice(0, 16).replace("T", " ")} in the plan time zone${late}` }, m.slice(11, 16), late ? h("div", { class: "note" }, late.slice(3)) : null),
-            h("td", { class: `au${legacy ? " legacy" : ""}`, title: "who recorded · through what" }, authorLine(view, r)),
+            h("td", { class: "t", title: `${T("recorded ")}${m.slice(0, 16).replace("T", " ")}${T(" in the plan time zone")}${late}` }, m.slice(11, 16), late ? h("div", { class: "note" }, late.slice(3)) : null),
+            h("td", { class: `au${legacy ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, r)),
             h("td", { class: "p" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan), h("small", {}, r.title ?? r.planTitle)),
-            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? "log entry" : r.ev === "fix" ? "fix" : EVENT[r.ev] ?? r.ev)),
-            park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `stage ${r.plan}/${r.key}` : `plan ${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
-            r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : "cleared") :
+            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === T("fix") ? "fix" : EVENT[r.ev] ?? r.ev)),
+            park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `${T("stage ")}${r.plan}/${r.key}` : `${T("plan ")}${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
+            r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : T("cleared")) :
             // event fix: its own row — what was done to the stage and why; the original event does not change
-            r.src === "fix" ? h("td", {}, "event fix: ", EVENT[r.fix?.ev] ?? r.fix?.ev ?? "event", " — ",
-                r.fix?.op === "annul" ? "annulled" : r.fix?.op === "restore" ? "restored" : `time ${r.fix?.at_new != null ? pilotNextText(r.fix.at_new) : "?"}`,
+            r.src === "fix" ? h("td", {}, T("event fix: "), EVENT[r.fix?.ev] ?? r.fix?.ev ?? T("event"), " — ",
+                r.fix?.op === "annul" ? T("annulled") : r.fix?.op === "restore" ? T("restored") : `${T("time ")}${r.fix?.at_new != null ? pilotNextText(r.fix.at_new) : "?"}`,
                 " · ", mdInline(r.text, view)) :
             r.src === "pilot" ? h("td", {}, h("a", { href: pilotHref(view, r.id) }, h("code", {}, r.id)), " ", r.text ? mdInline(r.text, view) : null,
-                r.pilot?.where ? h("div", { class: "note" }, "where: ", mdInline(r.pilot.where, view)) : null,
-                r.ev === "pilot" || r.ev === "check" ? h("div", { class: "note" }, r.pilot?.next ? `check ${pilotNextText(r.pilot.next)}` : "waits for a decision") : null,
+                r.pilot?.where ? h("div", { class: "note" }, T("where: "), mdInline(r.pilot.where, view)) : null,
+                r.ev === "pilot" || r.ev === "check" ? h("div", { class: "note" }, r.pilot?.next ? `${T("check ")}${pilotNextText(r.pilot.next)}` : T("waits for a decision")) : null,
                 r.pilot?.to ? h("div", { class: "note" }, "→ ", h("a", { href: pilotHref(view, r.pilot.to) }, r.pilot.to)) : null) :
             h("td", {}, r.id ? h("code", {}, r.id) : null, r.id ? " " : null, r.text ? mdInline(r.text, view) : null, back,
-                r.days ? ` ${r.days > 0 ? "+" : ""}${r.days} working days` : null,
-                r.unplanned ? h("span", { class: "note", title: `unplanned: ${r.unplanned.why}` }, " ⚡ unplanned") : null,
-                r.cost != null ? ` · cost ${r.cost < 0.05 ? "< 0.1" : String(Math.round(r.cost * 10) / 10)} working days` : null,
-                r.effect ? h("div", { class: "why" }, "effect: ", mdInline(r.effect, view)) : null,
+                r.days ? ` ${r.days > 0 ? "+" : ""}${r.days}${T(" working days")}` : null,
+                r.unplanned ? h("span", { class: "note", title: `${T("unplanned: ")}${r.unplanned.why}` }, T(" ⚡ unplanned")) : null,
+                r.cost != null ? `${T(" · cost ")}${r.cost < 0.05 ? "< 0.1" : String(Math.round(r.cost * 10) / 10)}${T(" working days")}` : null,
+                r.effect ? h("div", { class: "why" }, T("effect: "), mdInline(r.effect, view)) : null,
                 r.mr?.length ? h("div", { class: "note" }, ...r.mr.flatMap((x, n) => (n ? [", ", mrA(x)] : [mrA(x)]))) : null)));
     }
-    if (!rows.length) box.append(h("div", { class: "sub" }, on ? "nothing matches the filter" : "no records"));
+    if (!rows.length) box.append(h("div", { class: "sub" }, on ? T("nothing matches the filter") : T("no records")));
     if (view.before || view.next) box.append(h("div", { class: "pager" },
-        view.before ? h("a", { href: feedHref(view) }, "← to newest") : null,
-        view.next ? h("a", { href: feedHref(view, { before: view.next }) }, "older →") : null));
+        view.before ? h("a", { href: feedHref(view) }, T("← to newest")) : null,
+        view.next ? h("a", { href: feedHref(view, { before: view.next }) }, T("older →")) : null));
     work.append(box);
     mount(container, root, state);
 }
@@ -327,7 +327,7 @@ function qTabFrom(rows) {
     const target = hash.startsWith("q-") ? rows.find((r) => qAnchor(r) === hash) : null;
     return target ? qTabOf(target) : ["done", "answered", "dropped"].includes(want) ? "done" : "open";
 }
-const toLabel = (to) => (!to || to.owner ? "plan owner" : to.name && to.name !== to.key ? to.name : to.key ?? "—");
+const toLabel = (to) => (!to || to.owner ? T("plan owner") : to.name && to.name !== to.key ? to.name : to.key ?? "—");
 // ── the stage panel in screens: a plain left click on a stage link in "Questions" and "Pilots"
 // opens the stage panel on the right, as in the Gantt, without leaving the screen: the plan view is read by PLAN_READ (cache per plan — 10 s, the poll period),
 // the panel survives screen redraws (state.stagePanel — screen state, dies when the view changes), ✕, the dim layer and Esc close it.
@@ -355,7 +355,7 @@ function stagePanel(view, state, root, pane) {
         load(plan).then((pv) => {
             const it = (pv.items ?? []).find((x) => x.key === key);
             if (state.stagePanel?.plan !== plan || state.stagePanel?.key !== key) return; // during loading the panel was closed or moved
-            state.stagePanel = it ? { plan, key, pv } : { plan, key, error: `stage ${plan}/${key} not found` };
+            state.stagePanel = it ? { plan, key, pv } : { plan, key, error: `${T("stage ")}${plan}/${key}${T(" not found")}` };
         }).catch((e) => {
             if (state.stagePanel?.plan !== plan || state.stagePanel?.key !== key) return;
             state.stagePanel = { plan, key, error: String(e?.message ?? e) };
@@ -373,12 +373,12 @@ function stagePanel(view, state, root, pane) {
     // restoring the panel before mount: the same path as the Gantt (an open panel — with class open before insertion into the document)
     const sp = state.stagePanel;
     if (sp) {
-        if (sp.error) { ctl.body.replaceChildren(h("div", { class: "gonote" }, `plan: ${sp.error}`)); ctl.show(); }
+        if (sp.error) { ctl.body.replaceChildren(h("div", { class: "gonote" }, `${T("plan: ")}${sp.error}`)); ctl.show(); }
         else if (sp.pv) {
             const it = (sp.pv.items ?? []).find((x) => x.key === sp.key);
             if (it) { fillPanel(ctl.body, it, panelCtx(sp.pv, { onClose: close, go: (p, k) => open(p, k), focus: null, reread })); ctl.show(); }
             else state.stagePanel = null; // the stage was removed from the plan — the panel closes
-        } else { ctl.body.replaceChildren(h("div", { class: "gonote" }, "loading the stage…")); ctl.show(); }
+        } else { ctl.body.replaceChildren(h("div", { class: "gonote" }, T("loading the stage…"))); ctl.show(); }
     }
     return { open };
 }
@@ -396,25 +396,25 @@ export function renderQuestions(container, view, state = {}) {
     const tab = (state.qtab ??= qTabFrom(rows));
     const open = rows.filter((r) => r.state === "open"), past = rows.filter((r) => r.state !== "open");
     const today = toDate(view.today), age = (at) => Math.max(0, Math.round((+today - +toDate(at)) / DAY));
-    work.append(h("div", { class: "top" }, h("h1", {}, "Questions"),
-        h("span", { class: "m" }, `open ${open.length} · answered and dropped ${past.length}${f.plan ? ` · plan ${f.plan}` : ""}${f.mine ? " · addressed to me" : ""}${f.to ? ` · addressee ${f.to}` : ""}`)));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Questions")),
+        h("span", { class: "m" }, `${T("open ")}${open.length}${T(" · answered and dropped ")}${past.length}${f.plan ? `${T(" · plan ")}${f.plan}` : ""}${f.mine ? T(" · addressed to me") : ""}${f.to ? `${T(" · addressee ")}${f.to}` : ""}`)));
     const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: qHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
-    work.append(h("nav", { class: "qtabs", "aria-label": "question tabs" }, tabLink("open", "Open", open.length), tabLink("done", "Answered and dropped", past.length)));
-    const planOpts = [[null, "all"], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    work.append(h("nav", { class: "qtabs", "aria-label": T("question tabs") }, tabLink("open", T("Open"), open.length), tabLink("done", T("Answered and dropped"), past.length)));
+    const planOpts = [[null, T("all")], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
     const humans = (view.people ?? []).filter((p) => p.kind !== "agent");
     const go = (patch) => location.assign(qHref(view, patch, tab));
     const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => go({ [key]: ev.target.value || null }) },
         ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
     const on = [f.plan, f.who, f.to, f.mine].filter(Boolean).length;
     work.append(h("div", { class: "ctl" },
-        h("label", {}, "plan", select(f.plan, planOpts, "plan")),
-        h("label", {}, "addressee", select(f.to, [[null, "all"], ["owner", "plan owner"], ...humans.map((p) => [p.key, p.name])], "to")),
-        h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), "only to me"),
-        on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, "reset") : null,
-        writer ? null : h("span", { class: "m", title: "build file and a page without writes" }, "answer — with the aiplan answer command")));
+        h("label", {}, T("plan"), select(f.plan, planOpts, "plan")),
+        h("label", {}, T("addressee"), select(f.to, [[null, T("all")], ["owner", T("plan owner")], ...humans.map((p) => [p.key, p.name])], "to")),
+        h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), T("only to me")),
+        on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, T("reset")) : null,
+        writer ? null : h("span", { class: "m", title: T("build file and a page without writes") }, T("answer — with the aiplan answer command"))));
     const box = h("div", { class: "qs", "data-keep": "list" });
-    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
-    const stage = (it) => (it.removed ? h("code", { title: "stage removed" }, it.id)
+    const who = (r) => h("span", { title: T("who recorded · through what") }, authorLine(view, r));
+    const stage = (it) => (it.removed ? h("code", { title: T("stage removed") }, it.id)
         : h("a", { href: stageHref(view, it.id.split("/")[0], encodeURIComponent(it.key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, it.id.split("/")[0], it.key) : null }, it.id));
     // write: path — the shared service REST (the same in local serve), the server's answer — an error at the card; after — the screen refreshes, the card
     // stays on this tab (keep), the change-answer mode closes
@@ -442,8 +442,8 @@ export function renderQuestions(container, view, state = {}) {
         det.addEventListener("toggle", () => { if (det.open) more.add(r.id); else more.delete(r.id); });
         return det;
     };
-    const pastLine = (x) => h("div", { class: "qm qp" }, ...(x.kind === "answer" ? [h("b", {}, `previous answer (${fmtS(x.at)}${x.option ? ` · option ${x.option}` : ""}): `), mdInline(x.text ?? "", view)]
-        : [h("b", {}, `${x.kind === "drop" ? "was dropped" : "reopened"} (${fmtS(x.at)})${x.why ? ": " : ""}`), ...(x.why ? [mdInline(x.why, view)] : [])]), " · ", who(x));
+    const pastLine = (x) => h("div", { class: "qm qp" }, ...(x.kind === "answer" ? [h("b", {}, `${T("previous answer (")}${fmtS(x.at)}${x.option ? `${T(" · option ")}${x.option}` : ""}): `), mdInline(x.text ?? "", view)]
+        : [h("b", {}, `${x.kind === "drop" ? T("was dropped") : T("reopened")} (${fmtS(x.at)})${x.why ? ": " : ""}`), ...(x.why ? [mdInline(x.why, view)] : [])]), " · ", who(x));
     const card = (r) => {
         const st = r.state, wait = st === "open" ? age(r.at) : null, can = writer ? r.can ?? {} : {}, dis = busy.has(r.id) ? "" : null;
         const one = r.total === 1 ? r.parts?.[0] : null;
@@ -460,16 +460,16 @@ export function renderQuestions(container, view, state = {}) {
             const a = p.answer;
             if (!a) return null;
             const opts = a.options ?? [], own = a.text != null && !(opts.length === 1 && a.text === p.options?.[opts[0] - 1]?.label);
-            return h("div", { class: "qa" }, h("b", {}, `answer ${fmtS(a.at)}: `),
-                ...opts.flatMap((n, k) => [k ? ", " : "", `[${n}] `, mdInline(p.options?.[n - 1]?.label ?? `option ${n}`, view)]),
+            return h("div", { class: "qa" }, h("b", {}, `${T("answer ")}${fmtS(a.at)}: `),
+                ...opts.flatMap((n, k) => [k ? ", " : "", `[${n}] `, mdInline(p.options?.[n - 1]?.label ?? `${T("option ")}${n}`, view)]),
                 own ? h("span", {}, opts.length ? " · " : "", mdInline(a.text, view)) : null,
                 h("div", { class: "qm" }, who(a.author)));
         };
         const el = h("article", { class: `qc ${st}`, id: qAnchor(r), "data-q": r.id },
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
-                st === "open" ? h("span", { class: "age", title: `asked ${fmtS(r.at)}` }, `hanging ${wait} d · since ${fmtS(r.at)}`) : h("span", {}, `asked ${fmtS(r.at)}`),
-                st === "open" && r.total > 1 ? h("span", { class: "qprogress" }, `answered ${r.answered} of ${r.total}`) : null,
-                h("span", {}, "asked by ", who(r.asker)), h("span", { class: "to" }, `→ ${toLabel(r.to)}`), r.migrated ? h("span", { title: "created from review before questions existed" }, "from review") : null),
+                st === "open" ? h("span", { class: "age", title: `${T("asked ")}${fmtS(r.at)}` }, `${T("hanging ")}${wait}${T(" d · since ")}${fmtS(r.at)}`) : h("span", {}, `${T("asked ")}${fmtS(r.at)}`),
+                st === "open" && r.total > 1 ? h("span", { class: "qprogress" }, `${T("answered ")}${r.answered}${T(" of ")}${r.total}`) : null,
+                h("span", {}, T("asked by "), who(r.asker)), h("span", { class: "to" }, `→ ${toLabel(r.to)}`), r.migrated ? h("span", { title: T("created from review before questions existed") }, T("from review")) : null),
             mdNode(r.text, view), null);
         el.querySelector(".desc")?.classList.add("qt");
         if (detailed) {
@@ -487,39 +487,39 @@ export function renderQuestions(container, view, state = {}) {
                             checked: selected.includes(j + 1) ? "" : null, disabled: dis != null || !editable ? "" : null, "data-keep": `q:${r.id}:p${p.n}o${j + 1}`, "data-q": `${r.id}:p${p.n}o${j + 1}` });
                         inputs.push(input);
                         list.append(h("li", {}, h("label", { class: "qopt" }, input, h("span", {}, mdInline(o.label, view),
-                            rec.has(j + 1) ? h("span", { class: "qrec" }, "recommended") : null,
+                            rec.has(j + 1) ? h("span", { class: "qrec" }, T("recommended")) : null,
                             o.description ? h("span", { class: "qod" }, mdInline(o.description, view)) : null))));
                     }
                     sect.append(list);
                 }
-                if (p.rec?.text) sect.append(h("div", { class: "qm" }, h("b", {}, "recommendation: "), mdInline(p.rec.text, view)));
+                if (p.rec?.text) sect.append(h("div", { class: "qm" }, h("b", {}, T("recommendation: ")), mdInline(p.rec.text, view)));
                 sect.append(partAnswer(p));
                 if (p.answer && can.answer && !editable) sect.append(h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "edit-part", "data-n": String(p.n), disabled: dis,
-                    onclick: () => { edit.add(pkey(p)); rerender(); } }, "change")));
+                    onclick: () => { edit.add(pkey(p)); rerender(); } }, T("change"))));
                 if (editable) {
                     for (const input of inputs) input.addEventListener("change", () => {
                         drafts.set(`${r.id}\np${p.n}options`, inputs.filter((x) => x.checked).map((x) => Number(x.value)));
                         refreshSend();
                     });
-                    const ta = field(r, `p${p.n}text`, "textarea", { placeholder: "own answer (markdown)", rows: "2" });
+                    const ta = field(r, `p${p.n}text`, "textarea", { placeholder: T("own answer (markdown)"), rows: "2" });
                     ta.addEventListener("input", refreshSend);
                     forms.push({ p, inputs, ta });
-                    sect.append(h("div", { class: "qx" }, h("label", { class: "qown" }, "own answer", ta)));
+                    sect.append(h("div", { class: "qx" }, h("label", { class: "qown" }, T("own answer"), ta)));
                 }
                 el.append(sect);
             }
         } else {
             const picked = r.answer?.option;
             if (r.options?.length) el.append(h("ol", { class: "qo" }, ...r.options.map((o, n) => h("li", { class: picked === n + 1 ? "pick" : null }, mdInline(o, view),
-                answering && !(st === "answered" && picked === n + 1) ? h("button", { class: "tb", type: "button", "data-act": "option", "data-n": String(n + 1), disabled: dis, onclick: () => act(r, "answer", { option: n + 1, prev }) }, st === "answered" ? "answer with this instead" : "answer with this") : null))));
-            if (r.rec) el.append(h("div", { class: "qm" }, h("b", {}, "recommendation: "), mdInline(r.rec, view)));
+                answering && !(st === "answered" && picked === n + 1) ? h("button", { class: "tb", type: "button", "data-act": "option", "data-n": String(n + 1), disabled: dis, onclick: () => act(r, "answer", { option: n + 1, prev }) }, st === "answered" ? T("answer with this instead") : T("answer with this")) : null))));
+            if (r.rec) el.append(h("div", { class: "qm" }, h("b", {}, T("recommendation: ")), mdInline(r.rec, view)));
         }
-        if (r.cost) el.append(h("div", { class: "qm" }, h("b", {}, "cost of waiting: "), mdInline(r.cost, view)));
-        if (r.items?.length) el.append(h("div", { class: "qm" }, h("b", {}, r.items.length > 1 ? "stages: " : "stage: "), ...r.items.flatMap((it, n) => (n ? [", ", stage(it)] : [stage(it)]))));
-        for (const x of r.routes ?? []) el.append(h("div", { class: "qm" }, `redirected ${fmtS(x.at)} → ${toLabel(x.to)} · `, who(x), ...(x.why ? [" — ", mdInline(x.why, view)] : [])));
+        if (r.cost) el.append(h("div", { class: "qm" }, h("b", {}, T("cost of waiting: ")), mdInline(r.cost, view)));
+        if (r.items?.length) el.append(h("div", { class: "qm" }, h("b", {}, r.items.length > 1 ? T("stages: ") : T("stage: ")), ...r.items.flatMap((it, n) => (n ? [", ", stage(it)] : [stage(it)]))));
+        for (const x of r.routes ?? []) el.append(h("div", { class: "qm" }, `${T("redirected ")}${fmtS(x.at)} → ${toLabel(x.to)} · `, who(x), ...(x.why ? [" — ", mdInline(x.why, view)] : [])));
         for (const x of r.past ?? []) el.append(pastLine(x));
-        if (!detailed && r.answer) el.append(h("div", { class: "qa" }, h("b", {}, `answer ${fmtS(r.answer.at)}${r.answer.option ? ` · option ${r.answer.option}` : ""}: `), mdInline(r.answer.text, view), h("div", { class: "qm" }, who(r.answer))));
-        if (r.dropped) el.append(h("div", { class: "qa" }, h("b", {}, `dropped ${fmtS(r.dropped.at)}: `), mdInline(r.dropped.why, view), h("div", { class: "qm" }, who(r.dropped))));
+        if (!detailed && r.answer) el.append(h("div", { class: "qa" }, h("b", {}, `${T("answer ")}${fmtS(r.answer.at)}${r.answer.option ? `${T(" · option ")}${r.answer.option}` : ""}: `), mdInline(r.answer.text, view), h("div", { class: "qm" }, who(r.answer))));
+        if (r.dropped) el.append(h("div", { class: "qa" }, h("b", {}, `${T("dropped ")}${fmtS(r.dropped.at)}: `), mdInline(r.dropped.why, view), h("div", { class: "qm" }, who(r.dropped))));
         if (detailed && forms.length) {
             send = h("button", { class: "tb", type: "button", "data-act": "answer", disabled: dis != null || !forms.some(filled) ? "" : null, onclick: () => {
                 const parts = forms.filter(filled).map((f) => {
@@ -527,39 +527,39 @@ export function renderQuestions(container, view, state = {}) {
                     return { n: f.p.n, ...(options.length ? { options } : {}), ...(text ? { text } : {}) };
                 });
                 if (parts.length) act(r, "answer", { parts, prev });
-            } }, st === "answered" ? "Save the new answer" : "Answer");
+            } }, st === "answered" ? T("Save the new answer") : T("Answer"));
             const cancel = (r.parts ?? []).some((p) => edit.has(pkey(p))) ? h("button", { class: "tb", type: "button", "data-act": "edit-cancel", disabled: dis,
-                onclick: () => { for (const p of r.parts ?? []) edit.delete(pkey(p)); errs.delete(r.id); rerender(); } }, "cancel") : null;
+                onclick: () => { for (const p of r.parts ?? []) edit.delete(pkey(p)); errs.delete(r.id); rerender(); } }, T("cancel")) : null;
             el.append(h("div", { class: "qx" }, send, cancel));
         } else if (!detailed && answering) {
-            const ta = field(r, "answer", "textarea", { placeholder: st === "answered" ? "new answer (markdown)" : "own answer (markdown)", rows: "2" });
+            const ta = field(r, "answer", "textarea", { placeholder: st === "answered" ? T("new answer (markdown)") : T("own answer (markdown)"), rows: "2" });
             el.append(h("div", { class: "qx" }, ta), h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "answer", disabled: dis, onclick: () => {
-                const text = ta.value.trim(); if (!text) { errs.set(r.id, "answer: text is needed (or an option button)"); rerender(); return; } act(r, "answer", { text, prev }); } }, st === "answered" ? "Save the new answer" : "Answer"),
-                st === "answered" ? h("button", { class: "tb", type: "button", "data-act": "edit-cancel", disabled: dis, onclick: () => { edit.delete(r.id); errs.delete(r.id); rerender(); } }, "cancel") : null));
-        } else if (!detailed && st === "answered" && can.answer) el.append(h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "edit", disabled: dis, onclick: () => { edit.add(r.id); rerender(); } }, "change answer")));
+                const text = ta.value.trim(); if (!text) { errs.set(r.id, T("answer: text is needed (or an option button)")); rerender(); return; } act(r, "answer", { text, prev }); } }, st === "answered" ? T("Save the new answer") : T("Answer")),
+                st === "answered" ? h("button", { class: "tb", type: "button", "data-act": "edit-cancel", disabled: dis, onclick: () => { edit.delete(r.id); errs.delete(r.id); rerender(); } }, T("cancel")) : null));
+        } else if (!detailed && st === "answered" && can.answer) el.append(h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "edit", disabled: dis, onclick: () => { edit.add(r.id); rerender(); } }, T("change answer"))));
         if (st === "open" && (can.redirect || can.drop)) {
-            const det = details(r, [can.redirect ? "redirect" : null, can.drop ? "drop" : null].filter(Boolean).join(" · "));
+            const det = details(r, [can.redirect ? T("redirect") : null, can.drop ? T("drop") : null].filter(Boolean).join(" · "));
             el.append(det);
             if (can.redirect) {
-                const sel = h("select", { "data-q": `${r.id}:to` }, h("option", { value: "" }, "to whom…"), ...(r.to?.owner ? [] : [h("option", { value: "owner" }, "plan owner")]),
+                const sel = h("select", { "data-q": `${r.id}:to` }, h("option", { value: "" }, T("to whom…")), ...(r.to?.owner ? [] : [h("option", { value: "owner" }, T("plan owner"))]),
                     ...humans.filter((p) => p.key !== r.to?.key).map((p) => h("option", { value: p.key }, p.name)));
                 sel.value = drafts.get(`${r.id}\nto`) ?? "";
                 sel.addEventListener("change", () => drafts.set(`${r.id}\nto`, sel.value));
-                const why = field(r, "rwhy", "input", { placeholder: "why (optional)" });
-                det.append(h("div", { class: "qx" }, "to whom", sel, why, h("button", { class: "tb", type: "button", "data-act": "redirect", disabled: dis, onclick: () => {
-                    if (!sel.value) { errs.set(r.id, "redirect: to whom"); rerender(); return; } act(r, "redirect", { to: sel.value, ...(why.value.trim() ? { why: why.value.trim() } : {}) }); } }, "Redirect")));
+                const why = field(r, "rwhy", "input", { placeholder: T("why (optional)") });
+                det.append(h("div", { class: "qx" }, T("to whom"), sel, why, h("button", { class: "tb", type: "button", "data-act": "redirect", disabled: dis, onclick: () => {
+                    if (!sel.value) { errs.set(r.id, T("redirect: to whom")); rerender(); return; } act(r, "redirect", { to: sel.value, ...(why.value.trim() ? { why: why.value.trim() } : {}) }); } }, T("Redirect"))));
             }
             if (can.drop) {
-                const why = field(r, "dwhy", "input", { placeholder: "why dropped (required)" });
-                det.append(h("div", { class: "qx" }, "why", why, h("button", { class: "tb", type: "button", "data-act": "drop", disabled: dis, onclick: () => {
-                    if (!why.value.trim()) { errs.set(r.id, "drop: a reason is needed"); rerender(); return; } act(r, "drop", { why: why.value.trim() }); } }, "Drop")));
+                const why = field(r, "dwhy", "input", { placeholder: T("why dropped (required)") });
+                det.append(h("div", { class: "qx" }, T("why"), why, h("button", { class: "tb", type: "button", "data-act": "drop", disabled: dis, onclick: () => {
+                    if (!why.value.trim()) { errs.set(r.id, T("drop: a reason is needed")); rerender(); return; } act(r, "drop", { why: why.value.trim() }); } }, T("Drop"))));
             }
         }
         // reopen — an answered or dropped one: the stages wait for the addressee again
         if (st !== "open" && can.reopen) {
-            const det = details(r, "reopen"), why = field(r, "owhy", "input", { placeholder: "why reopened (required)" });
-            det.append(h("div", { class: "qx" }, "why", why, h("button", { class: "tb", type: "button", "data-act": "reopen", disabled: dis, onclick: () => {
-                if (!why.value.trim()) { errs.set(r.id, "reopen: a reason is needed"); rerender(); return; } act(r, "reopen", { why: why.value.trim() }); } }, "Reopen")));
+            const det = details(r, T("reopen")), why = field(r, "owhy", "input", { placeholder: T("why reopened (required)") });
+            det.append(h("div", { class: "qx" }, T("why"), why, h("button", { class: "tb", type: "button", "data-act": "reopen", disabled: dis, onclick: () => {
+                if (!why.value.trim()) { errs.set(r.id, T("reopen: a reason is needed")); rerender(); return; } act(r, "reopen", { why: why.value.trim() }); } }, T("Reopen"))));
             el.append(det);
         }
         if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
@@ -571,18 +571,18 @@ export function renderQuestions(container, view, state = {}) {
         const mine = rows.filter(shown);
         // open ones — grouped by addressee: "To me" first, then by name; "plan owner" — its own group
         const groups = new Map();
-        for (const r of mine) { const k = r.mine ? "\u0000me" : r.to?.owner ? "\u0001owner" : `\u0002${toLabel(r.to)}`; (groups.get(k) ?? groups.set(k, { title: r.mine ? (view.me ? "To me" : "To me — the plan owner") : toLabel(r.to), rows: [] }).get(k)).rows.push(r); }
+        for (const r of mine) { const k = r.mine ? "\u0000me" : r.to?.owner ? "\u0001owner" : `\u0002${toLabel(r.to)}`; (groups.get(k) ?? groups.set(k, { title: r.mine ? (view.me ? T("To me") : T("To me — the plan owner")) : toLabel(r.to), rows: [] }).get(k)).rows.push(r); }
         // "To me" — first, "plan owner" — second, people — by name (rank explicitly: localeCompare does not tell service characters apart)
         const rank = (k) => (k === "\u0000me" ? 0 : k === "\u0001owner" ? 1 : 2);
         for (const [, g] of [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, "en"))) {
             const waiting = g.rows.filter((r) => r.state === "open");
-            box.append(h("h3", {}, g.title, h("small", {}, `${waiting.length}${waiting.length ? ` · waiting longest — ${age(waiting[0].at)} d` : ""}`)), ...g.rows.map(card));
+            box.append(h("h3", {}, g.title, h("small", {}, `${waiting.length}${waiting.length ? `${T(" · waiting longest — ")}${age(waiting[0].at)}${T(" d")}` : ""}`)), ...g.rows.map(card));
         }
-        if (!mine.length) box.append(h("div", { class: "sub" }, on ? "no open questions match the filter" : "no open questions"));
+        if (!mine.length) box.append(h("div", { class: "sub" }, on ? T("no open questions match the filter") : T("no open questions")));
     } else {
         const mine = rows.filter(shown);
         box.append(...mine.map(card));
-        if (!mine.length) box.append(h("div", { class: "sub" }, on ? "no answered or dropped questions match the filter" : "no answered or dropped questions"));
+        if (!mine.length) box.append(h("div", { class: "sub" }, on ? T("no answered or dropped questions match the filter") : T("no answered or dropped questions")));
     }
     work.append(box);
     mount(container, root, state);
@@ -630,20 +630,20 @@ export function renderPilots(container, view, state = {}) {
     const rerender = () => renderPilots(container, view, state);
     const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
     state.panelRerender = panel ? rerender : null;
-    work.append(h("div", { class: "top" }, h("h1", {}, "Pilots"),
-        h("span", { class: "m" }, `open ${open.length}${late ? ` · check overdue — ${late}` : ""} · closed ${past.length}${f.plan ? ` · plan ${f.plan}` : ""}`),
-        popBtn(state, "plegend", "?", pilotLegend, "pilot states: what the badge means")));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Pilots")),
+        h("span", { class: "m" }, `${T("open ")}${open.length}${late ? `${T(" · check overdue — ")}${late}` : ""}${T(" · closed ")}${past.length}${f.plan ? `${T(" · plan ")}${f.plan}` : ""}`),
+        popBtn(state, "plegend", "?", pilotLegend, T("pilot states: what the badge means"))));
     const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: pHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
-    work.append(h("nav", { class: "qtabs", "aria-label": "pilot tabs" }, tabLink("open", "Open", open.length), tabLink("closed", "Closed", past.length)));
-    const planOpts = [[null, "all"], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    work.append(h("nav", { class: "qtabs", "aria-label": T("pilot tabs") }, tabLink("open", T("Open"), open.length), tabLink("closed", T("Closed"), past.length)));
+    const planOpts = [[null, T("all")], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
     work.append(h("div", { class: "ctl" },
-        h("label", {}, "plan", h("select", { "data-f": "plan", onchange: (ev) => location.assign(pHref(view, { plan: ev.target.value || null }, tab)) },
+        h("label", {}, T("plan"), h("select", { "data-f": "plan", onchange: (ev) => location.assign(pHref(view, { plan: ev.target.value || null }, tab)) },
             ...planOpts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.plan ?? "") ? "" : null }, t)))),
-        f.plan ? h("a", { class: "tb", href: pHref(view, { plan: null }, tab), style: "text-decoration:none" }, "reset") : null,
-        writer ? h("span", { class: "m", title: "forms in the card — by rights on the pilot" }, "check, pause, amend and outcome — right here")
-            : h("span", { class: "m", title: "build file and a page without writes" }, "check and outcome — with the aiplan check / aiplan pilot-close commands")));
+        f.plan ? h("a", { class: "tb", href: pHref(view, { plan: null }, tab), style: "text-decoration:none" }, T("reset")) : null,
+        writer ? h("span", { class: "m", title: T("forms in the card — by rights on the pilot") }, T("check, pause, amend and outcome — right here"))
+            : h("span", { class: "m", title: T("build file and a page without writes") }, T("check and outcome — with the aiplan check / aiplan pilot-close commands"))));
     const box = h("div", { class: "qs", "data-keep": "list" });
-    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
+    const who = (r) => h("span", { title: T("who recorded · through what") }, authorLine(view, r));
     // going to another pilot (predecessor, continuation): its tab and card — without a new document
     const toPilot = (id) => { const r = rows.find((x) => x.id === id); return h("a", { href: r ? `#${pAnchor(r)}` : pilotHref(view, id), onclick: (ev) => {
         if (!r || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
@@ -672,24 +672,24 @@ export function renderPilots(container, view, state = {}) {
         return d;
     };
     const btn = (r, op, label, onclick) => h("button", { class: "tb", type: "button", "data-act": op, disabled: busy.has(r.id) ? "" : null, onclick }, label);
-    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}: must be filled in`); rerender(); return false; } return true; };
+    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}${T(": must be filled in")}`); rerender(); return false; } return true; };
     const card = (r) => {
         const paused = r.state === "open" && !!r.paused, lt = r.state === "open" && !paused && pilotStatus(r).k === "late";
         const can = writer ? r.can ?? {} : {};
         const el = h("article", { class: `qc pc ${r.state}${lt ? " late" : ""}${paused ? " paused" : ""}`, id: pAnchor(r), "data-p": r.id },
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
-                h("span", {}, `since ${pilotNextText(r.since)}`), h("span", {}, "opened by ", who(r.opener)), h("span", { class: "to" }, pilotBadge(r))),
+                h("span", {}, `${T("since ")}${pilotNextText(r.since)}`), h("span", {}, T("opened by "), who(r.opener)), h("span", { class: "to" }, pilotBadge(r))),
             h("div", { class: "qt" }, mdInline(r.title, view)));
-        el.append(h("div", { class: "qm" }, h("b", {}, "stage: "), r.item.removed ? h("code", { title: "stage removed" }, r.item.id)
+        el.append(h("div", { class: "qm" }, h("b", {}, T("stage: ")), r.item.removed ? h("code", { title: T("stage removed") }, r.item.id)
             : h("a", { href: stageHref(view, r.plan, encodeURIComponent(r.item.key)), title: r.item.title ?? r.item.id, onclick: panel ? panelClick(panel, r.plan, r.item.key) : null }, r.item.id), r.item.title ? ` — ${r.item.title}` : null));
-        if (r.where) el.append(h("div", { class: "qm" }, h("b", {}, "where: "), mdInline(r.where, view)));
+        if (r.where) el.append(h("div", { class: "qm" }, h("b", {}, T("where: ")), mdInline(r.where, view)));
         if (pilotCoverageText(r) != null) el.append(h("div", { class: "qm pcov" }, ...pilotCoverageNodes(r)));
         // thresholds: "thresholds k of n ✓" by the last comparison, then the verdict of each threshold by the last check with metrics
         // (line form — as in the cli, plan.mjs printPilot); "no number" — the metric is not in it; without such a check — a threshold without an arrow
         if (r.last) el.append(h("div", { class: "qm th" }, pilotThOkText(r) ?? ""));
         for (const t of r.thresholds ?? []) { const x = (r.checks ?? []).filter((c) => c.verdicts?.length).pop()?.verdicts?.find((v) => v.metric === t.metric);
             el.append(h("div", { class: "qm th" }, `${t.metric} ${pilotOp(t.op)} ${t.value}`,
-                !x ? null : x.state === "missing" ? [" · ", h("span", { class: "miss" }, "no number")] : [" → ", x.actual, " ", h("span", { class: x.state === "ok" ? "ok" : "fail" }, x.state === "ok" ? "✓" : "✗")])); }
+                !x ? null : x.state === "missing" ? [" · ", h("span", { class: "miss" }, T("no number"))] : [" → ", x.actual, " ", h("span", { class: x.state === "ok" ? "ok" : "fail" }, x.state === "ok" ? "✓" : "✗")])); }
         // a metric series — the last 8 values as mini bars: height — a number 0…100 from the page's normalization by the series min…max
         // (all equal — 100), only the computed number goes into style; value and date — in title as text
         for (const [name, pts] of Object.entries(r.series ?? {})) { const v8 = (pts ?? []).slice(-8), nums = v8.map((p) => Number(p.value)).filter(Number.isFinite);
@@ -699,110 +699,110 @@ export function renderPilots(container, view, state = {}) {
         // an open one: state badge (pilotBadge) + check date; on pause — instead of it the reason "<why>" with class paused
         // (overdue is not counted; the previous date — in the badge tooltip and here)
         if (r.state === "open") el.append(h("div", { class: "qm" }, pilotBadge(r), paused
-            ? [" ", h("span", { class: "paused", title: `paused since ${fmtS(String(r.paused.since ?? "").slice(0, 16))} · check ${r.next ? pilotNextText(r.next) : "waits for a decision"} is not counted` }, r.paused.why ?? "no reason")]
-            : r.next ? [" ", h("b", {}, "next check: "), h("span", {}, pilotNextText(r.next))] : null));
-        if (r.criterion) el.append(h("div", { class: "qm" }, h("b", {}, "criterion: "), mdInline(r.criterion, view)));
-        if (r.from) el.append(h("div", { class: "qm" }, h("b", {}, "continuation of pilot "), toPilot(r.from)));
-        for (const c of r.checks ?? []) el.append(h("div", { class: "pch" }, h("div", { class: "qm" }, h("b", {}, `check ${fmtS(c.at)}: `), mdInline(c.text ?? "", view)),
-            h("div", { class: "qm" }, `next: ${c.next ? pilotNextText(c.next) : "waits for a decision"} · `, who(c))));
+            ? [" ", h("span", { class: "paused", title: `${T("paused since ")}${fmtS(String(r.paused.since ?? "").slice(0, 16))}${T(" · check ")}${r.next ? pilotNextText(r.next) : T("waits for a decision")}${T(" is not counted")}` }, r.paused.why ?? T("no reason"))]
+            : r.next ? [" ", h("b", {}, T("next check: ")), h("span", {}, pilotNextText(r.next))] : null));
+        if (r.criterion) el.append(h("div", { class: "qm" }, h("b", {}, T("criterion: ")), mdInline(r.criterion, view)));
+        if (r.from) el.append(h("div", { class: "qm" }, h("b", {}, T("continuation of pilot ")), toPilot(r.from)));
+        for (const c of r.checks ?? []) el.append(h("div", { class: "pch" }, h("div", { class: "qm" }, h("b", {}, `${T("check ")}${fmtS(c.at)}: `), mdInline(c.text ?? "", view)),
+            h("div", { class: "qm" }, `${T("next: ")}${c.next ? pilotNextText(c.next) : T("waits for a decision")} · `, who(c))));
         // amends: "amend <date> (<who>): <fields> — <why>", values after the amend (where and criterion — inline markdown, as h() text)
         for (const a of r.amends ?? []) { const F = a.fields ?? {}, fs = [];
-            if (F.where != null) fs.push(["where: ", mdInline(F.where, view, null, 220)]);
-            if (F.criterion != null) fs.push(["criterion: ", mdInline(F.criterion, view, null, 220)]);
-            if (F.target != null) fs.push([`target ${coverageInt(F.target)}${F.unit != null ? ` ${F.unit}` : ""}`]);
-            if (F.thresholds?.length) fs.push(["thresholds: " + F.thresholds.map((t) => `${t.metric} ${pilotOp(t.op)} ${t.value}`).join(", ")]);
-            el.append(h("div", { class: "qm qamp" }, h("b", {}, `amend ${fmtS(a.at)}`), " (", who(a), "): ", ...fs.flatMap((p, n) => (n ? [", ", ...p] : p)),
+            if (F.where != null) fs.push([T("where: "), mdInline(F.where, view, null, 220)]);
+            if (F.criterion != null) fs.push([T("criterion: "), mdInline(F.criterion, view, null, 220)]);
+            if (F.target != null) fs.push([`${T("target ")}${coverageInt(F.target)}${F.unit != null ? ` ${F.unit}` : ""}`]);
+            if (F.thresholds?.length) fs.push([T("thresholds: ") + F.thresholds.map((t) => `${t.metric} ${pilotOp(t.op)} ${t.value}`).join(", ")]);
+            el.append(h("div", { class: "qm qamp" }, h("b", {}, `${T("amend ")}${fmtS(a.at)}`), " (", who(a), "): ", ...fs.flatMap((p, n) => (n ? [", ", ...p] : p)),
                 a.why ? [" — «", mdInline(a.why, view, null, 220), "»"] : null)); }
         if (r.end) el.append(h("div", { class: "qa" }, h("b", {}, `${PILOT_STATE[r.state] ?? r.state} ${fmtS(r.end.at)}${r.end.why ? ": " : ""}`), r.end.why ? mdInline(r.end.why, view) : null,
             r.end.to ? h("span", {}, " → ", toPilot(r.end.to)) : null, h("div", { class: "qm" }, who(r.end))));
         // reopened: "reopened <date> → P-m" with a link to the continuation card (the same tab navigation as "continuation")
-        if (r.reopened) el.append(h("div", { class: "qa" }, h("b", {}, `reopened ${fmtS(r.reopened.at)} → `), toPilot(r.reopened.to),
+        if (r.reopened) el.append(h("div", { class: "qa" }, h("b", {}, `${T("reopened ")}${fmtS(r.reopened.at)} → `), toPilot(r.reopened.to),
             r.reopened.why ? h("span", {}, ": ", mdInline(r.reopened.why, view)) : null));
         // ── actions from the page: card buttons and forms by the pilot's can (write — PLAN_WRITE; the build file has none — no buttons either) ──
         if (writer) {
-            if (can.check) { const d = det(r, "check", "check"),
-                txt = field(r, "ctext", "textarea", { placeholder: "result (markdown, required)", rows: "2" }),
-                nx = field(r, "cnext", "input", { placeholder: "next check — 2026-12-20 or 2026-12-20 10:00; empty — «waits for a decision»" }),
-                cv = field(r, "ccov", "input", { placeholder: "coverage — an integer or k/n (537/1699)" }),
-                mt = field(r, "cmet", "textarea", { placeholder: "metrics one per line: name=number (errors=0)", rows: "2" });
+            if (can.check) { const d = det(r, T("check"), "check"),
+                txt = field(r, "ctext", "textarea", { placeholder: T("result (markdown, required)"), rows: "2" }),
+                nx = field(r, "cnext", "input", { placeholder: T("next check — 2026-12-20 or 2026-12-20 10:00; empty — «waits for a decision»") }),
+                cv = field(r, "ccov", "input", { placeholder: T("coverage — an integer or k/n (537/1699)") }),
+                mt = field(r, "cmet", "textarea", { placeholder: T("metrics one per line: name=number (errors=0)"), rows: "2" });
                 d.append(h("div", { class: "qx" }, txt), h("div", { class: "qx" }, nx), h("div", { class: "qx" }, cv), h("div", { class: "qx" }, mt),
-                    h("div", { class: "qx" }, btn(r, "check", "Record the check", () => {
-                        if (!need(r, "check — result", txt.value)) return;
+                    h("div", { class: "qx" }, btn(r, "check", T("Record the check"), () => {
+                        if (!need(r, T("check — result"), txt.value)) return;
                         const body = { text: txt.value.trim() };
                         if (nx.value.trim()) body.next = nx.value.trim();
                         const cov = cv.value.trim();
                         if (cov) { const m = /^(\d+)\s*\/\s*(\d+)$/.exec(cov), n = m ? null : pNum(cov);
                             if (m) { body.covered = Number(m[1]); body.total = Number(m[2]); }
                             else if (n != null && Number.isInteger(n) && n >= 0) body.covered = n;
-                            else { errs.set(r.id, "coverage: an integer ≥ 0 or k/n"); rerender(); return; } }
+                            else { errs.set(r.id, T("coverage: an integer ≥ 0 or k/n")); rerender(); return; } }
                         if (mt.value.trim()) { const mm = pMetrics(mt.value);
-                            if (!mm?.length) { errs.set(r.id, "metrics: a line «name=number», the number is finite"); rerender(); return; }
+                            if (!mm?.length) { errs.set(r.id, T("metrics: a line «name=number», the number is finite")); rerender(); return; }
                             body.metrics = mm; }
-                        act(r, "check", body); })));
+                        act(r, T("check"), body); })));
                 el.append(d); }
-            if (can.pause) { const d = det(r, "pause", "pause"), why = field(r, "pwhy", "input", { placeholder: "why paused (required)" });
-                d.append(h("div", { class: "qx" }, "why", why, btn(r, "pause", "Pause", () => {
-                    if (!need(r, "pause — reason", why.value)) return; act(r, "pause", { why: why.value.trim() }); })));
+            if (can.pause) { const d = det(r, T("pause"), "pause"), why = field(r, "pwhy", "input", { placeholder: T("why paused (required)") });
+                d.append(h("div", { class: "qx" }, T("why"), why, btn(r, "pause", T("Pause"), () => {
+                    if (!need(r, T("pause — reason"), why.value)) return; act(r, "pause", { why: why.value.trim() }); })));
                 el.append(d); }
-            if (can.resume) { const d = det(r, "resume", "resume"),
-                nx = field(r, "rnext", "input", { placeholder: "next check (required) — 2026-12-20 or 2026-12-20 10:00" }),
-                why = field(r, "rwhy", "input", { placeholder: "why (optional)" });
-                d.append(h("div", { class: "qx" }, "check", nx, "why", why, btn(r, "resume", "Resume", () => {
-                    if (!need(r, "resume — next check", nx.value)) return;
+            if (can.resume) { const d = det(r, T("resume"), "resume"),
+                nx = field(r, "rnext", "input", { placeholder: T("next check (required) — 2026-12-20 or 2026-12-20 10:00") }),
+                why = field(r, "rwhy", "input", { placeholder: T("why (optional)") });
+                d.append(h("div", { class: "qx" }, T("check"), nx, T("why"), why, btn(r, "resume", T("Resume"), () => {
+                    if (!need(r, T("resume — next check"), nx.value)) return;
                     act(r, "resume", { next: nx.value.trim(), ...(why.value.trim() ? { why: why.value.trim() } : {}) }); })));
                 el.append(d); }
-            if (can.next) { const d = det(r, "next", "reschedule"),
-                nx = field(r, "nnext", "input", { placeholder: "new check (required) — 2026-12-20 or 2026-12-20 10:00" }),
-                why = field(r, "nwhy", "input", { placeholder: "why rescheduled (required)" });
-                d.append(h("div", { class: "qx" }, "check", nx, "why", why, btn(r, "next", "Reschedule", () => {
-                    if (!need(r, "reschedule — check", nx.value) || !need(r, "reschedule — reason", why.value)) return;
+            if (can.next) { const d = det(r, "next", T("reschedule")),
+                nx = field(r, "nnext", "input", { placeholder: T("new check (required) — 2026-12-20 or 2026-12-20 10:00") }),
+                why = field(r, "nwhy", "input", { placeholder: T("why rescheduled (required)") });
+                d.append(h("div", { class: "qx" }, T("check"), nx, T("why"), why, btn(r, "next", T("Reschedule"), () => {
+                    if (!need(r, T("reschedule — check"), nx.value) || !need(r, T("reschedule — reason"), why.value)) return;
                     act(r, "next", { next: nx.value.trim(), why: why.value.trim() }); })));
                 el.append(d); }
-            if (can.amend) { const d = det(r, "amend", "amend"),
-                w = field(r, "awhere", "input", { placeholder: "where — new value (optional)" }),
-                c = field(r, "acrit", "input", { placeholder: "criterion — new value (optional)" }),
-                tg = field(r, "atarget", "input", { placeholder: "target — an integer ≥ 1" }), un = field(r, "aunit", "input", { placeholder: "unit (hosts)" }),
-                th = field(r, "athr", "textarea", { placeholder: "thresholds one per line, set all of them (errors<=0)", rows: "2" }),
-                wy = field(r, "awhy", "input", { placeholder: "why amend (required)" });
-                d.append(h("div", { class: "qx" }, "where", w), h("div", { class: "qx" }, "criterion", c),
-                    h("div", { class: "qx" }, "target", tg, "unit", un), h("div", { class: "qx" }, th),
-                    h("div", { class: "qx" }, "reason", wy, btn(r, "amend", "Amend", () => {
-                        if (!need(r, "amend — reason", wy.value)) return;
+            if (can.amend) { const d = det(r, T("amend"), "amend"),
+                w = field(r, "awhere", "input", { placeholder: T("where — new value (optional)") }),
+                c = field(r, "acrit", "input", { placeholder: T("criterion — new value (optional)") }),
+                tg = field(r, "atarget", "input", { placeholder: T("target — an integer ≥ 1") }), un = field(r, "aunit", "input", { placeholder: T("unit (hosts)") }),
+                th = field(r, "athr", "textarea", { placeholder: T("thresholds one per line, set all of them (errors<=0)"), rows: "2" }),
+                wy = field(r, "awhy", "input", { placeholder: T("why amend (required)") });
+                d.append(h("div", { class: "qx" }, T("where"), w), h("div", { class: "qx" }, T("criterion"), c),
+                    h("div", { class: "qx" }, T("target"), tg, T("unit"), un), h("div", { class: "qx" }, th),
+                    h("div", { class: "qx" }, T("reason"), wy, btn(r, "amend", T("Amend"), () => {
+                        if (!need(r, T("amend — reason"), wy.value)) return;
                         const body = { why: wy.value.trim() };
                         if (w.value.trim()) body.where = w.value.trim();
                         if (c.value.trim()) body.criterion = c.value.trim();
                         const tv = tg.value.trim(), uv = un.value.trim();
                         if (tv || uv) { const t = pNum(tv);
-                            if (t == null || !Number.isInteger(t) || t < 1 || !uv) { errs.set(r.id, "target — an integer ≥ 1, paired with a unit"); rerender(); return; }
+                            if (t == null || !Number.isInteger(t) || t < 1 || !uv) { errs.set(r.id, T("target — an integer ≥ 1, paired with a unit")); rerender(); return; }
                             body.target = t; body.unit = uv; }
                         if (th.value.trim()) { const t = pThresh(th.value);
-                            if (!t?.length) { errs.set(r.id, "thresholds: a line «name<=number», operators = < <= > >= (name — letters, digits, _ . -)"); rerender(); return; }
+                            if (!t?.length) { errs.set(r.id, T("thresholds: a line «name<=number», operators = < <= > >= (name — letters, digits, _ . -)")); rerender(); return; }
                             body.thresholds = t; }
-                        if (body.where == null && body.criterion == null && body.target == null && body.thresholds == null) { errs.set(r.id, "amend: at least one field is needed"); rerender(); return; }
+                        if (body.where == null && body.criterion == null && body.target == null && body.thresholds == null) { errs.set(r.id, T("amend: at least one field is needed")); rerender(); return; }
                         act(r, "amend", body); })));
                 el.append(d); }
-            if (can.close) { const d = det(r, "close", "outcome: accept · roll back · extend"),
-                aw = field(r, "cawhy", "input", { placeholder: "accept — result (required)" }),
-                rw = field(r, "crwhy", "input", { placeholder: "roll back — reason (required)" }),
-                xt = field(r, "extitle", "input", { placeholder: "extend — title of the continuation (required)" }),
-                xw = field(r, "exwhere", "input", { placeholder: "extend — where (empty — the previous one)" }),
-                xn = field(r, "exnext", "input", { placeholder: "extend — next check (empty — the previous one)" });
-                d.append(h("div", { class: "qx" }, aw, btn(r, "accept", "Accept", () => {
-                    if (!need(r, "accept — result", aw.value)) return; act(r, "close", { outcome: "accept", why: aw.value.trim() }); })),
-                    h("div", { class: "qx" }, rw, btn(r, "rollback", "Roll back", () => {
-                        if (!need(r, "roll back — reason", rw.value)) return; act(r, "close", { outcome: "rollback", why: rw.value.trim() }); })),
+            if (can.close) { const d = det(r, "close", T("outcome: accept · roll back · extend")),
+                aw = field(r, "cawhy", "input", { placeholder: T("accept — result (required)") }),
+                rw = field(r, "crwhy", "input", { placeholder: T("roll back — reason (required)") }),
+                xt = field(r, "extitle", "input", { placeholder: T("extend — title of the continuation (required)") }),
+                xw = field(r, "exwhere", "input", { placeholder: T("extend — where (empty — the previous one)") }),
+                xn = field(r, "exnext", "input", { placeholder: T("extend — next check (empty — the previous one)") });
+                d.append(h("div", { class: "qx" }, aw, btn(r, "accept", T("Accept"), () => {
+                    if (!need(r, T("accept — result"), aw.value)) return; act(r, "close", { outcome: "accept", why: aw.value.trim() }); })),
+                    h("div", { class: "qx" }, rw, btn(r, "rollback", T("Roll back"), () => {
+                        if (!need(r, T("roll back — reason"), rw.value)) return; act(r, "close", { outcome: "rollback", why: rw.value.trim() }); })),
                     h("div", { class: "qx" }, xt), h("div", { class: "qx" }, xw, xn),
-                    h("div", { class: "qx" }, btn(r, "extend", "Extend", () => {
-                        if (!need(r, "extend — title of the continuation", xt.value)) return;
+                    h("div", { class: "qx" }, btn(r, "extend", T("Extend"), () => {
+                        if (!need(r, T("extend — title of the continuation"), xt.value)) return;
                         act(r, "close", { outcome: "extend", title: xt.value.trim(), ...(xw.value.trim() ? { where: xw.value.trim() } : {}), ...(xn.value.trim() ? { next: xn.value.trim() } : {}) }); })));
                 el.append(d); }
-            if (can.reopen) { const d = det(r, "reopen", "reopen"),
-                wy = field(r, "owhy", "input", { placeholder: "why reopen (required)" }),
-                nx = field(r, "onext", "input", { placeholder: "check of the continuation (empty — the previous one)" });
-                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reopen", "Reopen", () => {
-                    if (!need(r, "reopen — reason", wy.value)) return;
+            if (can.reopen) { const d = det(r, T("reopen"), "reopen"),
+                wy = field(r, "owhy", "input", { placeholder: T("why reopen (required)") }),
+                nx = field(r, "onext", "input", { placeholder: T("check of the continuation (empty — the previous one)") });
+                d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, "reopen", T("Reopen"), () => {
+                    if (!need(r, T("reopen — reason"), wy.value)) return;
                     act(r, "reopen", { why: wy.value.trim(), ...(nx.value.trim() ? { next: nx.value.trim() } : {}) }); })),
-                    h("div", { class: "qx" }, "check", nx));
+                    h("div", { class: "qx" }, T("check"), nx));
                 el.append(d); }
         }
         if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
@@ -810,7 +810,7 @@ export function renderPilots(container, view, state = {}) {
     };
     const mine = rows.filter((r) => pTabOf(r) === tab);
     box.append(...mine.map(card));
-    if (!mine.length) box.append(h("div", { class: "sub" }, tab === "open" ? "no open pilots" : "no closed pilots"));
+    if (!mine.length) box.append(h("div", { class: "sub" }, tab === "open" ? T("no open pilots") : T("no closed pilots")));
     work.append(box);
     mount(container, root, state);
     // navigation by a link to a pilot (#p-<plan>-<n>): scroll to it after the first render
@@ -826,7 +826,7 @@ export function renderPilots(container, view, state = {}) {
 // link/unlink a stage; "reached" — only when the last measurement got to the goal (can.reach). The build file has no PLAN_WRITE — no forms either
 const gAnchor = (r) => `g-${r.n}`;
 // goal states: state words — in the card header, the result line and the transition form
-const GS = { set: "set", paused: "paused", reached: "reached", cancelled: "cancelled" };
+const GS = { set: T("set"), paused: T("paused"), reached: T("reached"), cancelled: T("cancelled") };
 const gTabOf = (r) => (r.state === "paused" || r.state === "reached" || r.state === "cancelled" ? r.state : "set");
 function gHref(view, patch = {}, tab = null) {
     const st = "state" in patch ? patch.state : tab;
@@ -846,22 +846,22 @@ const gVal = (v, t) => `${coverageInt(v)}${t != null ? `/${coverageInt(t)}` : ""
 const gPct = (p) => `${Number(p).toFixed(1)} %`;
 const gDm = (x) => fmtS(String(x ?? "").slice(0, 10));
 // description of a measure amend — the same lines as in the cli (plan.mjs oAmendDesc): the set fields in one line
-const gAmendDesc = (f = {}) => [f.title != null ? `title → ${f.title}` : null, f.why !== undefined ? (f.why == null ? "why removed" : `why → ${f.why}`) : null,
-    f.unit !== undefined ? (f.unit == null ? "unit removed" : `unit → ${f.unit}`) : null, f.base != null ? `base ${gVal(f.base, f.base_total)}` : null,
-    f.base_at !== undefined ? `base as of ${f.base_at ?? "—"}` : null, f.target != null ? `goal ${gVal(f.target, f.target_total)}` : null,
-    f.due !== undefined ? `due ${f.due ?? "—"}` : null, f.every != null ? `measure every ${f.every} d` : null].filter(Boolean).join(" · ") || "—";
+const gAmendDesc = (f = {}) => [f.title != null ? `${T("title → ")}${f.title}` : null, f.why !== undefined ? (f.why == null ? T("why removed") : `${T("why → ")}${f.why}`) : null,
+    f.unit !== undefined ? (f.unit == null ? T("unit removed") : `${T("unit → ")}${f.unit}`) : null, f.base != null ? `${T("base ")}${gVal(f.base, f.base_total)}` : null,
+    f.base_at !== undefined ? `${T("base as of ")}${f.base_at ?? "—"}` : null, f.target != null ? `${T("goal ")}${gVal(f.target, f.target_total)}` : null,
+    f.due !== undefined ? `${T("due ")}${f.due ?? "—"}` : null, f.every != null ? `${T("measure every ")}${f.every}${T(" d")}` : null].filter(Boolean).join(" · ") || "—";
 // the bar base → now → goal and the sparkline — SVG through s(): computed numbers go into attributes (pct for the width is clamped, series points —
 // min…max normalization per page, all equal — the middle), there are no text nodes from data in the markup
 const gBar = (pct) => { const n = Number(pct), w = Number.isFinite(n) ? clamp(n, 0, 100) : 0;
     // s() takes only text as the third argument: SVG child elements — through append
-    const bar = s("svg", { class: "gbar", viewBox: "0 0 100 4", preserveAspectRatio: "none", role: "img", "aria-label": `progress ${gPct(pct)}` });
+    const bar = s("svg", { class: "gbar", viewBox: "0 0 100 4", preserveAspectRatio: "none", role: "img", "aria-label": `${T("progress ")}${gPct(pct)}` });
     bar.append(s("rect", { class: "gbg", width: 100, height: 4, rx: 2 }), s("rect", { class: "gfg", width: w, height: 4, rx: 2 }));
     return bar; };
 const gSpark = (pts) => { const nums = pts.map((p) => (p.total != null && p.total ? p.value / p.total : p.value)),
     mn = Math.min(...nums), mx = Math.max(...nums),
     xy = nums.map((v, i) => `${nums.length === 1 ? 50 : (i / (nums.length - 1)) * 100},${22 - (mx === mn ? 11 : ((v - mn) / (mx - mn)) * 20)}`).join(" ");
-    const svg = s("svg", { class: "gspark", viewBox: "0 0 100 24", preserveAspectRatio: "none", role: "img", "aria-label": `measurement series: ${pts.length}` });
-    svg.append(s("polyline", { points: xy }), s("title", {}, `last measurement ${gDm(pts[pts.length - 1].at)} · ${gVal(pts[pts.length - 1].value, pts[pts.length - 1].total)}`));
+    const svg = s("svg", { class: "gspark", viewBox: "0 0 100 24", preserveAspectRatio: "none", role: "img", "aria-label": `${T("measurement series: ")}${pts.length}` });
+    svg.append(s("polyline", { points: xy }), s("title", {}, `${T("last measurement ")}${gDm(pts[pts.length - 1].at)} · ${gVal(pts[pts.length - 1].value, pts[pts.length - 1].total)}`));
     return svg; };
 export function renderGoals(container, view, state = {}) {
     const { root, work, stage: pane } = page(view, state);
@@ -874,15 +874,15 @@ export function renderGoals(container, view, state = {}) {
     const rerender = () => renderGoals(container, view, state);
     const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
     state.panelRerender = panel ? rerender : null;
-    work.append(h("div", { class: "top" }, h("h1", {}, "Goals"),
-        h("span", { class: "m" }, `set ${cnt.set} · paused ${cnt.paused} · reached ${cnt.reached} · cancelled ${cnt.cancelled} · goals above plans: base → now → goal`),
-        writer ? h("span", { class: "m", title: "forms in the card — by rights on the goal" }, "measurement, amend, states and stage links — right here")
-            : h("span", { class: "m", title: "build file and a page without writes" }, "measurement and amend — with the aiplan measure / aiplan goal set commands")));
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Goals")),
+        h("span", { class: "m" }, `${T("set ")}${cnt.set}${T(" · paused ")}${cnt.paused}${T(" · reached ")}${cnt.reached}${T(" · cancelled ")}${cnt.cancelled}${T(" · goals above plans: base → now → goal")}`),
+        writer ? h("span", { class: "m", title: T("forms in the card — by rights on the goal") }, T("measurement, amend, states and stage links — right here"))
+            : h("span", { class: "m", title: T("build file and a page without writes") }, T("measurement and amend — with the aiplan measure / aiplan goal set commands"))));
     const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: gHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
-    work.append(h("nav", { class: "qtabs", "aria-label": "goal tabs" },
-        tabLink("set", "Set", cnt.set), tabLink("paused", "Paused", cnt.paused), tabLink("reached", "Reached", cnt.reached), tabLink("cancelled", "Cancelled", cnt.cancelled)));
+    work.append(h("nav", { class: "qtabs", "aria-label": T("goal tabs") },
+        tabLink("set", T("Set"), cnt.set), tabLink("paused", T("Paused"), cnt.paused), tabLink("reached", T("Reached"), cnt.reached), tabLink("cancelled", T("Cancelled"), cnt.cancelled)));
     const box = h("div", { class: "qs", "data-keep": "list" });
-    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
+    const who = (r) => h("span", { title: T("who recorded · through what") }, authorLine(view, r));
     // write (like "Pilots"): the REST route of the goal operation, the server's answer — an error at the card; after success — the goal's drafts are wiped,
     // the screen is refreshed (state.refresh reloads the view). route — for operations with another name in the url (a measurement goes to /points)
     const act = async (r, op, body, route = op) => {
@@ -906,156 +906,156 @@ export function renderGoals(container, view, state = {}) {
         return d;
     };
     const btn = (r, op, label, onclick) => h("button", { class: "tb", type: "button", "data-act": op, disabled: busy.has(r.id) ? "" : null, onclick }, label);
-    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}: must be filled in`); rerender(); return false; } return true; };
-    const dateFld = (r, what, v) => { if (v && !isDate(v)) { errs.set(r.id, `${what}: date YYYY-MM-DD`); rerender(); return false; } return true; };
+    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}${T(": must be filled in")}`); rerender(); return false; } return true; };
+    const dateFld = (r, what, v) => { if (v && !isDate(v)) { errs.set(r.id, `${what}${T(": date YYYY-MM-DD")}`); rerender(); return false; } return true; };
     const card = (r) => {
         const can = writer ? r.can ?? {} : {};
         const last = r.points.length ? r.points[r.points.length - 1] : null;
         const el = h("article", { class: `qc gc ${r.state}`, id: gAnchor(r), "data-g": r.id },
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id),
-                h("span", {}, `created ${gDm(r.at)}`), h("span", {}, "owner ", who(r.owner)),
+                h("span", {}, `${T("created ")}${gDm(r.at)}`), h("span", {}, T("owner "), who(r.owner)),
                 // goal states: the state chip in the header; for a set goal — if the last measurement already got to the goal, a hint to mark it
                 h("span", { class: "to" }, r.state === "reached" || r.state === "paused" || r.state === "cancelled" ? h("span", { class: `gstate gs-${r.state}` }, `${GS[r.state]} ${gDm(r.stateAt?.at)}`)
-                    : r.reached ? h("span", { class: "greached", title: "the last measurement reached the goal — it can be marked reached" }, `measurement reached the goal ${gDm(r.reached.at)}`) : null)),
+                    : r.reached ? h("span", { class: "greached", title: T("the last measurement reached the goal — it can be marked reached") }, `${T("measurement reached the goal ")}${gDm(r.reached.at)}`) : null)),
             r.title ? h("div", { class: "qt" }, r.title) : null,
-            r.why ? h("div", { class: "qm" }, h("b", {}, "why: "), r.why) : null,
+            r.why ? h("div", { class: "qm" }, h("b", {}, T("why: ")), r.why) : null,
             h("div", { class: "qm" }, h("b", {}, `${r.metric}: `), h("span", { class: "gpct" }, `${gVal(r.cur, r.cur_total)}${r.unit ? ` ${r.unit}` : ""}`),
                 " · ", h("span", { class: "gpct" }, gPct(r.pct))),
             h("div", { class: "qm" }, gBar(r.pct)),
-            h("div", { class: "qm" }, `base ${gVal(r.base, r.base_total)}${r.base_at ? ` (${gDm(r.base_at)})` : ""} → goal ${gVal(r.target, r.target_total)} · `,
-                r.better === "more" ? "the metric rises to the goal" : "the metric falls to the goal", ` · measure every ${r.every} d`),
+            h("div", { class: "qm" }, `${T("base ")}${gVal(r.base, r.base_total)}${r.base_at ? ` (${gDm(r.base_at)})` : ""}${T(" → goal ")}${gVal(r.target, r.target_total)} · `,
+                r.better === "more" ? T("the metric rises to the goal") : T("the metric falls to the goal"), `${T(" · measure every ")}${r.every}${T(" d")}`),
             // goal states: "no measurement" and "behind" — about a set goal (a paused goal is not hanging)
-            h("div", { class: "qm" }, "measured ", h("b", {}, gDm(last ? last.at : r.at)),
-                r.due ? [" · due ", h("b", {}, gDm(r.due)), ...(r.state === "set" ? [", ", r.late || r.onTrack === false ? h("span", { class: "late" }, "behind") : "on track"] : [])] : null, // h() unfolds one level — nested only by spread
-                r.stale != null && r.state === "set" ? [" · ", h("span", { class: "stale" }, `no measurement ${r.stale} d`)] : null));
-        if (r.points.length) el.append(h("div", { class: "qm" }, "measurements: ", gSpark(r.points.slice(-30))));
+            h("div", { class: "qm" }, T("measured "), h("b", {}, gDm(last ? last.at : r.at)),
+                r.due ? [T(" · due "), h("b", {}, gDm(r.due)), ...(r.state === "set" ? [", ", r.late || r.onTrack === false ? h("span", { class: "late" }, T("behind")) : T("on track")] : [])] : null, // h() unfolds one level — nested only by spread
+                r.stale != null && r.state === "set" ? [" · ", h("span", { class: "stale" }, `${T("no measurement ")}${r.stale}${T(" d")}`)] : null));
+        if (r.points.length) el.append(h("div", { class: "qm" }, T("measurements: "), gSpark(r.points.slice(-30))));
         // goal units: the card of a list goal — "remaining N" (unit key, title, stage as a link —
         // a click opens the stage panel in this same screen, as for linked stages; "no stage" highlighted), folded "done K"
         // and "skipped S" (reason and date), the line "shift over a day" with keys in details. The owner (can.skip) — for each todo unit
         // "skip" with a required reason, for a skipped one — "restore" (write — PLAN_WRITE, like the other card forms)
         if (r.units) { const u = r.units;
-            el.append(h("div", { class: "qm qgu" }, h("b", {}, `remaining ${u.done + u.todo.length}:`)));
+            el.append(h("div", { class: "qm qgu" }, h("b", {}, `${T("remaining ")}${u.done + u.todo.length}:`)));
             for (const t of u.todo) { const [plan, ...ks] = String(t.item?.id ?? "").split("/"), key = ks.join("/");
                 const row = h("div", { class: "qm gu", "data-gu": t.key }, h("code", {}, t.key), t.title ? ` — ${t.title}` : null, " · ",
-                    !t.item ? h("span", { class: "gunone" }, "no stage")
-                        : t.item.hidden ? h("span", { class: "miss" }, "stage hidden (the plan is not visible to you)")
-                        : t.item.removed ? h("code", { title: "stage removed" }, t.item.id)
+                    !t.item ? h("span", { class: "gunone" }, T("no stage"))
+                        : t.item.hidden ? h("span", { class: "miss" }, T("stage hidden (the plan is not visible to you)"))
+                        : t.item.removed ? h("code", { title: T("stage removed") }, t.item.id)
                         : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: t.item.title ?? t.item.id, onclick: panel ? panelClick(panel, plan, key) : null }, t.item.id),
                     t.item && !t.item.hidden && !t.item.removed && t.item.title ? ` — ${t.item.title}` : null,
                     t.item?.status ? ` · ${STATUS[t.item.status]?.label ?? t.item.status}` : null);
-                if (can.skip) { const d = det(r, `skip:${t.key}`, "skip"), wy = field(r, `swhy:${t.key}`, "input", { placeholder: "why you skip it (required)" });
-                    d.append(h("div", { class: "qx" }, "reason", wy, btn(r, `skip:${t.key}`, "Skip", () => {
-                        if (!need(r, "skip — reason", wy.value)) return;
+                if (can.skip) { const d = det(r, `skip:${t.key}`, T("skip")), wy = field(r, `swhy:${t.key}`, "input", { placeholder: T("why you skip it (required)") });
+                    d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, `skip:${t.key}`, T("Skip"), () => {
+                        if (!need(r, T("skip — reason"), wy.value)) return;
                         act(r, "skip", { key: t.key, why: wy.value.trim() }); })));
                     row.append(d); }
                 el.append(row); }
-            if (u.doneList.length) { const d = h("details", { class: "qmore", "data-op": "done-list" }, h("summary", {}, `done ${u.doneList.length}`));
+            if (u.doneList.length) { const d = h("details", { class: "qmore", "data-op": "done-list" }, h("summary", {}, `${T("done ")}${u.doneList.length}`));
                 for (const x of u.doneList) d.append(h("div", { class: "qm gu gdone", "data-gud": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null));
                 el.append(d); }
-            if (u.skipped.length) { const d = h("details", { class: "qmore", "data-op": "skipped" }, h("summary", {}, `skipped ${u.skipped.length}`));
+            if (u.skipped.length) { const d = h("details", { class: "qmore", "data-op": "skipped" }, h("summary", {}, `${T("skipped ")}${u.skipped.length}`));
                 for (const x of u.skipped) { const row = h("div", { class: "qm gu gskip", "data-gus": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null,
-                    ` — «${x.why ?? "no reason"}» · skipped ${gDm(x.at)}`);
-                    if (can.skip) row.append(btn(r, `unskip:${x.key}`, "Restore", () => act(r, "unskip", { key: x.key })));
+                    ` — «${x.why ?? T("no reason")}${T("» · skipped ")}${gDm(x.at)}`);
+                    if (can.skip) row.append(btn(r, `unskip:${x.key}`, T("Restore"), () => act(r, "unskip", { key: x.key })));
                     d.append(row); }
                 el.append(d); }
             if (u.shift) { const sh = u.shift;
-                el.append(h("div", { class: "qm gsh" }, h("b", {}, "shift over a day: "),
-                    `+${sh.done.length} done · −${sh.back.length} returned · +${sh.added.length} new · −${sh.removed.length} gone`, ` · against ${gDm(sh.since)}`));
-                const d = h("details", { class: "qmore", "data-op": "shift" }, h("summary", {}, "shift keys"));
-                for (const [w, arr] of [["done", sh.done], ["returned", sh.back], ["new", sh.added], ["gone", sh.removed]])
+                el.append(h("div", { class: "qm gsh" }, h("b", {}, T("shift over a day: ")),
+                    `+${sh.done.length}${T(" done · −")}${sh.back.length}${T(" returned · +")}${sh.added.length}${T(" new · −")}${sh.removed.length}${T(" gone")}`, `${T(" · against ")}${gDm(sh.since)}`));
+                const d = h("details", { class: "qmore", "data-op": "shift" }, h("summary", {}, T("shift keys")));
+                for (const [w, arr] of [[T("done"), sh.done], [T("returned"), sh.back], [T("new"), sh.added], [T("gone"), sh.removed]])
                     d.append(h("div", { class: "qm" }, h("b", {}, `${w} (${arr.length}): `), arr.map((x) => `${x.key}${x.title ? ` — ${x.title}` : ""}`).join(", ") || "—"));
                 el.append(d); } }
         for (const it of r.items) { const [plan, ...ks] = String(it.id ?? "").split("/"), key = ks.join("/");
-            el.append(h("div", { class: "qm" }, h("b", {}, "stage: "),
-                it.hidden ? h("span", { class: "miss" }, "hidden (the plan is not visible to you)")
-                    : it.removed ? h("code", { title: "stage removed" }, it.id)
+            el.append(h("div", { class: "qm" }, h("b", {}, T("stage: ")),
+                it.hidden ? h("span", { class: "miss" }, T("hidden (the plan is not visible to you)"))
+                    : it.removed ? h("code", { title: T("stage removed") }, it.id)
                     : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, plan, key) : null }, it.id),
                 !it.hidden && !it.removed && it.title ? ` — ${it.title}` : null,
-                it.status ? ` · ${STATUS[it.status]?.label ?? it.status}` : null, it.end ? ` · by ${gDm(it.end)}` : null)); }
-        if (r.amends?.length) { const d = h("details", { class: "qmore" }, h("summary", {}, `amends (${r.amends.length})`));
-            for (const a of r.amends) d.append(h("div", { class: "qm qamp" }, h("b", {}, `amend ${gDm(a.at)}`), " (", who(a), "): ", gAmendDesc(a.fields), a.why ? ` — «${a.why}»` : null));
+                it.status ? ` · ${STATUS[it.status]?.label ?? it.status}` : null, it.end ? `${T(" · by ")}${gDm(it.end)}` : null)); }
+        if (r.amends?.length) { const d = h("details", { class: "qmore" }, h("summary", {}, `${T("amends (")}${r.amends.length})`));
+            for (const a of r.amends) d.append(h("div", { class: "qm qamp" }, h("b", {}, `${T("amend ")}${gDm(a.at)}`), " (", who(a), "): ", gAmendDesc(a.fields), a.why ? ` — «${a.why}»` : null));
             el.append(d); }
         // goal states: the transition line — for any state except set (text — only as text nodes, XSS-safe)
         if (r.state && r.state !== "set" && r.stateAt)
             el.append(h("div", { class: "qa" }, h("b", {}, `${GS[r.state] ?? r.state} ${gDm(r.stateAt.at)}${r.stateAt.why ? ": " : ""}`), r.stateAt.why ?? null));
         // state history — the same fold as amends (the first record — creation)
-        if ((r.states?.length ?? 0) > 1) { const d = h("details", { class: "qmore" }, h("summary", {}, `states (${r.states.length})`));
+        if ((r.states?.length ?? 0) > 1) { const d = h("details", { class: "qmore" }, h("summary", {}, `${T("states (")}${r.states.length})`));
             for (const e of r.states) d.append(h("div", { class: "qm gst" }, h("b", {}, `${GS[e.state] ?? e.state} ${gDm(e.at)}`), " (", who(e), ")", e.why ? ` — «${e.why}»` : null));
             el.append(d); }
         // ── actions from the page: card forms by the goal's can (write — PLAN_WRITE; the build file has none — no forms either) ──
         if (writer) {
-            if (can.measure) { const d = det(r, "measure", "measurement"),
-                v = field(r, "mval", "input", { placeholder: "value: 295 or a share 10/21 (required)" }),
-                src = field(r, "msrc", "input", { placeholder: "measurement source (required): logs, a report…" }),
-                at = field(r, "mat", "input", { placeholder: "measurement date (optional) — 2026-11-20" });
-                d.append(h("div", { class: "qx" }, v, src), h("div", { class: "qx" }, at, btn(r, "measure", "Record the measurement", () => {
+            if (can.measure) { const d = det(r, "measure", T("measurement")),
+                v = field(r, "mval", "input", { placeholder: T("value: 295 or a share 10/21 (required)") }),
+                src = field(r, "msrc", "input", { placeholder: T("measurement source (required): logs, a report…") }),
+                at = field(r, "mat", "input", { placeholder: T("measurement date (optional) — 2026-11-20") });
+                d.append(h("div", { class: "qx" }, v, src), h("div", { class: "qx" }, at, btn(r, "measure", T("Record the measurement"), () => {
                     const val = gNum(v.value);
-                    if (!val) { errs.set(r.id, "measurement: a number N or a share N/M (decimal sign — dot or comma)"); rerender(); return; }
-                    if (!need(r, "measurement — source", src.value)) return;
+                    if (!val) { errs.set(r.id, T("measurement: a number N or a share N/M (decimal sign — dot or comma)")); rerender(); return; }
+                    if (!need(r, T("measurement — source"), src.value)) return;
                     const x = at.value.trim();
-                    if (x && !dateFld(r, "measurement date", x)) return;
+                    if (x && !dateFld(r, T("measurement date"), x)) return;
                     act(r, "measure", { value: val.value, ...(val.total != null ? { total: val.total } : {}), ...(x ? { at: x } : {}), source: src.value.trim() }, "points"); })));
                 el.append(d); }
-            if (can.amend) { const d = det(r, "amend", "amend the measure"),
-                tt = field(r, "atitle", "input", { placeholder: "title (optional)" }),
-                wy = field(r, "awhy", "input", { placeholder: "why the goal (optional)" }),
-                un = field(r, "aunit", "input", { placeholder: "unit (optional)" }),
-                b = field(r, "abase", "input", { placeholder: "base: N or N/M (optional)" }),
-                tg = field(r, "atarget", "input", { placeholder: "goal: N or N/M (optional)" }),
-                du = field(r, "adue", "input", { placeholder: "due — 2026-12-01 (optional)" }),
-                ev = field(r, "aevery", "input", { placeholder: "measure every N d (optional)" }),
-                rs = field(r, "areason", "input", { placeholder: "reason for the amend (required)" });
-                d.append(h("div", { class: "qx" }, "title", tt), h("div", { class: "qx" }, "why", wy, "unit", un),
-                    h("div", { class: "qx" }, "base", b, "goal", tg), h("div", { class: "qx" }, "due", du, "every", ev),
-                    h("div", { class: "qx" }, "reason", rs, btn(r, "amend", "Amend", () => {
-                        if (!need(r, "amend — reason", rs.value)) return;
+            if (can.amend) { const d = det(r, "amend", T("amend the measure")),
+                tt = field(r, "atitle", "input", { placeholder: T("title (optional)") }),
+                wy = field(r, "awhy", "input", { placeholder: T("why the goal (optional)") }),
+                un = field(r, "aunit", "input", { placeholder: T("unit (optional)") }),
+                b = field(r, "abase", "input", { placeholder: T("base: N or N/M (optional)") }),
+                tg = field(r, "atarget", "input", { placeholder: T("goal: N or N/M (optional)") }),
+                du = field(r, "adue", "input", { placeholder: T("due — 2026-12-01 (optional)") }),
+                ev = field(r, "aevery", "input", { placeholder: T("measure every N d (optional)") }),
+                rs = field(r, "areason", "input", { placeholder: T("reason for the amend (required)") });
+                d.append(h("div", { class: "qx" }, T("title"), tt), h("div", { class: "qx" }, T("why"), wy, T("unit"), un),
+                    h("div", { class: "qx" }, T("base"), b, T("goal"), tg), h("div", { class: "qx" }, T("due"), du, T("every"), ev),
+                    h("div", { class: "qx" }, T("reason"), rs, btn(r, "amend", T("Amend"), () => {
+                        if (!need(r, T("amend — reason"), rs.value)) return;
                         const body = { reason: rs.value.trim() };
                         if (tt.value.trim()) body.title = tt.value.trim();
                         if (wy.value.trim()) body.why = wy.value.trim();
                         if (un.value.trim()) body.unit = un.value.trim();
-                        if (b.value.trim()) { const x = gNum(b.value); if (!x) { errs.set(r.id, "base: a number N or a share N/M"); rerender(); return; } body.base = x.value; if (x.total != null) body.base_total = x.total; }
-                        if (tg.value.trim()) { const x = gNum(tg.value); if (!x) { errs.set(r.id, "goal: a number N or a share N/M"); rerender(); return; } body.target = x.value; if (x.total != null) body.target_total = x.total; }
-                        if (du.value.trim()) { const x = du.value.trim(); if (!dateFld(r, "due", x)) return; body.due = x; }
+                        if (b.value.trim()) { const x = gNum(b.value); if (!x) { errs.set(r.id, T("base: a number N or a share N/M")); rerender(); return; } body.base = x.value; if (x.total != null) body.base_total = x.total; }
+                        if (tg.value.trim()) { const x = gNum(tg.value); if (!x) { errs.set(r.id, T("goal: a number N or a share N/M")); rerender(); return; } body.target = x.value; if (x.total != null) body.target_total = x.total; }
+                        if (du.value.trim()) { const x = du.value.trim(); if (!dateFld(r, T("due"), x)) return; body.due = x; }
                         if (ev.value.trim()) { const x = Number(ev.value.trim());
-                            if (!Number.isInteger(x) || x < 1 || x > 366) { errs.set(r.id, "every: an integer 1…366"); rerender(); return; }
+                            if (!Number.isInteger(x) || x < 1 || x > 366) { errs.set(r.id, T("every: an integer 1…366")); rerender(); return; }
                             body.every = x; }
                         act(r, "amend", body); })));
                 el.append(d); }
             // goal states: state transitions — by can (reached — only when the last measurement got
             // to the goal; pause — for a set goal; resume — for a paused goal; reopen — for a reached or cancelled one)
-            if (can.reach) { const d = det(r, "reach", "goal reached"), wy = field(r, "gwhy", "input", { placeholder: "why we count it reached (optional)" });
-                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reach", "Mark reached", () => act(r, "reach", wy.value.trim() ? { why: wy.value.trim() } : {}))));
+            if (can.reach) { const d = det(r, "reach", T("goal reached")), wy = field(r, "gwhy", "input", { placeholder: T("why we count it reached (optional)") });
+                d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, "reach", T("Mark reached"), () => act(r, "reach", wy.value.trim() ? { why: wy.value.trim() } : {}))));
                 el.append(d); }
-            if (can.pause) { const d = det(r, "pause", "pause"), wy = field(r, "pwhy", "input", { placeholder: "why pause and when to come back (required)" });
-                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "pause", "Pause", () => {
-                    if (!need(r, "pause — reason", wy.value)) return; act(r, "pause", { why: wy.value.trim() }); })));
+            if (can.pause) { const d = det(r, T("pause"), "pause"), wy = field(r, "pwhy", "input", { placeholder: T("why pause and when to come back (required)") });
+                d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, "pause", T("Pause"), () => {
+                    if (!need(r, T("pause — reason"), wy.value)) return; act(r, "pause", { why: wy.value.trim() }); })));
                 el.append(d); }
-            if (can.resume) { const d = det(r, "resume", "resume"), du = field(r, "sdu", "input", { placeholder: "new due date — 2026-12-01 (optional)" }), wy = field(r, "swhy", "input", { placeholder: "why you come back (optional)" });
-                d.append(h("div", { class: "qx" }, "due", du, "reason", wy, btn(r, "resume", "Back to work", () => {
+            if (can.resume) { const d = det(r, T("resume"), "resume"), du = field(r, "sdu", "input", { placeholder: T("new due date — 2026-12-01 (optional)") }), wy = field(r, "swhy", "input", { placeholder: T("why you come back (optional)") });
+                d.append(h("div", { class: "qx" }, T("due"), du, T("reason"), wy, btn(r, "resume", T("Back to work"), () => {
                     const x = du.value.trim();
-                    if (x && !dateFld(r, "new due date", x)) return;
+                    if (x && !dateFld(r, T("new due date"), x)) return;
                     act(r, "resume", { ...(x ? { due: x } : {}), ...(wy.value.trim() ? { why: wy.value.trim() } : {}) }); })));
                 el.append(d); }
-            if (can.cancel) { const d = det(r, "cancel", "cancel the goal"), wy = field(r, "cwhy", "input", { placeholder: "why the goal is no longer needed (required)" });
-                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "cancel", "Cancel", () => {
-                    if (!need(r, "cancel — reason", wy.value)) return; act(r, "cancel", { why: wy.value.trim() }); })));
+            if (can.cancel) { const d = det(r, "cancel", T("cancel the goal")), wy = field(r, "cwhy", "input", { placeholder: T("why the goal is no longer needed (required)") });
+                d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, "cancel", T("Cancel"), () => {
+                    if (!need(r, T("cancel — reason"), wy.value)) return; act(r, "cancel", { why: wy.value.trim() }); })));
                 el.append(d); }
-            if (can.reopen) { const d = det(r, "reopen", "return to the goal"), wy = field(r, "owhy", "input", { placeholder: "why you come back (required)" });
-                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reopen", "Reopen", () => {
-                    if (!need(r, "reopen — reason", wy.value)) return; act(r, "reopen", { why: wy.value.trim() }); })));
+            if (can.reopen) { const d = det(r, "reopen", T("return to the goal")), wy = field(r, "owhy", "input", { placeholder: T("why you come back (required)") });
+                d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, "reopen", T("Reopen"), () => {
+                    if (!need(r, T("reopen — reason"), wy.value)) return; act(r, "reopen", { why: wy.value.trim() }); })));
                 el.append(d); }
-            if (can.link) { const d = det(r, "link", "link a stage"), it = field(r, "litem", "input", { placeholder: "stage — <plan>/<key> (required)" });
-                d.append(h("div", { class: "qx" }, "stage", it, btn(r, "link", "Link the stage", () => {
+            if (can.link) { const d = det(r, "link", T("link a stage")), it = field(r, "litem", "input", { placeholder: T("stage — <plan>/<key> (required)") });
+                d.append(h("div", { class: "qx" }, T("stage"), it, btn(r, "link", T("Link the stage"), () => {
                     const x = it.value.trim();
-                    if (!x.includes("/")) { errs.set(r.id, "stage: address «<plan>/<key>»"); rerender(); return; }
+                    if (!x.includes("/")) { errs.set(r.id, T("stage: address «<plan>/<key>»")); rerender(); return; }
                     act(r, "link", { item: x }); })));
                 el.append(d);
-                const d2 = det(r, "unlink", "unlink a stage"),
-                    it2 = field(r, "uitem", "input", { placeholder: "stage — <plan>/<key> (required)" }),
-                    wy2 = field(r, "uwhy", "input", { placeholder: "why you unlink it (optional)" });
-                d2.append(h("div", { class: "qx" }, "stage", it2, "why", wy2, btn(r, "unlink", "Unlink the stage", () => {
+                const d2 = det(r, "unlink", T("unlink a stage")),
+                    it2 = field(r, "uitem", "input", { placeholder: T("stage — <plan>/<key> (required)") }),
+                    wy2 = field(r, "uwhy", "input", { placeholder: T("why you unlink it (optional)") });
+                d2.append(h("div", { class: "qx" }, T("stage"), it2, T("why"), wy2, btn(r, "unlink", T("Unlink the stage"), () => {
                     const x = it2.value.trim();
-                    if (!x.includes("/")) { errs.set(r.id, "stage: address «<plan>/<key>»"); rerender(); return; }
+                    if (!x.includes("/")) { errs.set(r.id, T("stage: address «<plan>/<key>»")); rerender(); return; }
                     act(r, "unlink", { item: x, ...(wy2.value.trim() ? { why: wy2.value.trim() } : {}) }); })));
                 el.append(d2); }
         }
@@ -1064,8 +1064,8 @@ export function renderGoals(container, view, state = {}) {
     };
     const mine = rows.filter((r) => gTabOf(r) === tab);
     box.append(...mine.map(card));
-    const GEMPTY = { set: "no set goals", paused: "no paused goals", reached: "no reached goals", cancelled: "no cancelled goals" };
-    if (!mine.length) box.append(h("div", { class: "sub" }, GEMPTY[tab] ?? "no goals"));
+    const GEMPTY = { set: T("no set goals"), paused: T("no paused goals"), reached: T("no reached goals"), cancelled: T("no cancelled goals") };
+    if (!mine.length) box.append(h("div", { class: "sub" }, GEMPTY[tab] ?? T("no goals")));
     work.append(box);
     mount(container, root, state);
     // navigation by a link to a goal (#g-<n>): scroll to it after the first render
