@@ -1,6 +1,6 @@
 // Fake gateway and host-app tab for the regression of the /ui shell (plan.test.sh, shell mode in browser.mjs).
 // GET /?path=<path under /ui>  — the "tab": an iframe on /api/tools/plan/ui<path>, answers tool-token-request with the fixed token GATE_TOKEN.
-// GET /tools/plan<route>   — the "shell" with the sw-tool-connector bridge (address sync); /bare/plan<route> — the same without shellBase.
+// GET /tools/plan<route>   — the "shell" with the aiplan-host bridge (address sync); /bare/plan<route> — the same without shellBase.
 // /api/tools/plan/*          — proxy to serve --shared: accepts only Authorization: Bearer <GATE_TOKEN> (or none), strips the prefix and Authorization, sets x-service-key, x-acting-*, x-tools-base.
 // env: GATE_PORT, GATE_UPSTREAM (port of serve --shared), PLAN_SERVICE_KEY, GATE_USER (JSON { id, email, name, roles }), GATE_TOKEN (default "test").
 import { createServer, request } from "node:http";
@@ -23,7 +23,7 @@ addEventListener("message", (e) => {
 });
 </script></body></html>`;
 
-// The "shell" by the sw-tool-connector v1 contract (docs/embedding.md): an emulator of the host app's tab /tools/plan/<route>:
+// The "shell" by the aiplan-host v1 contract (docs/embedding.md): an emulator of the host app's tab /tools/plan/<route>:
 // the iframe's src is /api/tools/plan/ui<route>, once on mount; hello → context (with shellBase, without it for /bare/plan);
 // ready/route.changed → history.replaceState of its own address; popstate → navigate.to; the echo is suppressed by the last route.
 // window.__bridge is the message log (in: from the guest, out: to the guest) and go(route), a shell navigation with a history entry (pushState + navigate.to).
@@ -31,7 +31,7 @@ const shell = (mount, withBase) => `<!doctype html><html lang="en"><head><meta c
 <style>html,body{margin:0;height:100%} iframe{border:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe id="t"></iframe>
 <script>
-const SB = ${JSON.stringify(mount)}, P = "sw-tool-connector", V = 1, f = document.getElementById("t");
+const SB = ${JSON.stringify(mount)}, P = "aiplan-host", V = 1, f = document.getElementById("t");
 const B = window.__bridge = { in: [], out: [] };
 const routeOf = () => (location.pathname.slice(SB.length) || "/") + location.search + location.hash;
 let last = routeOf();

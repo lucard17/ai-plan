@@ -1,4 +1,4 @@
-// ui/shell.js — guest of the "shell ↔ tool" bridge (protocol sw-tool-connector v1): the shared service's page in a tab of the host app.
+// ui/shell.js — guest of the "shell ↔ tool" bridge (protocol aiplan-host v1): the shared service's page in a tab of the host app.
 // Contract — docs/embedding.md, the single source of truth; this file is a minimal
 // guest without React. Change it together with the contract. The token does not travel over the bridge here either: it goes by its own pair tool-token-request /
 // tool-token (core.mjs, renderPage): the tool behind the gateway lives with the gateway's Bearer, not with the host's localStorage.
@@ -19,7 +19,7 @@ const sharePage = (search) => (SHELL.base != null ? `${location.origin}${SHELL.b
 // open — switch the view to r = { title, live }; without soft — every navigation is a new document
 function connectShell(ui, soft = null) {
     if (typeof window === "undefined" || window.parent === window) return;
-    const P = "sw-tool-connector", V = 1, up = window.parent; // the parent, once: the global parent can be replaced
+    const P = "aiplan-host", V = 1, up = window.parent; // the parent, once: the global parent can be replaced
     const post = (m) => up.postMessage({ protocol: P, version: V, ...m }, location.origin);
     const route = () => (location.pathname.startsWith(ui) ? location.pathname.slice(ui.length) || "/" : location.pathname) + location.search + location.hash;
     SHELL.route = route;

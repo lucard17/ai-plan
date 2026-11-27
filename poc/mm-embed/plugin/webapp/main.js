@@ -1,6 +1,6 @@
 // Web half of the proof plugin. Plain JS, no bundler: Mattermost exposes React on window.
 // It hosts plan's own page (served through the plugin's gateway, same origin) in an iframe and plays the "shell" role
-// plan's page expects from its host: answers tool-token-request with a ticket, answers the sw-tool-connector handshake,
+// plan's page expects from its host: answers tool-token-request with a ticket, answers the aiplan-host handshake,
 // and pushes the Mattermost theme into the page (same origin, so through the DOM/CSSOM — plan's code is untouched).
 (function () {
     const React = window.React;
@@ -24,7 +24,7 @@
         const m = e.data;
         if (m && m.type === "tool-token-request") {
             try { e.source.postMessage({type: "tool-token", token: await ticket()}, location.origin); } catch (err) { console.error("ai-plan", err); }
-        } else if (m && m.protocol === "sw-tool-connector" && m.version === 1) {
+        } else if (m && m.protocol === "aiplan-host" && m.version === 1) {
             if (m.type === "hello") {
                 e.source.postMessage({protocol: m.protocol, version: 1, type: "context", requestId: String(Date.now()), context: {shellBase: `${root()}${BASE_URL}`}}, location.origin);
             } else if (m.type === "route.changed" && f.dataset.full && typeof m.route === "string") {
@@ -44,7 +44,7 @@
         const hi = v("--button-bg", "1c58d9"), warn = v("--away-indicator", "ffbc1f"), link = v("--link-color", hi);
         const dark = rgb(bg).reduce((s, x) => s + x, 0) < 384;
         return {dark, bg: "#" + bg, vars: {"--bg": "#" + bg, "--panel": mix(bg, fg, 0.05), "--line": mix(bg, fg, 0.16), "--muted": mix(bg, fg, 0.64),
-            "--text": "#" + fg, "--hi": dark ? "#" + fg : "#" + link, "--warn": "#" + warn}};
+            "--text": "#" + fg, "--hi": dark ? "#" + fg : "#" + link, "--accent": "#" + link, "--warn": "#" + warn}};
     }
     function paint(f) {
         const d = f.contentDocument;

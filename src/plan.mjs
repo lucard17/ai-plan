@@ -1379,7 +1379,7 @@ const pCoverageShort = (c) => `${c.covered}/${c.total}${c.unit ? ` ${c.unit}` : 
 // rollout: "rollout 1 638 of 1 699 hosts · 96,4 % · wave 3 of 3"; without a target only "wave k of n", and only while
 // there is more than one wave and one of them is open (otherwise every stage with a former pilot shows "wave 1 of 1": noise, not a rollout).
 // current wave: the open one (the last of the open ones), otherwise the last one; digit groups separated by spaces, as on the page
-const pGrp = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const pGrp = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const pRollout = (ro) => {
     const w = ro.waves.length ? `wave ${Math.max(0, ...ro.waves.filter((x) => x.state === "open").map((x) => x.n)) || ro.waves[ro.waves.length - 1].n} of ${ro.waves.length}` : "";
     if (ro.target == null && !(ro.waves.length > 1 && ro.waves.some((x) => x.state === "open"))) return "";

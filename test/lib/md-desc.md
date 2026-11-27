@@ -17,7 +17,7 @@ const x = "!7";
 
 ```mermaid
 flowchart LR
-  A[start] --> B{decision}
+  A[Kickoff] --> B{Verdict}
   B -->|yes| C[done]
 ```
 
@@ -26,7 +26,7 @@ gantt
   title Plan
   dateFormat YYYY-MM-DD
   section A
-  Task :a1, 2026-11-01, 3d
+  Chore :a1, 2026-11-01, 3d
 ```
 
 ```mermaid
@@ -38,7 +38,7 @@ flowchart LR
 ```mermaid
 %%{init: {"securityLevel":"loose", "themeCSS":"body{display:none}"}}%%
 flowchart LR
-  X1["<img src=x onerror=window.__xss=7>caption"] --> X2["<a href='javascript:window.__xss=8'>a</a>"]
+  X1["<img src=x onerror=window.__xss=7>Legendword"] --> X2["<a href='javascript:window.__xss=8'>a</a>"]
   click X1 "javascript:window.__xss=9"
   click X2 call alert(1)
 ```
