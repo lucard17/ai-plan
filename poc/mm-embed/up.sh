@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Bring the proof stand up, in bootstrap order: plan's Postgres → plan service (schema) → sample plan → Mattermost → plugin → users.
-# Run: PLAN_SRC=<path to plan.d> ./up.sh     Open: http://127.0.0.1:${AIPLAN_POC_PORT:-8077}  (users below)
+# Run: PLAN_SRC=<repo>/src ./up.sh     Open: http://127.0.0.1:${AIPLAN_POC_PORT:-8077}  (users below)
 set -euo pipefail
 cd "$(dirname "$0")"
 export AIPLAN_POC_PORT="${AIPLAN_POC_PORT:-8077}"
 [ -f .env ] || printf 'PLAN_SERVICE_KEY=%s\n' "$(head -c 32 /dev/urandom | base64 | tr -d '/+=' | head -c 40)" > .env
 set -a; . ./.env; set +a
-export PLAN_SRC="${PLAN_SRC:?PLAN_SRC=path to plan.d}"
+export PLAN_SRC="${PLAN_SRC:?PLAN_SRC=<repo>/src}"
 dc() { docker compose -p aiplan-poc "$@"; }
 
 # 1–2. plan's database and the service (PLAN_MIGRATE=auto creates the schema on start; explicit migrate = the bootstrap step)

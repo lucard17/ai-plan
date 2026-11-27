@@ -34,9 +34,8 @@ browser ── Mattermost (session cookie) ── plugin server (Go) ──x-ser
 
 ## Found along the way (input for the port)
 
-- **Theme is partial on light themes:** plan was built dark-only; its left navigation column and some controls use literal colours
-  (~190 hex literals across `ui/*.js`). On dark themes it blends in; on light themes the nav column stays dark. Fix in the port: route
-  those literals through the variables.
+- **Theme was partial on light themes:** plan was built dark-only, with ~190 literal colours across `ui/*.js`; on light themes the
+  nav column stayed dark. **Fixed in the port** (D6): the literals now derive from `--bg/--text/--accent`, both themes follow Mattermost.
 - Mattermost 12 puts plugin channel-header buttons into the **App Bar** (right edge), not the channel header.
 - Plugin request bodies arrive over RPC without a usable `Content-Length`: the proxy buffers the body (capped at 2 MB).
 - Plugin bundle: Mattermost extracts without `MkdirAll` — every directory needs its own tar entry; plugin tmpfs must allow `exec`.
@@ -50,5 +49,5 @@ browser ── Mattermost (session cookie) ── plugin server (Go) ──x-ser
 4. Admins: Mattermost system admins get plan's `admin` role through the gateway.
 5. (Later) agents = ai-most role bots.
 
-Run: `PLAN_SRC=<path to plan.d> ./up.sh`, open http://127.0.0.1:8077 (`alice` / `Alice-poc-1!`), `./check.sh` for the HTTP checks,
+Run: `PLAN_SRC=<repo>/src ./up.sh`, open http://127.0.0.1:8077 (`alice` / `Alice-poc-1!`), `./check.sh` for the HTTP checks,
 `./down.sh` wipes everything (all data is in tmpfs).

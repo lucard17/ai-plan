@@ -888,7 +888,7 @@ try {
         const [path, withBase] = args;
         await go(path);
         const key = decodeURIComponent(path.split("#")[1]);
-        const bar = (k) => evalJs(`(() => { const g = document.querySelector(".body g[data-key='${k}']"); return g ? { bars: g.querySelectorAll(":scope > .body").length, fill: g.querySelectorAll(":scope > .body rect").length, shadow: g.querySelectorAll(":scope > rect[fill='#cbd5e1']").length } : null; })()`);
+        const bar = (k) => evalJs(`(() => { const g = document.querySelector(".body g[data-key='${k}']"); return g ? { bars: g.querySelectorAll(":scope > .body").length, fill: g.querySelectorAll(":scope > .body rect").length, shadow: g.querySelectorAll(":scope > rect[fill='var(--soft)']").length } : null; })()`);
         const a = await bar(key), b = await bar(withBase);
         a && a.bars === 1 && a.fill >= 1 && a.shadow === 0 ? ok(`no estimate: ${key} has one actual bar, no baseline shadow`) : bad(`no estimate: bar ${key} — ${JSON.stringify(a)}`);
         b && b.shadow === 1 ? ok(`no estimate: control, ${withBase} has a baseline shadow`) : bad(`no estimate: control ${withBase} — ${JSON.stringify(b)}`);

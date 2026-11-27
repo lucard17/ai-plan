@@ -12,68 +12,68 @@
 // lists (ui/lists.js) and the Gantt tooltip.
 
 const PANEL_CSS = `
-.pg .side{display:none;flex:0 0 auto;position:relative;box-sizing:border-box;background:#0f1729;border-left:1px solid #334155;min-width:0}
+.pg .side{display:none;flex:0 0 auto;position:relative;box-sizing:border-box;background:var(--side);border-left:1px solid var(--line2);min-width:0}
 .pg .side.open{display:flex;flex-direction:column}
 .pg .side.open.full{position:absolute;top:0;right:0;bottom:0;left:0;width:auto !important;z-index:30;border-left:0;box-shadow:none}
 .pg .side.full .rz{display:none}
 .pg .side .sc{flex:1 1 auto;overflow:hidden auto;overflow-wrap:anywhere;padding:18px 20px}
 .pg .side .rz{left:-3px;right:auto;touch-action:none}
 .pg.over .side.open{position:absolute;top:0;right:0;bottom:0;z-index:11;box-shadow:-12px 0 30px #0009}
-.pg.over.staged .dim{display:block;position:absolute;top:0;right:0;bottom:0;left:44px;background:#02061799;z-index:10}
-.pg .side .desc{color:#cbd5e1;line-height:1.45;margin:6px 0 4px}
+.pg.over.staged .dim{display:block;position:absolute;top:0;right:0;bottom:0;left:44px;background:color-mix(in srgb, var(--rail) 60%, transparent);z-index:10}
+.pg .side .desc{color:var(--soft);line-height:1.45;margin:6px 0 4px}
 .pg .side .desc.plain,.pg .side .desc.miss{white-space:pre-line}
-.pg .side .ph{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:16px 20px 8px;background:#0f1729;border-bottom:1px solid transparent}
-.pg .side .ph.stuck{border-bottom-color:#334155;box-shadow:0 6px 12px -6px #000c}
+.pg .side .ph{position:sticky;top:-18px;z-index:2;margin:-18px -20px 8px;padding:16px 20px 8px;background:var(--side);border-bottom:1px solid transparent}
+.pg .side .ph.stuck{border-bottom-color:var(--line2);box-shadow:0 6px 12px -6px #000c}
 .pg .side .ph h2{font-size:16px;margin:0 56px 6px 0;color:var(--hi);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pg .side .ids{margin:2px 0 4px} .pg .side .stline{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pg .side .x,.pg .side .fs{position:absolute;top:12px;right:14px;cursor:pointer;color:var(--muted);font-size:18px;z-index:1;background:none;border:0;padding:0;font-family:inherit;line-height:1.2}
 .pg .side .fs{right:40px;font-size:16px;top:13px} .pg .side .x:hover,.pg .side .fs:hover,.pg .side.full .fs{color:var(--hi)}
 .pg .side dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 10px;margin:12px 0} .pg .side dt{color:var(--muted)} .pg .side dd{margin:0}
-.pg .side a{color:#93c5fd} .pg .side .ev{border-left:2px solid #334155;padding:2px 0 8px 10px;margin-left:4px}
+.pg .side a{color:color-mix(in oklab, #93c5fd 70%, var(--text))} .pg .side .ev{border-left:2px solid var(--line2);padding:2px 0 8px 10px;margin-left:4px}
 .pg .side .ev .m{color:var(--muted);font-size:12px}
-.pg .side .ev .au{color:#7dd3fc;font-size:11.5px;margin-top:1px} .pg .side .ev .au.legacy{color:#64748b;font-style:italic}
-.pg .side .nowb .nwc{color:#a5f3fc;margin:2px 0 4px} .pg .side .nowb .m{color:var(--muted);font-size:12px} .pg .side .nowb .au{color:#7dd3fc;font-size:11.5px}
+.pg .side .ev .au{color:color-mix(in oklab, #7dd3fc 70%, var(--text));font-size:11.5px;margin-top:1px} .pg .side .ev .au.legacy{color:var(--faint);font-style:italic}
+.pg .side .nowb .nwc{color:color-mix(in oklab, #a5f3fc 70%, var(--text));margin:2px 0 4px} .pg .side .nowb .m{color:var(--muted);font-size:12px} .pg .side .nowb .au{color:color-mix(in oklab, #7dd3fc 70%, var(--text));font-size:11.5px}
 .pg .side .nowb details.nwh{margin-top:4px;color:var(--muted);font-size:12.5px} .pg .side .nowb details.nwh summary{cursor:pointer;user-select:none}
-.pg .side .gonote{color:#fbbf24;font-size:12.5px;margin:6px 0;padding:4px 8px;border:1px solid #fbbf2455;border-radius:6px}
+.pg .side .gonote{color:color-mix(in oklab, #fbbf24 70%, var(--text));font-size:12.5px;margin:6px 0;padding:4px 8px;border:1px solid #fbbf2455;border-radius:6px}
 /* slicing: the line "slicing: waits …" with links to inputs that end after the stage */
-.pg .side .cut{margin:10px 0;font-size:13px;line-height:1.4} .pg .side .cut .late{color:#fca5a5;font-weight:600}
+.pg .side .cut{margin:10px 0;font-size:13px;line-height:1.4} .pg .side .cut .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
 .pg .side .flow{margin:10px 0} .pg .side .flow .fh{color:var(--muted);margin-bottom:4px}
 .pg .side .fr{display:grid;grid-template-columns:16px auto minmax(0,1fr);column-gap:6px;align-items:baseline;padding:3px 6px;margin:0 -6px;border-radius:6px;color:var(--text);text-decoration:none}
-.pg .side a.fr:hover{background:#16213a} .pg .side .fr .dot{text-align:center} .pg .side .fr code{justify-self:start}
+.pg .side a.fr:hover{background:var(--sel)} .pg .side .fr .dot{text-align:center} .pg .side .fr code{justify-self:start}
 .pg .side .fr .ft{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pg .side .fr .fd{grid-column:3;color:var(--muted);font-size:12px}
-.pg .side .fr .fd .paused{color:#93c5fd;font-weight:600}
-.pg .side .fr.gone code{color:#64748b;background:none} .pg .side .fr.none{display:block;color:var(--muted)}
+.pg .side .fr .fd .paused{color:color-mix(in oklab, #93c5fd 70%, var(--text));font-weight:600}
+.pg .side .fr.gone code{color:var(--faint);background:none} .pg .side .fr.none{display:block;color:var(--muted)}
 /* Kaiten card: the state pill and the "in Kaiten" link in the row of the "Card" block */
-.pg .side .fr .cst{font-size:11px;background:#1e293b;color:#cbd5e1;border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
-.pg .side .fr .cst.done{background:#14532d;color:#86efac} .pg .side .fr .klnk{margin-left:8px;color:#93c5fd;white-space:nowrap}
-.pg .side .fr.xp code{color:#93c5fd} .pg .side .fr.na .ft{color:var(--muted);font-style:italic}
+.pg .side .fr .cst{font-size:11px;background:var(--line);color:var(--soft);border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
+.pg .side .fr .cst.done{background:#14532d;color:color-mix(in oklab, #86efac 70%, var(--text))} .pg .side .fr .klnk{margin-left:8px;color:color-mix(in oklab, #93c5fd 70%, var(--text));white-space:nowrap}
+.pg .side .fr.xp code{color:color-mix(in oklab, #93c5fd 70%, var(--text))} .pg .side .fr.na .ft{color:var(--muted);font-style:italic}
 .pg .md > :first-child{margin-top:0} .pg .md > :last-child{margin-bottom:0}
 .pg .md p,.pg .md ul,.pg .md ol,.pg .md blockquote,.pg .md pre,.pg .md table,.pg .md .mmd{margin:0 0 8px}
 .pg .md h1,.pg .md h2,.pg .md h3,.pg .md h4,.pg .md h5,.pg .md h6{color:var(--hi);margin:12px 0 6px;line-height:1.3;font-weight:650}
-.pg .md h1{font-size:16px} .pg .md h2{font-size:15px} .pg .md h3{font-size:14px} .pg .md h4,.pg .md h5,.pg .md h6{font-size:13px;color:#cbd5e1}
+.pg .md h1{font-size:16px} .pg .md h2{font-size:15px} .pg .md h3{font-size:14px} .pg .md h4,.pg .md h5,.pg .md h6{font-size:13px;color:var(--soft)}
 .pg .md ul,.pg .md ol{padding-left:22px} .pg .md li{margin:2px 0} .pg .md li > p{margin:0}
-.pg .md blockquote{padding:2px 10px;border-left:3px solid #334155;color:var(--muted)}
-.pg .md pre{background:#0b1220;border:1px solid #1e293b;border-radius:6px;padding:8px 10px;overflow:auto;white-space:pre;overflow-wrap:normal}
-.pg .md pre code{background:none;padding:0;font-size:12px;color:#cbd5e1}
+.pg .md blockquote{padding:2px 10px;border-left:3px solid var(--line2);color:var(--muted)}
+.pg .md pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;overflow:auto;white-space:pre;overflow-wrap:normal}
+.pg .md pre code{background:none;padding:0;font-size:12px;color:var(--soft)}
 .pg .md table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%;font-size:12.5px;overflow-wrap:normal}
-.pg .md th,.pg .md td{border:1px solid #334155;padding:3px 8px;text-align:left;vertical-align:top} .pg .md th{background:#162036;color:var(--hi);font-weight:600}
-.pg .md hr{border:0;border-top:1px solid #334155;margin:10px 0}
+.pg .md th,.pg .md td{border:1px solid var(--line2);padding:3px 8px;text-align:left;vertical-align:top} .pg .md th{background:var(--sel);color:var(--hi);font-weight:600}
+.pg .md hr{border:0;border-top:1px solid var(--line2);margin:10px 0}
 .pg .md .mmd{overflow-x:auto} .pg .md .mmd pre{margin:0}
-.pg .md .mmd-note,.pg .md .mmd-err{font-size:12px;color:var(--muted);margin-top:4px} .pg .md .mmd-err{color:#fca5a5}
+.pg .md .mmd-note,.pg .md .mmd-err{font-size:12px;color:var(--muted);margin-top:4px} .pg .md .mmd-err{color:color-mix(in oklab, #fca5a5 70%, var(--text))}
 /* fix of a stage event: an annulled event is struck through, a fix note line, the "fix" form */
-.pg .side .ev.ann .el,.pg .side .ev.ann .m{text-decoration:line-through;color:#64748b}
-.pg .side .ev .fx{color:#fbbf24;font-size:12px;margin-top:2px;line-height:1.35}
+.pg .side .ev.ann .el,.pg .side .ev.ann .m{text-decoration:line-through;color:var(--faint)}
+.pg .side .ev .fx{color:color-mix(in oklab, #fbbf24 70%, var(--text));font-size:12px;margin-top:2px;line-height:1.35}
 .pg .side .fxf{margin:4px 0 0;color:var(--muted);font-size:12.5px}
-.pg .side .fxf summary{cursor:pointer;user-select:none;color:#93c5fd}
+.pg .side .fxf summary{cursor:pointer;user-select:none;color:color-mix(in oklab, #93c5fd 70%, var(--text))}
 .pg .side .fxf summary:hover{text-decoration:underline}
 .pg .side .fxf label{display:block;white-space:nowrap;margin:3px 0}
-.pg .side .fxf input{font:inherit;font-size:12.5px;background:#0b1220;color:var(--text);border:1px solid #334155;border-radius:6px;padding:2px 6px}
+.pg .side .fxf input{font:inherit;font-size:12.5px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 6px}
 .pg .side .fxf input[type=radio]{accent-color:#60a5fa;margin:0 4px 0 0}
 .pg .side .fxf input[data-ff="why"]{width:100%;box-sizing:border-box;margin-top:4px}
-.pg .side .fxgo{background:none;border:1px solid #334155;color:#93c5fd;border-radius:6px;font:inherit;font-size:12px;padding:2px 10px;margin-top:5px;cursor:pointer}
+.pg .side .fxgo{background:none;border:1px solid var(--line2);color:color-mix(in oklab, #93c5fd 70%, var(--text));border-radius:6px;font:inherit;font-size:12px;padding:2px 10px;margin-top:5px;cursor:pointer}
 .pg .side .fxgo:hover{border-color:#60a5fa;color:var(--hi)}
 .pg .side .fxf button[disabled]{opacity:.5;cursor:default}
-.pg .side .fxf .err{color:#fca5a5;font-size:12px;margin-top:4px}
+.pg .side .fxf .err{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-size:12px;margin-top:4px}
 `;
 
 // width of the docked panel: the person's choice — plan.panelWidth (before the rename — plan.stageW), limits — 320 px … 70 % of the window
@@ -329,7 +329,7 @@ function flowRow(k, every, c) {
     const x = every.get(k), view = c.view;
     if (!x) return h("div", { class: "fr gone", title: "the stage is not in the plan" }, h("code", {}, k));
     const st = STATUS[x.status] ?? STATUS.plan;
-    const color = x.waitingOwner ? "#fbbf24" : x.waitingExternal ? "#93c5fd" : view.tracks?.find((t) => t.key === x.track)?.color ?? x.color ?? "#94a3b8";
+    const color = x.waitingOwner ? "#fbbf24" : x.waitingExternal ? "#93c5fd" : view.tracks?.find((t) => t.key === x.track)?.color ?? x.color ?? "var(--muted)";
     const label = x.dropped ? "dropped" : x.waitingOwner ? "waits for a decision" : x.waitingExternal ? "waits for something external" : st.label;
     const [plan, ...kk] = c.idOf(x).split("/");
     const other = !view.groups && plan !== view.plan;
@@ -352,6 +352,8 @@ function cutStageLink(view, c, i, id) {
 // SVG — in the block's shadow root: diagram styles do not leak onto the page. Ready diagrams are cached by source (a redraw on poll does not
 // redraw mermaid). Without a server (build file: PLAN_VENDOR = null) — the source and a note.
 const MMD = { load: null, seq: 0, cache: new Map() };
+// the theme is dark when the page background (--bg, possibly set by the host) is dark; read once, when mermaid starts
+function planDarkTheme() { const el = document.querySelector(".pg"); const m = el && /(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/.exec(getComputedStyle(el).backgroundColor); return !m || (+m[1] + +m[2] + +m[3]) / 3 < 128; }
 const MMD_CONF = {
     startOnLoad: false, securityLevel: "strict", theme: "dark", htmlLabels: false, flowchart: { htmlLabels: false }, suppressErrorRendering: true, logLevel: 5,
     // keys that %%{init}%% in the diagram text will not override
@@ -360,7 +362,7 @@ const MMD_CONF = {
 const vendor = () => (typeof PLAN_VENDOR !== "undefined" && PLAN_VENDOR?.base && PLAN_VENDOR?.mermaid ? PLAN_VENDOR : null);
 function loadMermaid() {
     return (MMD.load ??= new Promise((res, rej) => {
-        const ready = () => { try { globalThis.mermaid.initialize(MMD_CONF); res(globalThis.mermaid); } catch (e) { rej(e); } };
+        const ready = () => { try { globalThis.mermaid.initialize({ ...MMD_CONF, theme: planDarkTheme() ? "dark" : "default" }); res(globalThis.mermaid); } catch (e) { rej(e); } };
         if (globalThis.mermaid) return ready();
         const v = vendor();
         const sc = document.createElement("script");
@@ -492,7 +494,7 @@ function fillPanel(side, i, c) {
     side.innerHTML = "";
     const st = STATUS[i.status] ?? STATUS.plan;
     // the header is sticky: title, id, copy, ✕ and the status on one line stay on top, the description and journal scroll under it
-    const stLine = i.waitingOwner ? ["waits for a decision", "#fbbf24"] : i.waitingExternal ? ["waits for something external", "#93c5fd"] : [st.label, "#cbd5e1"];
+    const stLine = i.waitingOwner ? ["waits for a decision", "#fbbf24"] : i.waitingExternal ? ["waits for something external", "#93c5fd"] : [st.label, "var(--soft)"];
     put(side, h("div", { class: "ph" }, h("span", { class: "x", onclick: c.onClose, title: "close (Esc)" }, "✕"),
             side.toggleFull ? h("button", { class: "fs", type: "button", onclick: () => side.toggleFull(), title: side.isFull() ? "back to the panel (Esc)" : "expand to the whole page", "aria-pressed": String(side.isFull()) }, "⛶") : null,
             h("h2", { title: i.title }, i.title),
@@ -539,7 +541,7 @@ function fillPanel(side, i, c) {
         const multi = q.total > 1, titles = multi ? (q.parts ?? []).map((p, n) => `${n + 1}. ${p.title ?? p.text}`).join(" · ") : q.text.replace(/\s+/g, " ").slice(0, 160);
         const progress = multi ? ` · answered ${q.answered} of ${q.total}` : "";
         return h("a", { class: "fr", href: `${B(view)}/questions?state=${q.state === "open" ? "open" : "done"}#q-${q.id.replace("/Q-", "-")}`, title: multi ? [q.text, titles].join("\n") : q.text },
-            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "#64748b"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
+            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
             h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `waits for ${q.to?.owner ? "the plan owner" : q.to?.name ?? q.to?.key}${progress} · since ${fmtS(q.at)}` : q.state === "answered" ? "answered" : "dropped"}`));
     })));
     // the stage's pilots: a row — a link to the card in the "Pilots" screen; the state badge (pilotBadge, pause/overdue — in its tooltip),
@@ -558,7 +560,7 @@ function fillPanel(side, i, c) {
     if (i.card) { const cd = i.card, cu = cardKaitenUrl(cd);
         side.append(h("div", { class: "flow cflow" }, h("div", { class: "fh" }, "Card"),
             h("div", { class: "fr", title: `${cd.title ?? ""}${cd.column ? ` · ${cd.column}` : ""}${cardDoneOpen(i) ? " · done in Kaiten, the stage is open" : ""}` },
-                h("span", { class: "dot", style: `color:${CARD_DOT[cd.state] ?? "#94a3b8"}` }, "▣"), h("code", {}, `C-${cd.n}`),
+                h("span", { class: "dot", style: `color:${CARD_DOT[cd.state] ?? "var(--muted)"}` }, "▣"), h("code", {}, `C-${cd.n}`),
                 h("span", { class: "ft" }, cd.title ?? "—"),
                 h("span", { class: "fd" }, cd.column ?? "", cd.column && cd.state ? " · " : "",
                     cd.state ? h("span", { class: `cst${cd.state === "done" ? " done" : ""}` }, cardStateText(cd)) : null,
@@ -572,7 +574,7 @@ function fillPanel(side, i, c) {
         ...roEx.map((w) => h("div", { class: "m roex" }, rolloutExcludedText(w)))));
     side.append(flowBlock("Inputs", [...(i.waits ?? []).map((k) => flowRow(k, every, c)), ...(i.waitsUnavailable ?? []).map(naRow)], "ins"),
         flowBlock("Outputs", [...view.items.filter((x) => x.waits?.includes(i.key)).map((x) => flowRow(x.key, every, c)), ...outs.map((o) => flowRow(o.key, outsAt, c))], "outs"),
-        h("div", { style: "color:#94a3b8;margin:10px 0 6px" }, "journal"));
+        h("div", { style: "color:var(--muted);margin:10px 0 6px" }, "journal"));
     // the stage journal: itemEventViews fields — at already effective (fixes folded in), state, at_was, fixes, can.fix.
     // An annulled event is struck through (class ann), below it — fix lines (who/when/why; for "another time" — the previous one),
     // and, when the right is there and writing from the page is available, — the "fix" form (fixCtl). Log/question rows without uid and state — as before

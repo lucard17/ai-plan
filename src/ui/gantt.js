@@ -1,7 +1,7 @@
 // ui/gantt.js — the Gantt canvas of a plan and "All plans" (renderGantt); frame — ui/frame.js, stage panel — ui/panel.js.
 
 const GANTT_CSS = `
-.pg .lg{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12.5px;color:#cbd5e1;width:340px}
+.pg .lg{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12.5px;color:var(--soft);width:340px}
 .pg .lg > span:nth-child(odd),.pg .lg > i{justify-self:center}
 .pg .helpl{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12px;width:322px} .pg .helpl li{margin:3px 0}
 .pg .sw{display:inline-block;width:18px;height:10px;border-radius:3px;box-sizing:border-box}
@@ -16,23 +16,23 @@ const GANTT_CSS = `
 .pg .labels{box-sizing:border-box;position:sticky;left:0;z-index:2;background:var(--panel);border-right:1px solid var(--line)}
 .pg .hdr svg,.pg .body svg{display:block}
 .pg .lrow{height:${L.row}px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:0 10px 0 12px;cursor:pointer;white-space:nowrap;overflow:hidden}
-.pg .lrow:hover,.pg .lrow.sel{background:#16213a}
+.pg .lrow:hover,.pg .lrow.sel{background:var(--sel)}
 .pg .lrow .mk{width:14px;color:var(--muted);text-align:center;flex:0 0 14px}
 .pg .lrow .t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
 .pg .lrow .tx,.pg .ltrack .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13px}
 .pg .lrow .tx.one{-webkit-line-clamp:1} .pg .lrow .bd{display:flex;gap:4px;line-height:14px}
 .pg .lrow .bd .own{margin-left:0}
 .pg .ltrack .t{flex:1 1 auto;min-width:0;font-size:13.5px} .pg .ltrack .pct{flex:0 0 auto;white-space:nowrap}
-.pg .lgroup{height:${L.track}px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;color:var(--hi);background:#16213a;border-top:1px solid #334155;cursor:pointer;white-space:nowrap;overflow:hidden}
+.pg .lgroup{height:${L.track}px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;color:var(--hi);background:var(--sel);border-top:1px solid var(--line2);cursor:pointer;white-space:nowrap;overflow:hidden}
 .pg .lgroup .t{flex:1 1 auto;min-width:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13.5px}
 .pg .lgroup .pct,.pg .lgroup .own{flex:0 0 auto;white-space:nowrap} .pg .lgroup{padding-right:10px;gap:6px} .pg .lgroup .tw{color:var(--muted);width:12px}
-.pg .lgroup .mv{flex:0 0 auto;display:flex;gap:2px} .pg .lgroup .mvb{background:none;border:1px solid #334155;border-radius:4px;color:var(--muted);cursor:pointer;font-size:11px;line-height:1;padding:2px 5px}
-.pg .lgroup .mvb:hover:not(:disabled){color:var(--hi);border-color:#64748b} .pg .lgroup .mvb:disabled{opacity:.3;cursor:default}
+.pg .lgroup .mv{flex:0 0 auto;display:flex;gap:2px} .pg .lgroup .mvb{background:none;border:1px solid var(--line2);border-radius:4px;color:var(--muted);cursor:pointer;font-size:11px;line-height:1;padding:2px 5px}
+.pg .lgroup .mvb:hover:not(:disabled){color:var(--hi);border-color:var(--faint)} .pg .lgroup .mvb:disabled{opacity:.3;cursor:default}
 .pg .lgroup .pct{margin-left:auto;font-weight:500;color:var(--muted);font-size:12px} .pg .lgroup .own + .pct{margin-left:8px}
 .pg .lgroup .own{margin-left:auto;font-size:11px;color:#111;background:var(--warn);border-radius:4px;padding:0 5px;font-weight:500}
 .pg .lrow .who{flex:0 0 18px;height:18px;border-radius:50%;color:#0b1220;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:6px}
 .pg .lrow .own.ext{background:#93c5fd} .pg .lrow .own.bad{background:#f87171} .pg .lrow .own.bad + .own{margin-left:6px}
-.pg .lrow .k,.pg .lgroup .k{color:#64748b;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;flex:0 0 auto}
+.pg .lrow .k,.pg .lgroup .k{color:var(--faint);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;flex:0 0 auto}
 .pg .lgroup .go{color:var(--muted);text-decoration:none;font-weight:400} .pg .lgroup .go:hover{color:var(--hi)}
 .pg .lrow .dn{margin-left:auto;color:var(--muted);font-size:11.5px;flex:0 0 auto;min-width:26px;text-align:right}
 .pg .lrow .own + .dn,.pg .lrow .who + .dn{margin-left:6px} .pg .lrow .own + .who{margin-left:6px}
@@ -41,38 +41,38 @@ const GANTT_CSS = `
 .pg .ltrack{height:${L.track}px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;font-weight:700;color:var(--hi);border-top:1px solid var(--line)}
 .pg .ltrack .pct{margin-left:auto;font-weight:500;color:var(--muted);font-size:12px}
 .pg .lhead{height:${L.head}px;border-bottom:1px solid var(--line);display:flex;align-items:flex-end;padding:0 12px 8px;color:var(--muted);font-size:12px}
-.pg .tip{position:fixed;pointer-events:none;background:#020617;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;
+.pg .tip{position:fixed;pointer-events:none;background:var(--rail);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:12.5px;
   color:var(--text);max-width:380px;box-shadow:0 8px 24px #0008;z-index:10;display:none}
-.pg .tip b{color:var(--hi)} .pg .tip .m{color:var(--muted)} .pg .tip .d{margin-top:4px;color:#cbd5e1} .pg .tip .nw{color:#a5f3fc} .pg .tip .pl{color:#c7d2fe} .pg .tip .pl .paused{color:#93c5fd;font-weight:600}
+.pg .tip b{color:var(--hi)} .pg .tip .m{color:var(--muted)} .pg .tip .d{margin-top:4px;color:var(--soft)} .pg .tip .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text))} .pg .tip .pl{color:color-mix(in oklab, #c7d2fe 70%, var(--text))} .pg .tip .pl .paused{color:color-mix(in oklab, #93c5fd 70%, var(--text));font-weight:600}
 .pg svg text{font-family:inherit}
-.pg .glow .body rect:first-child{stroke:#cbd5e1;stroke-width:1.2;opacity:.55}
-.pg .glow.self .body rect:first-child{stroke:#f8fafc;stroke-width:1.8;opacity:.7}
-.pg .dep{stroke:#94a3b8;stroke-width:1.3;opacity:.55;transition:opacity .12s}
+.pg .glow .body rect:first-child{stroke:var(--soft);stroke-width:1.2;opacity:.55}
+.pg .glow.self .body rect:first-child{stroke:var(--hi);stroke-width:1.8;opacity:.7}
+.pg .dep{stroke:var(--muted);stroke-width:1.3;opacity:.55;transition:opacity .12s}
 .pg.links-hover .dep{opacity:0}
 .pg .dep.bad{stroke:#f87171;stroke-width:1.8;stroke-dasharray:4 3;opacity:.95}
-.pg .dep.glow{stroke:#e2e8f0;opacity:.95} .pg .dep.bad.glow{stroke:#fca5a5}
-.pg .lrow.chain{background:#1a2440} .pg .lrow.chain.self{background:#22304f}
+.pg .dep.glow{stroke:var(--text);opacity:.95} .pg .dep.bad.glow{stroke:#fca5a5}
+.pg .lrow.chain{background:var(--sel2)} .pg .lrow.chain.self{background:var(--sel3)}
 /* hover on an input/output in the stage panel: the stage itself and its link to the open one — bright, above the chain highlight and the "links on hover" mode */
 .pg .probe .body rect:first-child{stroke:#fbbf24;stroke-width:2.4;opacity:1} .pg .dep.probe,.pg.links-hover .dep.probe{stroke:#fbbf24;stroke-width:2.4;opacity:1}
-.pg .lrow.probe{background:#3a2f12}
+.pg .lrow.probe{background:color-mix(in srgb,var(--warn) 20%,var(--bg))}
 .pg .loadw{position:relative;flex:0 0 auto;margin-top:8px;display:flex;flex-direction:column;min-height:0}
 .pg .loadp{flex:1 1 auto;overflow:hidden auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .pg .rzh{position:absolute;left:0;right:0;top:-6px;height:8px;cursor:row-resize;z-index:5} .pg .rzh:hover{background:#60a5fa44}
 body.plan-drag-v{cursor:row-resize;user-select:none}
 .pg .ltrack .pin{margin-left:4px;padding:1px 4px;flex:0 0 auto;display:flex} .pg .ltrack .pin svg{width:16px;height:16px}
 .pg .lload .lt{flex:0 0 auto} .pg .lload .pct{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
-.pg .loadp .ltrack .pin{color:var(--hi);background:#334155}
+.pg .loadp .ltrack .pin{color:var(--hi);background:var(--line2)}
 .pg{--lw:${L.label}px} .pg.staged{--lw:${L.labelStaged}px}
 .pg .nores{color:var(--warn);font-size:13px;margin:0 0 10px;display:flex;align-items:center;gap:6px}
-.pg .lrow .own.park{background:#94a3b8} .pg .lrow .own.unpl{background:#c4b5fd} .pg .lrow .own.pil{background:#a5b4fc} .pg .lrow .own.pil.late{background:#fca5a5} .pg .lrow .own.pil.paused{background:#93c5fd} .pg .closed.park{background:#1e3a5f;color:#bfdbfe}
+.pg .lrow .own.park{background:var(--muted)} .pg .lrow .own.unpl{background:#c4b5fd} .pg .lrow .own.pil{background:#a5b4fc} .pg .lrow .own.pil.late{background:#fca5a5} .pg .lrow .own.pil.paused{background:#93c5fd} .pg .closed.park{background:var(--sel4);color:color-mix(in oklab, #bfdbfe 70%, var(--text))}
 .pg .lrow .own.card{background:#7dd3fc} .pg .lrow .own.card.warn{background:#fbbf24}
-.pg .lrow .bd .pilcov{display:flex;align-items:center;gap:5px;min-width:0;color:#c7d2fe;font-size:10.5px;overflow:hidden}
+.pg .lrow .bd .pilcov{display:flex;align-items:center;gap:5px;min-width:0;color:color-mix(in oklab, #c7d2fe 70%, var(--text));font-size:10.5px;overflow:hidden}
 .pg .lrow .bd .pilcov .cov{flex:0 0 36px;width:36px;max-width:36px;height:3px;margin:0}
 /* cut (plan-cut-lint): a started stage ends earlier than its open inputs — the bar has a dashed right edge in the overdue color,
    the line "cut: waits …" in the tooltip and in the panel */
-.pg .cut .cutl{stroke:#ef4444;stroke-width:2;stroke-dasharray:3 2} .pg .tip .cut{color:#fca5a5}
+.pg .cut .cutl{stroke:#ef4444;stroke-width:2;stroke-dasharray:3 2} .pg .tip .cut{color:color-mix(in oklab, #fca5a5 70%, var(--text))}
 /* an input from another plan: a ghost bar — dashed without fill, the row — a link to the stage of its plan */
-.pg .ghost .body rect{fill-opacity:.12;stroke-dasharray:4 3;stroke-width:1.4} .pg .lrow.ghost{color:var(--muted)} .pg .lrow.ghost .k{color:#94a3b8}
+.pg .ghost .body rect{fill-opacity:.12;stroke-dasharray:4 3;stroke-width:1.4} .pg .lrow.ghost{color:var(--muted)} .pg .lrow.ghost .k{color:var(--muted)}
 .pg .lrow.ghost a{color:inherit;text-decoration:none} .pg .lrow.ghost a:hover{color:var(--hi);text-decoration:underline}
 .pg .ltrack.ghost{color:var(--muted);font-weight:600}
 `;
@@ -182,12 +182,12 @@ export function renderGantt(container, view, state = {}) {
         origin() ? sharePage(false) : null].filter((x) => x != null).join("\n");
     const legend = () => h("div", {},
         h("div", { class: "lg" }, ...[["✓", "done (the check mark inside the bar)"], ["◉", "deployed, under observation"], ["▶", "in progress"], ["○", "planned"]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
-            h("span", { style: "color:#fde68a" }, "◆"), h("span", {}, "critical path — after the bar"),
-            h("i", { class: "sw", style: "background:#cbd5e1;opacity:.3" }), h("span", {}, "baseline — a shadow behind the bar, visible when the forecast has moved away from it"),
-            h("span", { style: "color:#fbbf24" }, "┆"), h("span", {}, "today"),
+            h("span", { style: "color:color-mix(in oklab, #fde68a 70%, var(--text))" }, "◆"), h("span", {}, "critical path — after the bar"),
+            h("i", { class: "sw", style: "background:var(--soft);opacity:.3" }), h("span", {}, "baseline — a shadow behind the bar, visible when the forecast has moved away from it"),
+            h("span", { style: "color:color-mix(in oklab, #fbbf24 70%, var(--text))" }, "┆"), h("span", {}, "today"),
             h("i", { class: "sw", style: "border:2px solid #fbbf24" }), h("span", {}, "waits for a decision (outline)"),
             h("i", { class: "sw", style: "border:2px solid #93c5fd" }), h("span", {}, "waits for something external (outline)"),
-            h("span", { style: "color:#f87171" }, "┆"), h("span", {}, "started before an input: the stage has started, but what it depends on is not deployed yet"),
+            h("span", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, "┆"), h("span", {}, "started before an input: the stage has started, but what it depends on is not deployed yet"),
             h("span", { class: "nonote" }, "Stage"), h("span", {}, "dashed underline under the title — the stage has no description")),
         h("ul", { class: "helpl" }, h("li", {}, "click on a stage — details in the panel on the right; ✕ or Esc — close"),
             h("li", {}, "hover — the stage's chain: what it waits for and what waits for it"), h("li", {}, "filters are in the page address: a link and «Views» open with them too")));
@@ -247,7 +247,7 @@ export function renderGantt(container, view, state = {}) {
     if (ghosts.length) {
         rows.push({ kind: "ghosthead", y });
         y += L.track;
-        for (const g of ghosts) { g.y = y; g.color ??= "#64748b"; rows.push({ kind: "ghost", i: g, y }); y += L.row; }
+        for (const g of ghosts) { g.y = y; g.color ??= "var(--faint)"; rows.push({ kind: "ghost", i: g, y }); y += L.row; }
         y += L.gap;
     }
     // load: how many open stages a person has on each of their working days (across all visible stages)
@@ -279,23 +279,23 @@ export function renderGantt(container, view, state = {}) {
         if (noAxis) {
             // without a date axis: the number of the chain's working day, a line every 5
             const k = Math.round((d - E0) / DAY) + 1;
-            if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "#cbd5e1", "font-size": 13, "font-weight": 600 }, `parked · ≈ ${view.estimate ?? 0} working days if started · days from the start`));
-            if (k >= 1 && (k - 1) % 5 === 0) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "#1e293b" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "#1e293b" })); }
-            if (k >= 1) hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: "#94a3b8", "font-size": 11.5, "text-anchor": "middle" }, k));
+            if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `parked · ≈ ${view.estimate ?? 0} working days if started · days from the start`));
+            if (k >= 1 && (k - 1) % 5 === 0) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
+            if (k >= 1) hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, k));
             continue;
         }
-        if (we) svg.append(s("rect", { x: xx, y: L.head, width: L.day, height: H - L.head, fill: "#ffffff", opacity: 0.025 }));
-        if (wd === 1) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "#1e293b" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "#1e293b" })); }
+        if (we) svg.append(s("rect", { x: xx, y: L.head, width: L.day, height: H - L.head, fill: "var(--hi)", opacity: 0.025 }));
+        if (wd === 1) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
         if (d.getUTCMonth() !== month) {
             month = d.getUTCMonth();
-            const label = s("text", { x: xx + 6, y: 20, fill: "#cbd5e1", "font-size": 13, "font-weight": 600 }, `${MONTHS[month]} ${d.getUTCFullYear()}`);
+            const label = s("text", { x: xx + 6, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `${MONTHS[month]} ${d.getUTCFullYear()}`);
             monthLabels.push({ el: label, x0: xx });
             hdr.append(label);
-            hdr.append(s("line", { x1: xx, y1: 4, x2: xx, y2: L.head, stroke: "#334155" }));
+            hdr.append(s("line", { x1: xx, y1: 4, x2: xx, y2: L.head, stroke: "var(--line2)" }));
         }
-        hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: we ? "#475569" : "#94a3b8", "font-size": 11.5, "text-anchor": "middle" }, d.getUTCDate()));
+        hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: we ? "var(--dim)" : "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, d.getUTCDate()));
     }
-    hdr.append(s("line", { x1: 0, y1: L.head - 0.5, x2: W, y2: L.head - 0.5, stroke: "#334155" }));
+    hdr.append(s("line", { x1: 0, y1: L.head - 0.5, x2: W, y2: L.head - 0.5, stroke: "var(--line2)" }));
     const arrows = s("g"), bars = s("g");
     svg.append(arrows, bars);
     // the pinned load canvas: the same grid of days, its own labels
@@ -306,8 +306,8 @@ export function renderGantt(container, view, state = {}) {
     if (loadPin) {
         for (let n = 0; n < days; n++) {
             const d = new Date(+t0 + n * DAY), xx = x(d);
-            if (isOff(d)) svg2.append(s("rect", { x: xx, y: L.head, width: L.day, height: LH - L.head, fill: "#ffffff", opacity: 0.025 }));
-            if (d.getUTCDay() === 1) svg2.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: LH, stroke: "#1e293b" }));
+            if (isOff(d)) svg2.append(s("rect", { x: xx, y: L.head, width: L.day, height: LH - L.head, fill: "var(--hi)", opacity: 0.025 }));
+            if (d.getUTCDay() === 1) svg2.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: LH, stroke: "var(--line)" }));
         }
         svg2.append(arrows2, bars2);
     }
@@ -319,11 +319,11 @@ export function renderGantt(container, view, state = {}) {
             i.ghost ? h("div", { class: "m" }, `a stage of plan «${i.planTitle}» — an input of this plan; click — open its plan`) : null,
             effort(i) ? h("div", { class: "m" }, `effort: ${effort(i)}`) : null,
             (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? "waits for a decision" : "waits"}: `, mdInline(i.why, view, null, 160)) : null,
-            i.early?.length ? h("div", { style: "color:#f87171" }, `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
+            i.early?.length ? h("div", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
             i.be && +i.be !== +i.e ? h("div", { class: "m" }, `baseline ${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)} · ${i.e < i.be ? "earlier" : "later"} by ${workDays(...(i.e < i.be ? [i.e, i.be] : [i.be, i.e])) - 1} working days`) : null,
             i.slack != null ? h("div", { class: "m" }, i.critical ? "critical path" : `slack ${i.slack} working days`) : null,
             i.parked ? h("div", { class: "m" }, `${i.est === null ? "no estimate" : `estimate ${i.est} working days`} · ${parkWho(view, i)}`) : null,
-            i.unplanned ? h("div", { style: "color:#c4b5fd" }, `unplanned: ${i.unplanned.why}${i.unplanned.from ? ` · source: ${i.unplanned.from}` : ""}`) : null,
+            i.unplanned ? h("div", { style: "color:color-mix(in oklab, #c4b5fd 70%, var(--text))" }, `unplanned: ${i.unplanned.why}${i.unplanned.from ? ` · source: ${i.unplanned.from}` : ""}`) : null,
             i.waits?.length ? h("div", { class: "m" }, `after: ${i.waits.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
             i.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, i.now, null, 160)) : null,
             // cut (plan-cut-lint): open inputs later than the stage end — at most three in the tooltip, the rest as a count
@@ -453,11 +453,11 @@ export function renderGantt(container, view, state = {}) {
                     return h("button", { class: "mvb", type: "button", title: `plan ${ti}`, "data-move": String(d), disabled: i < 0 || j < 0 || j >= view.subset.length ? "" : null,
                         onclick: (ev) => { ev.stopPropagation(); moveInSubset(view, i, j); } }, t); })) : null,
                 wait ? h("span", { class: "own" }, `waits for ${wait}`) : null, h("span", { class: "pct" }, `${own.length} stages · ${pct} %`)));
-            svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "#ffffff", opacity: 0.04 }), arrows);
+            svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), arrows);
             if (!dated.length) continue; // all stages of the group are parked — no bar
             const bw = x(b) - x(a) + L.day - 4;
-            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: bw, height: 14, rx: 4, fill: "#64748b", opacity: 0.45 }));
-            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "#cbd5e1", opacity: 0.8 }));
+            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: bw, height: 14, rx: 4, fill: "var(--faint)", opacity: 0.45 }));
+            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "var(--soft)", opacity: 0.8 }));
             continue;
         }
         if (r.kind === "loadhead") {
@@ -465,7 +465,7 @@ export function renderGantt(container, view, state = {}) {
             la(r.y, h("div", { class: "ltrack lload" }, h("span", { class: "lt" }, "Load"), h("span", { class: "pct" }, view.groups || !view.loadAll ? "open stages per day" : "per day: this plan / total"),
                 h("button", { class: "tb pin", title: r.pin ? "move the load back to the end of the canvas" : "pin the load as a panel under the Gantt (the choice is kept in the browser)",
                     onclick: () => { LS.set("plan.loadPin", !r.pin); rerender(); } }, icon("pin"))));
-            sv.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "#ffffff", opacity: 0.04 }), ar);
+            sv.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), ar);
             continue;
         }
         if (r.kind === "load") {
@@ -477,7 +477,7 @@ export function renderGantt(container, view, state = {}) {
             for (let n = 0; n < days; n++) {
                 const dd = new Date(+t0 + n * DAY), key = dd.toISOString().slice(0, 10);
                 if (off(dd) || poff.has(key)) {
-                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "#64748b", "font-size": 10, "text-anchor": "middle" }, "off"));
+                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "var(--faint)", "font-size": 10, "text-anchor": "middle" }, "off"));
                     continue;
                 }
                 // cell: "this plan / total across all plans"; color — by "total" (overload is a property of the person, not of the plan)
@@ -505,7 +505,7 @@ export function renderGantt(container, view, state = {}) {
             gg.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
             const body = s("g", { class: "body" });
             if (g.s) body.append(s("rect", { x: x(g.s) + 3, y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: g.color, stroke: g.color }));
-            else body.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "#94a3b8", "font-size": 11.5, "font-style": "italic" }, parkText(g)));
+            else body.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(g)));
             gg.append(body);
             gg.addEventListener("mousemove", (ev) => { state.tip = { key: g.key, x: ev.clientX, y: ev.clientY }; show(g, ev); });
             gg.addEventListener("mouseenter", () => focus(g.key));
@@ -558,10 +558,10 @@ export function renderGantt(container, view, state = {}) {
         g.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
         if (i.bs && (+i.bs !== +i.s || +i.be !== +i.e))
             // baseline — a shadow behind the bar: where the stage stood before the journal's events
-            g.append(s("rect", { x: x(i.bs) + 3, y: r.y + L.row / 2 - 11, width: x(i.be) - x(i.bs) + L.day - 6, height: 22, rx: 6, fill: "#cbd5e1", opacity: 0.13 }));
+            g.append(s("rect", { x: x(i.bs) + 3, y: r.y + L.row / 2 - 11, width: x(i.be) - x(i.bs) + L.day - 6, height: 22, rx: 6, fill: "var(--soft)", opacity: 0.13 }));
         if (!i.s) {
             // a parked stage in a live plan: there is no bar — a label at today
-            g.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "#94a3b8", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
+            g.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
             g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });
             g.addEventListener("mouseenter", () => focus(i.key));
             g.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; focus(null); });
