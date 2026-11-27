@@ -1,0 +1,17 @@
+schema: change
+
+context: |
+  OpenSpec of ai-plan, a work tracker (plans, stages, append-only journals, Gantt chart, agent protocol).
+  Behaviour of the ported code is documented in docs/model.md and docs/reference.md (docs/decisions.md D11);
+  OpenSpec holds what comes next: each behaviour change is a change in changes/<name>
+  (proposal.md, design.md with the reasoning, spec delta, tasks.md); code follows after the maintainer's approval.
+  Write in English, following docs/glossary.md. Keep technical names, commands (`aiplan …`), env keys (`PLAN_*`)
+  and OpenSpec markers as they are.
+  Stack: Node.js >= 22 ES modules, no install-time dependencies (vendored only), Postgres.
+  Tests (docs/decisions.md D10): test/cli/*.sh (CLI regression), test/*.test.mjs (node:test), test/browser/ (page checks);
+  Postgres from test/pg/compose.yaml or PLAN_TEST_PG_URL. Every new check must fail on the old code.
+  Changes to ui/*.js, ui/vendor/, renderPage, cspOf or HTML responses need a security review of the diff (D12).
+
+rules:
+  tasks:
+    - 'One tasks.md group = one unit of work; each group names a check command that fails on unfinished work.'
