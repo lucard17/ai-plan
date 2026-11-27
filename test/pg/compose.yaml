@@ -1,0 +1,18 @@
+# Disposable Postgres for the test suites: data in tmpfs, 127.0.0.1 only. Up: test/pg/up.sh  Down: test/pg/down.sh
+# The suites create and drop their own databases (plan_t_*); point them here with
+# PLAN_TEST_PG_URL=postgres://postgres:aiplan-test@127.0.0.1:${AIPLAN_TEST_PG_PORT:-55440}/postgres
+name: aiplan-test
+services:
+  pg:
+    image: postgres:16-alpine
+    mem_limit: 4g   # tmpfs data counts here; the CLI suite keeps many databases at once
+    environment: {POSTGRES_PASSWORD: aiplan-test}
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=200"]
+    tmpfs: [/var/lib/postgresql/data]
+    ports: ["127.0.0.1:${AIPLAN_TEST_PG_PORT:-55440}:5432"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 1s, retries: 60}
+networks:
+  default:
+    # Explicit small subnet: hosts with many Docker networks run out of default address pools.
+    ipam:
+      config: [{subnet: "${AIPLAN_TEST_SUBNET:-10.217.68.0/28}"}]

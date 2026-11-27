@@ -1,0 +1,674 @@
+// ui/gantt.js — the Gantt canvas of a plan and "All plans" (renderGantt); frame — ui/frame.js, stage panel — ui/panel.js.
+
+const GANTT_CSS = `
+.pg .lg{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:12.5px;color:#cbd5e1;width:340px}
+.pg .lg > span:nth-child(odd),.pg .lg > i{justify-self:center}
+.pg .helpl{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12px;width:322px} .pg .helpl li{margin:3px 0}
+.pg .sw{display:inline-block;width:18px;height:10px;border-radius:3px;box-sizing:border-box}
+.pg .nonote{text-decoration:underline dotted #f8717199;text-underline-offset:3px}
+.pg .tl{display:flex;flex-direction:column;gap:2px;min-width:260px;max-height:60vh;overflow:auto}
+.pg .tl label{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--text)} .pg .tl label:hover{background:var(--panel)}
+.pg .tl i{display:inline-block;width:9px;height:9px;border-radius:2px;flex:0 0 9px}
+.pg .frame{flex:1 1 auto;min-height:120px;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);position:relative}
+.pg .grid{display:grid;width:max-content}
+.pg .corner{position:sticky;top:0;left:0;z-index:4;background:var(--panel);border-right:1px solid var(--line)}
+.pg .hdr{position:sticky;top:0;z-index:3;background:var(--panel)}
+.pg .labels{box-sizing:border-box;position:sticky;left:0;z-index:2;background:var(--panel);border-right:1px solid var(--line)}
+.pg .hdr svg,.pg .body svg{display:block}
+.pg .lrow{height:${L.row}px;box-sizing:border-box;display:flex;align-items:center;gap:6px;padding:0 10px 0 12px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.pg .lrow:hover,.pg .lrow.sel{background:#16213a}
+.pg .lrow .mk{width:14px;color:var(--muted);text-align:center;flex:0 0 14px}
+.pg .lrow .t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.pg .lrow .tx,.pg .ltrack .t{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13px}
+.pg .lrow .tx.one{-webkit-line-clamp:1} .pg .lrow .bd{display:flex;gap:4px;line-height:14px}
+.pg .lrow .bd .own{margin-left:0}
+.pg .ltrack .t{flex:1 1 auto;min-width:0;font-size:13.5px} .pg .ltrack .pct{flex:0 0 auto;white-space:nowrap}
+.pg .lgroup{height:${L.track}px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;color:var(--hi);background:#16213a;border-top:1px solid #334155;cursor:pointer;white-space:nowrap;overflow:hidden}
+.pg .lgroup .t{flex:1 1 auto;min-width:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13.5px}
+.pg .lgroup .pct,.pg .lgroup .own{flex:0 0 auto;white-space:nowrap} .pg .lgroup{padding-right:10px;gap:6px} .pg .lgroup .tw{color:var(--muted);width:12px}
+.pg .lgroup .mv{flex:0 0 auto;display:flex;gap:2px} .pg .lgroup .mvb{background:none;border:1px solid #334155;border-radius:4px;color:var(--muted);cursor:pointer;font-size:11px;line-height:1;padding:2px 5px}
+.pg .lgroup .mvb:hover:not(:disabled){color:var(--hi);border-color:#64748b} .pg .lgroup .mvb:disabled{opacity:.3;cursor:default}
+.pg .lgroup .pct{margin-left:auto;font-weight:500;color:var(--muted);font-size:12px} .pg .lgroup .own + .pct{margin-left:8px}
+.pg .lgroup .own{margin-left:auto;font-size:11px;color:#111;background:var(--warn);border-radius:4px;padding:0 5px;font-weight:500}
+.pg .lrow .who{flex:0 0 18px;height:18px;border-radius:50%;color:#0b1220;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:6px}
+.pg .lrow .own.ext{background:#93c5fd} .pg .lrow .own.bad{background:#f87171} .pg .lrow .own.bad + .own{margin-left:6px}
+.pg .lrow .k,.pg .lgroup .k{color:#64748b;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;flex:0 0 auto}
+.pg .lgroup .go{color:var(--muted);text-decoration:none;font-weight:400} .pg .lgroup .go:hover{color:var(--hi)}
+.pg .lrow .dn{margin-left:auto;color:var(--muted);font-size:11.5px;flex:0 0 auto;min-width:26px;text-align:right}
+.pg .lrow .own + .dn,.pg .lrow .who + .dn{margin-left:6px} .pg .lrow .own + .who{margin-left:6px}
+.pg .lrow > .who:not(.own + .who){margin-left:auto}
+.pg .lrow .own{margin-left:auto;font-size:10.5px;color:#111;background:var(--warn);border-radius:4px;padding:0 4px;flex:0 0 auto}
+.pg .ltrack{height:${L.track}px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;font-weight:700;color:var(--hi);border-top:1px solid var(--line)}
+.pg .ltrack .pct{margin-left:auto;font-weight:500;color:var(--muted);font-size:12px}
+.pg .lhead{height:${L.head}px;border-bottom:1px solid var(--line);display:flex;align-items:flex-end;padding:0 12px 8px;color:var(--muted);font-size:12px}
+.pg .tip{position:fixed;pointer-events:none;background:#020617;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:12.5px;
+  color:var(--text);max-width:380px;box-shadow:0 8px 24px #0008;z-index:10;display:none}
+.pg .tip b{color:var(--hi)} .pg .tip .m{color:var(--muted)} .pg .tip .d{margin-top:4px;color:#cbd5e1} .pg .tip .nw{color:#a5f3fc} .pg .tip .pl{color:#c7d2fe} .pg .tip .pl .paused{color:#93c5fd;font-weight:600}
+.pg svg text{font-family:inherit}
+.pg .glow .body rect:first-child{stroke:#cbd5e1;stroke-width:1.2;opacity:.55}
+.pg .glow.self .body rect:first-child{stroke:#f8fafc;stroke-width:1.8;opacity:.7}
+.pg .dep{stroke:#94a3b8;stroke-width:1.3;opacity:.55;transition:opacity .12s}
+.pg.links-hover .dep{opacity:0}
+.pg .dep.bad{stroke:#f87171;stroke-width:1.8;stroke-dasharray:4 3;opacity:.95}
+.pg .dep.glow{stroke:#e2e8f0;opacity:.95} .pg .dep.bad.glow{stroke:#fca5a5}
+.pg .lrow.chain{background:#1a2440} .pg .lrow.chain.self{background:#22304f}
+/* hover on an input/output in the stage panel: the stage itself and its link to the open one — bright, above the chain highlight and the "links on hover" mode */
+.pg .probe .body rect:first-child{stroke:#fbbf24;stroke-width:2.4;opacity:1} .pg .dep.probe,.pg.links-hover .dep.probe{stroke:#fbbf24;stroke-width:2.4;opacity:1}
+.pg .lrow.probe{background:#3a2f12}
+.pg .loadw{position:relative;flex:0 0 auto;margin-top:8px;display:flex;flex-direction:column;min-height:0}
+.pg .loadp{flex:1 1 auto;overflow:hidden auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.pg .rzh{position:absolute;left:0;right:0;top:-6px;height:8px;cursor:row-resize;z-index:5} .pg .rzh:hover{background:#60a5fa44}
+body.plan-drag-v{cursor:row-resize;user-select:none}
+.pg .ltrack .pin{margin-left:4px;padding:1px 4px;flex:0 0 auto;display:flex} .pg .ltrack .pin svg{width:16px;height:16px}
+.pg .lload .lt{flex:0 0 auto} .pg .lload .pct{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.pg .loadp .ltrack .pin{color:var(--hi);background:#334155}
+.pg{--lw:${L.label}px} .pg.staged{--lw:${L.labelStaged}px}
+.pg .nores{color:var(--warn);font-size:13px;margin:0 0 10px;display:flex;align-items:center;gap:6px}
+.pg .lrow .own.park{background:#94a3b8} .pg .lrow .own.unpl{background:#c4b5fd} .pg .lrow .own.pil{background:#a5b4fc} .pg .lrow .own.pil.late{background:#fca5a5} .pg .lrow .own.pil.paused{background:#93c5fd} .pg .closed.park{background:#1e3a5f;color:#bfdbfe}
+.pg .lrow .own.card{background:#7dd3fc} .pg .lrow .own.card.warn{background:#fbbf24}
+.pg .lrow .bd .pilcov{display:flex;align-items:center;gap:5px;min-width:0;color:#c7d2fe;font-size:10.5px;overflow:hidden}
+.pg .lrow .bd .pilcov .cov{flex:0 0 36px;width:36px;max-width:36px;height:3px;margin:0}
+/* cut (plan-cut-lint): a started stage ends earlier than its open inputs — the bar has a dashed right edge in the overdue color,
+   the line "cut: waits …" in the tooltip and in the panel */
+.pg .cut .cutl{stroke:#ef4444;stroke-width:2;stroke-dasharray:3 2} .pg .tip .cut{color:#fca5a5}
+/* an input from another plan: a ghost bar — dashed without fill, the row — a link to the stage of its plan */
+.pg .ghost .body rect{fill-opacity:.12;stroke-dasharray:4 3;stroke-width:1.4} .pg .lrow.ghost{color:var(--muted)} .pg .lrow.ghost .k{color:#94a3b8}
+.pg .lrow.ghost a{color:inherit;text-decoration:none} .pg .lrow.ghost a:hover{color:var(--hi);text-decoration:underline}
+.pg .ltrack.ghost{color:var(--muted);font-weight:600}
+`;
+// parked: a stage without dates — "parked · ≈ N working days" (N — to the stage end along the chain of estimates, if started now); who parked it and when —
+// a journal entry of the stage (self) or of the plan (plan, view.parked); along the chain — what it waits for
+const parkText = (i) => `parked · ≈ ${i.chain} working days`;
+function parkWho(view, i) {
+    const k = i.parked?.kind;
+    if (k === "chain") return `waits for a parked stage: ${(i.parked.waits ?? []).join(", ")}`;
+    const r = k === "self" ? i.parked : view.parked;
+    return r ? `${fmtS(r.at)} · ${authorLine(view, r)}${r.why ? ` · ${r.why}` : ""}` : "plan parked";
+}
+
+// swap plans i ↔ j in the "Selected plans" set: the same screen with a new plans= (other address parameters — as they are); in a host frame —
+// by a soft navigation (ui/shell.js, the address is replaced), outside — by replacing the document: the swap makes no history entry
+function moveInSubset(view, i, j) {
+    const a = [...view.subset];
+    [a[i], a[j]] = [a[j], a[i]];
+    const q = new URLSearchParams(location.search);
+    q.set("plans", a.join(","));
+    const href = `${location.pathname}?${q}${location.hash}`;
+    if (typeof SHELL !== "undefined" && SHELL.go) SHELL.go(href); else location.replace(href);
+}
+export function renderGantt(container, view, state = {}) {
+    readFilters(state);
+    const hidden = state.hidden, filter = state.filter;
+    const collapsed = (state.collapsed ??= new Set());
+    const rerender = () => { writeFilters(state); renderGantt(container, view, state); };
+    // the stage panel context is shared with the "Questions"/"Pilots" windows (panelCtx in ui/panel.js): the same ids, permanent link and markdown header
+    const panelBase = panelCtx(view);
+    const { people, idOf, linkOf, mdOf } = panelBase;
+    // a whole parked plan — a canvas without a date axis: "day" — a working day of the chain from the start (pos — from the core; done ones — from the start, by the actual);
+    // a parked stage in a live plan — without a bar (s = null), the label "parked · ≈ N" at today
+    const noAxis = !!view.parked && !view.groups, E0 = toDate("2000-01-03");
+    const allItems = view.items.map((i) => {
+        if (!noAxis) return { ...i, s: i.start ? toDate(i.start) : null, e: i.end ? toDate(i.end) : null, bs: i.baseStart && toDate(i.baseStart), be: i.baseEnd && toDate(i.baseEnd) };
+        const p = i.pos ?? { from: 0, len: Math.max(1, i.days ?? i.est ?? 1) }, s0 = new Date(+E0 + p.from * DAY);
+        return { ...i, s: s0, e: new Date(+s0 + (p.len - 1) * DAY), bs: null, be: null };
+    });
+    const off = noAxis ? () => false : isOff;
+    const when = (i) => (i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : i.parked ? parkText(i) : "—");
+    const todayD = toDate(view.today);
+    const wk0 = new Date(+todayD - ((todayD.getUTCDay() + 6) % 7) * DAY), wk1 = new Date(+wk0 + 6 * DAY);
+    const FILTERS = [
+        ["owner", "waits for a decision", (i) => i.waitingOwner],
+        ["active", "in progress", (i) => i.status === "progress" || i.status === "observe"],
+        ["week", "this week", (i) => !noAxis && !!i.s && i.status !== "done" && i.s <= wk1 && i.e >= wk0],
+    ];
+    // filters from the address — someone else's link or an old saved view: an unknown person, view or track cannot be — we drop them
+    const bad = (filter.who && !people.has(filter.who)) || (filter.show && !FILTERS.some(([k]) => k === filter.show)) || [...hidden].some((k) => !view.tracks.some((t) => t.key === k));
+    if (bad) {
+        if (filter.who && !people.has(filter.who)) filter.who = null;
+        if (filter.show && !FILTERS.some(([k]) => k === filter.show)) filter.show = null;
+        for (const k of [...hidden]) if (!view.tracks.some((t) => t.key === k)) hidden.delete(k);
+        writeFilters(state);
+    }
+    const showF = FILTERS.find(([k]) => k === filter.show)?.[2];
+    const items = allItems.filter((i) => (!showF || showF(i)) && (!filter.who || i.who === filter.who));
+    // inputs from other plans: ghost bars — a separate track at the bottom, only for arrows, highlight and navigation; they are not in the counts,
+    // filters and load. A plan without a date axis — no bars (the input stays in the stage panel)
+    // a parked input (parked in its plan or along the chain) — a ghost without a bar, the label "parked · ≈ N", like a parked stage
+    const ghosts = noAxis ? [] : (view.external ?? []).filter((g) => (g.start || g.parked) && items.some((i) => i.waits?.includes(g.key)))
+        .map((g) => ({ ...g, ghost: true, s: g.start ? toDate(g.start) : null, e: g.end ? toDate(g.end) : null }));
+    const byKey = new Map([...items, ...ghosts].map((i) => [i.key, i]));
+    const all = [...allItems, ...ghosts].flatMap((i) => [i.s, i.e, i.bs, i.be].filter(Boolean));
+    // the horizon is at least four weeks from today: in a short plan the "waits…" labels are not cut off by the edge
+    const t0 = noAxis ? new Date(+E0 - DAY) : new Date(Math.min(...all, +toDate(view.today) - 3 * DAY) - 2 * DAY);
+    const t1 = noAxis ? new Date(Math.max(...all, +E0 + 14 * DAY) + 3 * DAY) : new Date(Math.max(...all, +toDate(view.today) + 28 * DAY) + 3 * DAY);
+    const days = Math.round((t1 - t0) / DAY) + 1;
+    const x = (d) => Math.round((d - t0) / DAY) * L.day;
+    const W = days * L.day;
+    OFF = new Set(view.daysOff ?? []);
+    state.linksHover ??= LS.get("plan.links", "all") === "hover"; // by default all links are visible; "on hover" — a choice kept in the browser
+    const describe = () => [filter.who && `who: ${people.get(filter.who)?.name ?? filter.who}`, filter.show && FILTERS.find(([k]) => k === filter.show)?.[1],
+        hidden.size ? `tracks hidden ${hidden.size}` : null].filter(Boolean);
+    const { root, work, stage } = page(view, state, { describe });
+
+    // ── header — one line: title · id · milestone against the baseline · "about the plan" · "?" (legend) · "⋯" ──
+    const today = toDate(view.today);
+    const crit = items.filter((i) => i.critical);
+    const done = items.filter((i) => i.status === "done").length;
+    let goalEl = null, goalTxt = null;
+    const gm = view.milestone ?? view.goal;   // plan milestone (goal — the view's old name)
+    if (gm) {
+        const g = gm;
+        const slip = g.end && g.baseEnd && g.end !== g.baseEnd ? (toDate(g.end) > toDate(g.baseEnd) ? workDays(toDate(g.baseEnd), toDate(g.end)) - 1 : -(workDays(toDate(g.end), toDate(g.baseEnd)) - 1)) : 0;
+        // a milestone without a baseline (added after it, unplanned) — no comparison with the baseline
+        goalTxt = `milestone: ${g.title} — ${fmtS(g.end)}${!g.baseEnd ? "" : slip ? ` (baseline ${fmtS(g.baseEnd)}, ${slip > 0 ? "+" : ""}${slip} working days)` : " (on baseline)"}`;
+        goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `milestone ${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip} working days)` : ""}`);
+    }
+    const stats = `as of ${fmt(today)} · stages ${items.length}, done ${done}${crit.length ? ` · critical path ${crit.length} stages` : ""}${view.estimate ? ` · parked: ≈ ${view.estimate} working days if started` : ""}`;
+    const parkedEl = view.parked ? h("span", { class: "closed park", title: `parked since ${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""} · to bring back — plan unpark ${view.plan}` }, `parked · ≈ ${view.estimate ?? 0} working days`) : null;
+    const about = h("div", { class: "aboutbox", hidden: state.about ? null : "" },
+        view.closed ? h("div", { class: "closed-why" }, "plan closed: ", mdNode(view.closed.why, view, { view, go: (p, k) => go(p, k) }),
+            view.closed.forced ? ` · closed with open stages: ${view.closed.forced.join(", ")}` : "", " · to bring back — plan reopen") : null,
+        view.parked ? h("div", { class: "closed-why" }, `parked since ${fmtS(view.parked.at)} · ${authorLine(view, view.parked)}`, view.parked.why ? [": ", mdInline(view.parked.why, view)] : "",
+            ` · ≈ ${view.estimate ?? 0} working days if started · to bring back — plan unpark ${view.plan} (or the first start of a stage)`) : null,
+        view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, "the plan has no description — it is unclear what this program is and why (plan about)"),
+        h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats));
+    const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? "description, milestone, summary" : "the plan has no description",
+        onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? "summary" : "about the plan"}`; } },
+        `${state.about ? "▾" : "▸"} ${view.groups ? "summary" : "about the plan"}`);
+    // the plan summary as markdown: stages by track with status, dates and what they wait for
+    const summaryMd = () => [`## ${view.title}${view.groups ? "" : ` (${view.plan})`}`, goalTxt, stats, "",
+        ...view.tracks.flatMap((t) => { const own = allItems.filter((i) => i.track === t.key); return own.length ? [`**${t.title}**`, ...own.map((i) =>
+            `- ${STATUS[i.status]?.mark ?? ""} ${idOf(i)} — ${i.title} · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.waitingOwner ? ` · waits for a decision: ${i.why ?? ""}` : i.waitingExternal ? ` · waits for something external: ${i.why ?? ""}` : ""}`), ""] : []; }),
+        origin() ? sharePage(false) : null].filter((x) => x != null).join("\n");
+    const legend = () => h("div", {},
+        h("div", { class: "lg" }, ...[["✓", "done (the check mark inside the bar)"], ["◉", "deployed, under observation"], ["▶", "in progress"], ["○", "planned"]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
+            h("span", { style: "color:#fde68a" }, "◆"), h("span", {}, "critical path — after the bar"),
+            h("i", { class: "sw", style: "background:#cbd5e1;opacity:.3" }), h("span", {}, "baseline — a shadow behind the bar, visible when the forecast has moved away from it"),
+            h("span", { style: "color:#fbbf24" }, "┆"), h("span", {}, "today"),
+            h("i", { class: "sw", style: "border:2px solid #fbbf24" }), h("span", {}, "waits for a decision (outline)"),
+            h("i", { class: "sw", style: "border:2px solid #93c5fd" }), h("span", {}, "waits for something external (outline)"),
+            h("span", { style: "color:#f87171" }, "┆"), h("span", {}, "started before an input: the stage has started, but what it depends on is not deployed yet"),
+            h("span", { class: "nonote" }, "Stage"), h("span", {}, "dashed underline under the title — the stage has no description")),
+        h("ul", { class: "helpl" }, h("li", {}, "click on a stage — details in the panel on the right; ✕ or Esc — close"),
+            h("li", {}, "hover — the stage's chain: what it waits for and what waits for it"), h("li", {}, "filters are in the page address: a link and «Views» open with them too")));
+    put(work, h("div", { class: "top" },
+            h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
+            view.closed ? h("span", { class: "closed", title: view.closed.why }, `closed ${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),
+            popBtn(state, "help", "?", legend, "legend and hints"),
+            popBtn(state, "menu", "⋯", () => h("div", {},
+                origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, "⧉ link to the page") : null,
+                h("button", { class: "mi", onclick: (ev) => copy(summaryMd(), ev.currentTarget) }, "⧉ summary (markdown)"),
+                // the program area — the "Areas" section; set by the plan owner with a command
+                view.groups || !view.plans ? null : h("div", { class: "mi area", title: "program area — the «Areas» section; set by the owner: plan area \"<area>\", remove — plan area -" },
+                    "area: ", view.area ? h("b", {}, view.area) : h("span", { class: "miss" }, "other (not set)"))), "more: link, summary, area")),
+        about);
+
+    // ── controls — one line of labeled groups: who · show · tracks · links ──
+    const select = (value, opts, set) => { const el = h("select", { onchange: () => set(el.value || null) }, ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t))); return el; };
+    const shownTracks = view.tracks.filter((t) => !hidden.has(t.key)).length;
+    const trackList = () => h("div", { class: "tl" },
+        ...view.tracks.map((t) => h("label", {}, h("input", { type: "checkbox", checked: hidden.has(t.key) ? null : "", onchange: () => { hidden.has(t.key) ? hidden.delete(t.key) : hidden.add(t.key); rerender(); } }),
+            h("i", { style: `background:${t.color}` }), t.title)),
+        hidden.size ? h("button", { class: "mi", onclick: () => { hidden.clear(); rerender(); } }, "show all") : null);
+    // the same names for different people — the key tells them apart in "who"
+    const sameName = (p) => [...people.values()].some((o) => o !== p && o.name === p.name);
+    const setLinks = (v) => { state.linksHover = v; LS.set("plan.links", v ? "hover" : "all"); rerender(); };
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, "who", select(filter.who, [[null, "all"], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
+        h("label", {}, "show", select(filter.show, [[null, "everything"], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
+        view.groups ? null : h("span", { class: "lbl" }, "tracks", popBtn(state, "tracks", `${hidden.size ? `${shownTracks} of ${view.tracks.length}` : "all"} ▾`, trackList, "which tracks to show")),
+        h("span", { class: "fill" }),
+        // links — as a toggle icon: lit — all are visible, dimmed — only the chain under the cursor and of the selected stage
+        h("button", { class: `tb ic${state.linksHover ? "" : " on"}`, "data-links": state.linksHover ? "hover" : "all",
+            title: state.linksHover ? "links: only on hover — click: show all (the choice is kept in the browser)" : "links: all — click: only on hover (the choice is kept in the browser)",
+            onclick: () => setLinks(!state.linksHover) }, icon("links"))));
+
+    // ── row layout ──
+    const rows = [];
+    let y = L.head;
+    for (const g of view.groups ?? [{ key: undefined }]) {
+        const tracks = view.tracks.filter((t) => t.group === g.key);
+        if (g.key !== undefined) {
+            const own = items.filter((i) => tracks.some((t) => t.key === i.track));
+            if (!own.length) continue;
+            rows.push({ kind: "group", g, own, y });
+            y += L.track;
+            if (collapsed.has(g.key)) { y += L.gap; continue; }
+        }
+        for (const t of tracks) {
+            const own = items.filter((i) => i.track === t.key);
+            if (!own.length || hidden.has(t.key)) continue;
+            rows.push({ kind: "track", t, own, y });
+            y += L.track;
+            for (const i of own) { i.y = y; i.color = t.color; rows.push({ kind: "item", i, y }); y += L.row; }
+            y += L.gap;
+        }
+    }
+    if (ghosts.length) {
+        rows.push({ kind: "ghosthead", y });
+        y += L.track;
+        for (const g of ghosts) { g.y = y; g.color ??= "#64748b"; rows.push({ kind: "ghost", i: g, y }); y += L.row; }
+        y += L.gap;
+    }
+    // load: how many open stages a person has on each of their working days (across all visible stages)
+    // pinned — as a separate panel under the canvas (its own height, the horizontal scroll shared with the Gantt); otherwise — at the end of the canvas, as before
+    // a parked plan — no load (its stages do not load people, there is no date axis)
+    const loadPeople = noAxis ? [] : [...people.values()].filter((p) => allItems.some((i) => i.who === p.key && i.s) || Object.keys(view.loadAll?.[p.key] ?? {}).length);
+    const loadPin = !!LS.get("plan.loadPin", false) && loadPeople.length > 0;
+    const lrows = [];
+    let ly = L.head;
+    const loadTo = (list, yy, pin) => { list.push({ kind: "loadhead", y: yy, pin }); yy += L.track; for (const p of loadPeople) { list.push({ kind: "load", p, y: yy, pin }); yy += L.row; } return yy + L.gap; };
+    if (loadPeople.length) { if (loadPin) ly = loadTo(lrows, ly, true); else y = loadTo(rows, y, false); }
+    const H = y + 8, LH = ly + 4;
+
+    // ── left column ──
+    const labels = h("div", { class: "labels" });
+    const tip = h("div", { class: "tip" });
+    const ctl = stageCtl(root, stage, state);
+    root.append(tip);
+
+    // ── canvas ──
+    const hdr = s("svg", { width: W, height: L.head, viewBox: `0 0 ${W} ${L.head}` });
+    const body = s("svg", { width: W, height: H - L.head, viewBox: `0 0 ${W} ${H - L.head}` });
+    const svg = s("g", { transform: `translate(0,${-L.head})` }); // the canvas in the coordinates of the whole chart
+    body.append(svg);
+    let month = -1;
+    const monthLabels = []; // the month label sticks to the left edge of the area while the month is visible
+    for (let n = 0; n < days; n++) {
+        const d = new Date(+t0 + n * DAY), xx = x(d), wd = d.getUTCDay(), we = off(d);
+        if (noAxis) {
+            // without a date axis: the number of the chain's working day, a line every 5
+            const k = Math.round((d - E0) / DAY) + 1;
+            if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "#cbd5e1", "font-size": 13, "font-weight": 600 }, `parked · ≈ ${view.estimate ?? 0} working days if started · days from the start`));
+            if (k >= 1 && (k - 1) % 5 === 0) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "#1e293b" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "#1e293b" })); }
+            if (k >= 1) hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: "#94a3b8", "font-size": 11.5, "text-anchor": "middle" }, k));
+            continue;
+        }
+        if (we) svg.append(s("rect", { x: xx, y: L.head, width: L.day, height: H - L.head, fill: "#ffffff", opacity: 0.025 }));
+        if (wd === 1) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "#1e293b" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "#1e293b" })); }
+        if (d.getUTCMonth() !== month) {
+            month = d.getUTCMonth();
+            const label = s("text", { x: xx + 6, y: 20, fill: "#cbd5e1", "font-size": 13, "font-weight": 600 }, `${MONTHS[month]} ${d.getUTCFullYear()}`);
+            monthLabels.push({ el: label, x0: xx });
+            hdr.append(label);
+            hdr.append(s("line", { x1: xx, y1: 4, x2: xx, y2: L.head, stroke: "#334155" }));
+        }
+        hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: we ? "#475569" : "#94a3b8", "font-size": 11.5, "text-anchor": "middle" }, d.getUTCDate()));
+    }
+    hdr.append(s("line", { x1: 0, y1: L.head - 0.5, x2: W, y2: L.head - 0.5, stroke: "#334155" }));
+    const arrows = s("g"), bars = s("g");
+    svg.append(arrows, bars);
+    // the pinned load canvas: the same grid of days, its own labels
+    const labels2 = h("div", { class: "labels" });
+    const body2 = s("svg", { width: W, height: Math.max(1, LH - L.head), viewBox: `0 0 ${W} ${Math.max(1, LH - L.head)}` });
+    const svg2 = s("g", { transform: `translate(0,${-L.head})` }), arrows2 = s("g"), bars2 = s("g");
+    body2.append(svg2);
+    if (loadPin) {
+        for (let n = 0; n < days; n++) {
+            const d = new Date(+t0 + n * DAY), xx = x(d);
+            if (isOff(d)) svg2.append(s("rect", { x: xx, y: L.head, width: L.day, height: LH - L.head, fill: "#ffffff", opacity: 0.025 }));
+            if (d.getUTCDay() === 1) svg2.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: LH, stroke: "#1e293b" }));
+        }
+        svg2.append(arrows2, bars2);
+    }
+
+    const show = (i, ev) => {
+        const st = STATUS[i.status] ?? STATUS.plan;
+        tip.innerHTML = "";
+        put(tip, h("b", {}, i.title), h("span", { class: "m" }, `  ${idOf(i)}`), h("div", { class: "m" }, `${when(i)} · ${i.waitingOwner ? "waits for a decision" : i.waitingExternal ? "waits for something external" : st.label}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`),
+            i.ghost ? h("div", { class: "m" }, `a stage of plan «${i.planTitle}» — an input of this plan; click — open its plan`) : null,
+            effort(i) ? h("div", { class: "m" }, `effort: ${effort(i)}`) : null,
+            (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? "waits for a decision" : "waits"}: `, mdInline(i.why, view, null, 160)) : null,
+            i.early?.length ? h("div", { style: "color:#f87171" }, `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
+            i.be && +i.be !== +i.e ? h("div", { class: "m" }, `baseline ${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)} · ${i.e < i.be ? "earlier" : "later"} by ${workDays(...(i.e < i.be ? [i.e, i.be] : [i.be, i.e])) - 1} working days`) : null,
+            i.slack != null ? h("div", { class: "m" }, i.critical ? "critical path" : `slack ${i.slack} working days`) : null,
+            i.parked ? h("div", { class: "m" }, `${i.est === null ? "no estimate" : `estimate ${i.est} working days`} · ${parkWho(view, i)}`) : null,
+            i.unplanned ? h("div", { style: "color:#c4b5fd" }, `unplanned: ${i.unplanned.why}${i.unplanned.from ? ` · source: ${i.unplanned.from}` : ""}`) : null,
+            i.waits?.length ? h("div", { class: "m" }, `after: ${i.waits.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
+            i.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, i.now, null, 160)) : null,
+            // cut (plan-cut-lint): open inputs later than the stage end — at most three in the tooltip, the rest as a count
+            i.cut?.length ? h("div", { class: "cut" }, `cut: ${i.cut.slice(0, 3).map((n) => `waits for ${n.id} (forecast ${fmtS(n.end)})`).join(", ")}${i.cut.length > 3 ? ` and ${i.cut.length - 3} more` : ""}`) : null,
+            i.agent ? h("div", { class: "m ag" }, `agent: ${agentText(i.agent)}`) : null,
+            // pilots: the state label (pilotStatus); on pause — "paused: <why>" with the class paused, overdue is not counted
+            ...(i.pilots ?? []).filter((p) => p.state === "open").map((p) => h("div", { class: "pl" }, `pilot P-${p.n}: `, mdInline(p.title, view, null, 120),
+                p.paused ? h("span", { class: "paused" }, ` · ${pilotPausedText(p)}`) : ` · ${pilotStatus(p).label}`,
+                !p.paused && p.next ? ` · check ${pilotNextText(p.next)}` : null,
+                pilotCoverageText(p) != null ? ` · ${pilotCoverageText(p)}` : null, pilotThOkText(p) != null ? ` · ${pilotThOkText(p)}` : null, pilotWaveText(p))),
+            i.rollout && rolloutText(i.rollout) ? h("div", { class: "m ro" }, rolloutText(i.rollout)) : null,
+            i.note ? h("div", { class: "d" }, mdInline(i.note, view, null, 160)) : null,
+            i.effect ? h("div", {}, "effect: ", mdInline(i.effect, view)) : null);
+        tip.style.display = "block";
+        tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 400)}px`;
+        tip.style.top = `${ev.clientY + 14}px`;
+    };
+    const open = (i) => {
+        state.pinned = i.key;
+        state.probe?.(null); // the row under the cursor goes away with the panel's previous content — mouseleave will not come
+        fillPanel(ctl.body, i, { view, people, byKey, idOf, linkOf, mdOf, onClose: close, go, focus: (k) => { focus(k); probe(k); }, notice: state.stageNotice?.key === i.key ? state.stageNotice.text : null });
+        ctl.show();
+        paint(i.key);
+        if (typeof history !== "undefined" && location.protocol.startsWith("http")) { const k = idOf(i).split("/").slice(1).join("/"); if (!view.groups) history.replaceState(history.state, "", `#${k}`); }
+        for (const r of labels.querySelectorAll(".lrow")) r.classList.toggle("sel", r.dataset.key === i.key);
+    };
+
+    const close = () => {
+        if (!state.pinned) return;
+        ctl.hide(); state.pinned = null; state.stageNotice = null; paint(null); state.probe?.(null);
+        for (const r of labels.querySelectorAll(".lrow.sel")) r.classList.remove("sel");
+        if (typeof history !== "undefined" && location.protocol.startsWith("http")) history.replaceState(null, "", location.pathname + location.search);
+    };
+    state.closeStage = close;
+    // navigation to a stage from the panel (inputs/outputs, a link to a stage in a description): the same open, the bar — into the visible area; the step — into history,
+    // the browser's "back" returns to the previous stage. It is searched in the whole view: a stage hidden by a filter (who · show · track · collapsed plan)
+    // is opened, and the hiding filter is removed — with a note in the panel of what was removed. The stage is not in the view (another plan) — false: an ordinary navigation
+    const reveal = (it) => { const f = root.querySelector(".frame"); if (f) { f.scrollLeft = Math.max(0, x(it.s) - 6 * L.day); f.scrollTop = Math.max(0, (it.y ?? 0) - L.head - 4 * L.row); } };
+    const groupOf = (it) => view.tracks.find((t) => t.key === it.track)?.group;
+    // remove what hides the stage; → labels of what was removed (empty — the stage is visible)
+    const unhide = (it) => {
+        const off = [];
+        if (filter.who && it.who !== filter.who) { filter.who = null; off.push("«who»"); }
+        if (showF && !showF(it)) { filter.show = null; off.push("«show»"); }
+        if (hidden.delete(it.track)) off.push("hidden track");
+        const g = groupOf(it);
+        if (g && collapsed.delete(g)) off.push("collapsed plan");
+        return off;
+    };
+    const openFound = (it) => {
+        const off = unhide(it);
+        if (!off.length) { open(it); reveal(it); return; }
+        state.pinned = it.key; state.revealKey = it.key;
+        state.stageNotice = { key: it.key, text: `the stage was hidden by a filter — removed: ${off.join(", ")}` };
+        rerender();
+    };
+    const findAny = (want) => allItems.find((i) => i.key === want || idOf(i) === want);
+    const go = (plan, key) => {
+        const it = findAny(`${plan}/${key}`);
+        if (!it) return false;
+        if (it.key !== state.pinned && typeof history !== "undefined" && location.protocol.startsWith("http")) {
+            // the current stage — into the history entry we are leaving: without this "back" does not return the first stage (opened by a click on a bar)
+            if (state.pinned) history.replaceState({ planStage: state.pinned }, "");
+            history.pushState({ planStage: it.key }, "", view.groups ? location.href : `#${key}`);
+        }
+        openFound(it);
+        return true;
+    };
+    state.onPop = (e) => {
+        const want = e.state?.planStage ?? (!view.groups && location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null);
+        if (!want) return close();
+        const it = findAny(want);
+        if (it) return openFound(it);
+        // a stage in the address that is not in the view (erased, a typo in the link): we do not close the panel silently — we say what is missing
+        if (state.pinned) ctl.body.querySelector(".desc")?.before(h("div", { class: "gonote" }, `stage ${want} is not in this view`));
+    };
+    if (!state.historyHooked && typeof addEventListener !== "undefined") { state.historyHooked = true; addEventListener("popstate", (e) => state.onPop?.(e)); }
+
+    // the stage's chain: everything it waits for, and everything that waits for it
+    const up = new Map([...items.map((i) => [i.key, i.waits ?? []]), ...ghosts.map((g) => [g.key, []])]);
+    const down = new Map([...items, ...ghosts].map((i) => [i.key, []]));
+    for (const i of items) for (const k of i.waits ?? []) down.get(k)?.push(i.key);
+    const walk = (k, edges) => { const seen = new Set(); const st = [k]; while (st.length) for (const n of edges.get(st.pop()) ?? []) if (!seen.has(n)) { seen.add(n); st.push(n); } return seen; };
+    // chain highlight — with a glow, without dimming the rest; the cursor leaving removes it with a delay, so that
+    // moving between neighbouring stages does not flicker (a new mouseenter cancels the removal)
+    let current = null, clearTimer = 0;
+    const paint = (k) => {
+        if (k === current) return;
+        current = k;
+        const chain = k ? new Set([k, ...walk(k, up), ...walk(k, down)]) : null;
+        for (const g of bars.querySelectorAll("[data-key]")) { g.classList.toggle("glow", !!chain?.has(g.dataset.key)); g.classList.toggle("self", g.dataset.key === k); }
+        for (const a of arrows.querySelectorAll("path")) a.classList.toggle("glow", !!chain && chain.has(a.dataset.from) && chain.has(a.dataset.to));
+        for (const r of labels.querySelectorAll(".lrow")) { r.classList.toggle("chain", !!chain?.has(r.dataset.key)); r.classList.toggle("self", r.dataset.key === k); }
+    };
+    // a click on a stage pins its chain while the panel is open
+    // the stage under the cursor — in state: a redraw with fresh data puts the highlight and the tooltip back
+    // an input/output under the cursor in the panel: the stage itself and its link to the open one (state.pinned) — with the class probe
+    const probe = (k) => {
+        const p = state.pinned;
+        for (const g of bars.querySelectorAll("[data-key]")) g.classList.toggle("probe", g.dataset.key === k);
+        for (const r of labels.querySelectorAll(".lrow")) r.classList.toggle("probe", r.dataset.key === k);
+        for (const a of arrows.querySelectorAll("path")) a.classList.toggle("probe", !!k && !!p && ((a.dataset.from === k && a.dataset.to === p) || (a.dataset.from === p && a.dataset.to === k)));
+    };
+    state.probe = probe;
+    const focus = (k) => {
+        clearTimeout(clearTimer);
+        if (k) { state.hover = k; paint(k); }
+        else clearTimer = setTimeout(() => { state.hover = null; paint(state.pinned ?? null); }, 150);
+    };
+
+    // labels stand at the same coordinate as the canvas row: gaps between tracks do not break the alignment
+    labels.style.height = `${H - L.head}px`;
+    const labAt = (yy, el) => { el.style.position = "absolute"; el.style.top = `${yy - L.head}px`; el.style.left = "0"; el.style.right = "0"; labels.append(el); };
+    labels2.style.height = `${Math.max(1, LH - L.head)}px`;
+    const labAt2 = (yy, el) => { el.style.position = "absolute"; el.style.top = `${yy - L.head}px`; el.style.left = "0"; el.style.right = "0"; labels2.append(el); };
+    for (const r of [...rows, ...lrows]) {
+        if (r.kind === "group") {
+            const { g, own } = r, shut = collapsed.has(g.key), dated = own.filter((i) => i.s);
+            const a = new Date(Math.min(...dated.map((i) => i.s))), b = new Date(Math.max(...dated.map((i) => i.e)));
+            const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
+            const wait = own.filter((i) => i.waitingOwner).length;
+            labAt(r.y, h("div", { class: "lgroup", title: g.title, onclick: () => { shut ? collapsed.delete(g.key) : collapsed.add(g.key); rerender(); } },
+                h("span", { class: "tw" }, shut ? "▸" : "▾"), h("span", { class: "k" }, g.key), h("span", { class: "t" }, g.title),
+                h("a", { class: "go", href: `${B(view)}/p/${encodeURIComponent(g.key)}`, title: "open the plan", onclick: (ev) => ev.stopPropagation() }, "↗"),
+                // a set (/all?plans=…): the group order — as in the address, ↑ ↓ move the plan and replace the address
+                view.subset ? h("span", { class: "mv" }, ...[[-1, "↑", "up"], [1, "↓", "down"]].map(([d, t, ti]) => { const i = view.subset.indexOf(g.key), j = i + d;
+                    return h("button", { class: "mvb", type: "button", title: `plan ${ti}`, "data-move": String(d), disabled: i < 0 || j < 0 || j >= view.subset.length ? "" : null,
+                        onclick: (ev) => { ev.stopPropagation(); moveInSubset(view, i, j); } }, t); })) : null,
+                wait ? h("span", { class: "own" }, `waits for ${wait}`) : null, h("span", { class: "pct" }, `${own.length} stages · ${pct} %`)));
+            svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "#ffffff", opacity: 0.04 }), arrows);
+            if (!dated.length) continue; // all stages of the group are parked — no bar
+            const bw = x(b) - x(a) + L.day - 4;
+            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: bw, height: 14, rx: 4, fill: "#64748b", opacity: 0.45 }));
+            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "#cbd5e1", opacity: 0.8 }));
+            continue;
+        }
+        if (r.kind === "loadhead") {
+            const [la, sv, ar] = r.pin ? [labAt2, svg2, arrows2] : [labAt, svg, arrows];
+            la(r.y, h("div", { class: "ltrack lload" }, h("span", { class: "lt" }, "Load"), h("span", { class: "pct" }, view.groups || !view.loadAll ? "open stages per day" : "per day: this plan / total"),
+                h("button", { class: "tb pin", title: r.pin ? "move the load back to the end of the canvas" : "pin the load as a panel under the Gantt (the choice is kept in the browser)",
+                    onclick: () => { LS.set("plan.loadPin", !r.pin); rerender(); } }, icon("pin"))));
+            sv.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "#ffffff", opacity: 0.04 }), ar);
+            continue;
+        }
+        if (r.kind === "load") {
+            const [la, bs] = r.pin ? [labAt2, bars2] : [labAt, bars];
+            const p = r.p, poff = new Set(p.off ?? []);
+            la(r.y, h("div", { class: "lrow", onclick: () => { filter.who = filter.who === p.key ? null : p.key; rerender(); } },
+                h("i", { class: "who-dot", style: `background:${p.color}` }), h("span", { class: "t" }, p.name)));
+            const mine = allItems.filter((i) => i.who === p.key && i.status !== "done" && i.s);
+            for (let n = 0; n < days; n++) {
+                const dd = new Date(+t0 + n * DAY), key = dd.toISOString().slice(0, 10);
+                if (off(dd) || poff.has(key)) {
+                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "#64748b", "font-size": 10, "text-anchor": "middle" }, "off"));
+                    continue;
+                }
+                // cell: "this plan / total across all plans"; color — by "total" (overload is a property of the person, not of the plan)
+                const here = mine.filter((i) => i.s <= dd && i.e >= dd);
+                const everywhere = view.loadAll?.[p.key]?.[key] ?? here.map((i) => `${idOf(i)} — ${i.title}`);
+                const c = here.length, total = Math.max(c, everywhere.length);
+                if (!total) continue;
+                const col = total >= 3 ? "#ef4444" : total === 2 ? "#f59e0b" : "#22c55e";
+                const label = view.groups || total === c ? String(total) : `${c}/${total}`;
+                const cell = s("rect", { x: x(dd) + 2, y: r.y + L.row / 2 - 10, width: L.day - 4, height: 20, rx: 4, fill: col, opacity: total >= 2 ? 0.75 : 0.35 });
+                cell.append(s("title", {}, `${p.name}, ${fmt(dd)}: ${view.groups ? `${total}` : `in this plan ${c} of ${total}`}\n${everywhere.join("\n")}`));
+                bs.append(cell, s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "#0b1220", "font-size": label.length > 2 ? 10 : 11, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" }, label));
+            }
+            continue;
+        }
+        if (r.kind === "ghosthead") {
+            labAt(r.y, h("div", { class: "ltrack ghost", title: "stages of other plans that this plan's stages wait for: the dates are from their plan" }, h("span", { class: "t" }, "Inputs from other plans")));
+            continue;
+        }
+        if (r.kind === "ghost") {
+            const g = r.i, st = STATUS[g.status] ?? STATUS.plan, w = g.s ? x(g.e) - x(g.s) + L.day - 6 : 0, href = stageHref(view, g.plan, g.key.slice(g.plan.length + 1));
+            labAt(r.y, h("div", { class: "lrow ghost", "data-key": g.key, title: `${g.key} — ${g.title} (plan «${g.planTitle}»)`, onmouseenter: () => focus(g.key), onmouseleave: () => focus(null) },
+                h("span", { class: "mk" }, st.mark), h("span", { class: "t" }, h("a", { class: "tx one", href }, h("span", { class: "k" }, g.key), " ", g.title))));
+            const gg = s("g", { "data-key": g.key, class: "ghost", style: "cursor:pointer" });
+            gg.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
+            const body = s("g", { class: "body" });
+            if (g.s) body.append(s("rect", { x: x(g.s) + 3, y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: g.color, stroke: g.color }));
+            else body.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "#94a3b8", "font-size": 11.5, "font-style": "italic" }, parkText(g)));
+            gg.append(body);
+            gg.addEventListener("mousemove", (ev) => { state.tip = { key: g.key, x: ev.clientX, y: ev.clientY }; show(g, ev); });
+            gg.addEventListener("mouseenter", () => focus(g.key));
+            gg.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; focus(null); });
+            gg.addEventListener("click", () => { location.href = href; });
+            bars.append(gg);
+            continue;
+        }
+        if (r.kind === "track") {
+            const { t, own } = r, dated = own.filter((i) => i.s);
+            const a = new Date(Math.min(...dated.map((i) => i.s))), b = new Date(Math.max(...dated.map((i) => i.e)));
+            const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
+            labAt(r.y, h("div", { class: "ltrack", style: `box-shadow:inset 4px 0 0 ${t.color}`, title: `${t.title} — track ${t.group ?? view.plan}:${t.key.split("/").at(-1)}` }, h("span", { class: "t" }, t.title), h("span", { class: "pct" }, `${pct} %`)));
+            svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: t.color, opacity: 0.07 }), arrows);
+            if (dated.length) bars.append(s("rect", { x: x(a) + 2, y: r.y + 14, width: x(b) - x(a) + L.day - 4, height: 8, rx: 4, fill: t.color, opacity: 0.55 }));
+            continue;
+        }
+        const i = r.i, st = STATUS[i.status] ?? STATUS.plan, w = i.s ? x(i.e) - x(i.s) + L.day - 6 : 0;
+        const parkBadge = i.parked && !noAxis;
+        // a stage's open pilots — an icon of the worst state (late > waiting > today > paused > going),
+        // details — in the tooltip and the panel; the stage's rollout — a badge as text and a bar (the bar only with a target),
+        // other units — in the badge tooltip; pause: overdue is not counted, "paused: <why>" — in the tooltip
+        const pOpen = (i.pilots ?? []).filter((p) => p.state === "open");
+        const pWorst = pOpen.length ? pOpen.reduce((a, p) => PILOT_WORST[pilotStatus(p).k] < PILOT_WORST[pilotStatus(a).k] ? p : a) : null;
+        const roTxt = i.rollout ? rolloutText(i.rollout) : "", roEx = roTxt && i.rollout ? (i.rollout.waves ?? []).filter((x) => x.excluded) : [];
+        // Kaiten card: the "C-n" badge at the row of a linked stage; warn — the card in Kaiten is done, but the stage is open
+        const cardWarn = cardDoneOpen(i);
+        const bdAny = i.early?.length || i.waitingOwner || i.waitingExternal || parkBadge || i.unplanned || pOpen.length || !!roTxt || !!i.card;
+        labAt(r.y, h("div", { class: "lrow", "data-key": i.key, onclick: () => open(i), onmouseenter: () => focus(i.key), onmouseleave: () => focus(null) },
+            h("span", { class: "mk" }, st.mark),
+            // title — up to two lines, the id at its start: the column is narrow, a cut like "Unit-eco…" was unreadable; the "waits…" and
+            // "before input" badges — as a second line under the title, so as not to eat its width
+            h("span", { class: "t", title: `${idOf(i)} — ${i.title}${i.note || i.status === "done" ? "" : " — no context"}${i.now ? `\nremaining: ${i.now.text}${nowWhen(i.now)}` : ""}` },
+                h("span", { class: `tx${bdAny ? " one" : ""}` },
+                    h("span", { class: "k" }, view.groups ? idOf(i) : i.key), " ", h("span", { class: i.note || i.status === "done" ? null : "nonote" }, i.title)),
+                bdAny ? h("span", { class: "bd" },
+                    pOpen.length ? pilotBadge(pWorst, pOpen.map((p) => `P-${p.n}: ${p.title} · ${p.paused ? pilotPausedText(p) : pilotStatus(p).label}`).join("\n")) : null,
+                    ...pOpen.filter((p) => pilotCoverageText(p) != null).map((p) => h("span", { class: "pilcov", "data-p": p.id, title: `P-${p.n}: ${pilotCoverageText(p)}` }, ...pilotCoverageNodes(p))),
+                    roTxt ? h("span", { class: "pilcov roline", title: [roTxt, ...roEx.map(rolloutExcludedText)].join(" · ") }, ...rolloutNodes(i.rollout)) : null,
+                    // Kaiten card: C-n, in the tooltip — the title and the column; warn — "done in Kaiten, stage open" (a "Hanging" mismatch)
+                    i.card ? h("span", { class: `own card${cardWarn ? " warn" : ""}`, title: [i.card.title, i.card.column, cardWarn ? "done in Kaiten, stage open" : null].filter(Boolean).join(" · ") }, `C-${i.card.n}`) : null,
+                    // unplanned: appeared after the baseline (a mark or the first baseline snapshot) — where from, in the tooltip
+                    i.unplanned ? h("span", { class: "own unpl", title: `unplanned: ${i.unplanned.why}` }, "unplanned") : null,
+                    parkBadge ? h("span", { class: "own park", title: parkWho(view, i) }, "parked") : null,
+                    i.early?.length ? h("span", { class: "own bad", title: `started, but not deployed: ${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}` }, "before input") : null,
+                    i.waitingOwner ? h("span", { class: "own" }, "waits for a decision") : i.waitingExternal ? h("span", { class: "own ext", title: i.why }, "waits for something external") : null) : null),
+            i.who && people.get(i.who) ? h("span", { class: "who", title: people.get(i.who).name, style: `background:${people.get(i.who).color}` }, people.get(i.who).name.slice(0, 1)) : null,
+            i.days != null ? h("span", { class: "dn", title: effort(i) }, `${i.days} d`) : i.parked && i.est !== null ? h("span", { class: "dn", title: `estimate ${i.est} working days` }, `≈${i.est} d`) : null));
+        const g = s("g", { "data-key": i.key, ...(i.cut?.length ? { class: "cut" } : {}), style: "cursor:pointer" });
+        g.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
+        if (i.bs && (+i.bs !== +i.s || +i.be !== +i.e))
+            // baseline — a shadow behind the bar: where the stage stood before the journal's events
+            g.append(s("rect", { x: x(i.bs) + 3, y: r.y + L.row / 2 - 11, width: x(i.be) - x(i.bs) + L.day - 6, height: 22, rx: 6, fill: "#cbd5e1", opacity: 0.13 }));
+        if (!i.s) {
+            // a parked stage in a live plan: there is no bar — a label at today
+            g.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "#94a3b8", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
+            g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });
+            g.addEventListener("mouseenter", () => focus(i.key));
+            g.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; focus(null); });
+            g.addEventListener("click", () => open(i));
+            bars.append(g);
+            continue;
+        }
+        const body = s("g", { class: "body" });
+        g.append(body);
+        body.append(s("rect", { x: x(i.s) + 3, y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: i.color, opacity: 0.32 }));
+        if (st.fill) body.append(s("rect", { x: x(i.s) + 3, y: r.y + L.row / 2 - 8, width: Math.max(4, Math.round(w * st.fill)), height: 16, rx: 5, fill: i.color }));
+        // outline — only for "waits" and with a gap from the bar, so as not to merge with its color; what it waits for — in the tooltip and the panel
+        const waitCol = i.waitingOwner ? "#fbbf24" : i.waitingExternal ? "#93c5fd" : null;
+        if (waitCol) g.append(s("rect", { x: x(i.s), y: r.y + L.row / 2 - 11, width: w + 6, height: 22, rx: 7, fill: "none", stroke: waitCol, "stroke-width": 2 }));
+        // cut (plan-cut-lint): a dashed right edge at the bar's right end — the color and the dash in CSS (.cut .cutl)
+        if (i.cut?.length) g.append(s("line", { class: "cutl", x1: x(i.e) + L.day - 3, y1: r.y + L.row / 2 - 9, x2: x(i.e) + L.day - 3, y2: r.y + L.row / 2 + 9 }));
+        let mx = x(i.e) + L.day + (waitCol ? 3 : 0);
+        const mark = (text, fill, size = 12, weight = 400) => { const el = s("text", { x: mx, y: r.y + L.row / 2 + 5, fill, "font-size": size, "font-weight": weight }, text); g.append(el); mx += text.length > 2 ? text.length * 7.2 + 6 : 15; };
+        // done — a check mark inside the bar at the right edge
+        if (i.status === "done") g.append(s("text", { x: x(i.s) + 3 + w - 5, y: r.y + L.row / 2 + 4.5, fill: "#0b1220", "font-size": 12, "font-weight": 700, "text-anchor": "end", "pointer-events": "none" }, "✓"));
+        if (i.critical) mark("◆", "#fde68a", 12);
+
+        g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });
+        g.addEventListener("mouseenter", () => focus(i.key));
+        g.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; focus(null); });
+        g.addEventListener("click", () => open(i));
+        bars.append(g);
+    }
+    for (const i of items) for (const k of i.waits ?? []) {
+        const src = byKey.get(k);
+        if (src?.y == null || i.y == null || !src.s || !i.s) continue;
+        if (i.y === src.y) continue;
+        // a vertical line a bit left of the stage start: from the input bar (with a gap — from its tail at its end) down or up to the middle
+        // of the stage bar, and a short segment into its start from the left; an input below the stage (another track) — the line goes up
+        const down = i.y > src.y;
+        const bx = x(i.s) + 3, vx = bx - 7, edge = down ? src.y + L.row - 7 : src.y + 7, mid = i.y + L.row / 2, endX = x(src.e) + L.day - 3;
+        const d = endX < vx ? `M${endX},${src.y + L.row / 2} H${vx} V${mid} H${bx}` : `M${vx},${edge} V${mid} H${bx}`;
+        const bad = i.early?.includes(k); // started in fact, but this input is not closed
+        const a = s("path", { class: `dep${bad ? " bad" : ""}`, "data-from": k, "data-to": i.key, d, fill: "none" });
+        a.append(s("title", {}, bad ? `${i.title} started, but «${src.title}» is not closed yet` : `${i.title} — after «${src.title}»`));
+        arrows.append(a);
+    }
+    if (!noAxis && today >= t0 && today <= t1) {
+        const tx = x(today) + L.day / 2;
+        svg.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: H, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
+        if (loadPin) svg2.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: LH, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
+        hdr.append(s("line", { x1: tx, y1: L.head - 26, x2: tx, y2: L.head, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
+        hdr.append(s("text", { x: tx + 5, y: L.head - 21, fill: "#fbbf24", "font-size": 10.5 }, "today"));
+    }
+
+    // one scroll area in both directions: the header with dates sticks on top, the labels — on the left, the corner — to both
+    const grid = h("div", { class: "grid", style: `grid-template-columns:var(--lw) ${W}px` },
+        h("div", { class: "corner lhead" }, "stage"), h("div", { class: "hdr" }, hdr), labels, h("div", { class: "body" }, body));
+    const frame = h("div", { class: "frame", "data-keep": "frame" }, grid);
+    if (allItems.length && !items.some((i) => !hidden.has(i.track)) && (filter.who || filter.show || hidden.size))
+        work.append(h("div", { class: "nores" }, "nothing matches the filter · ",
+            h("button", { class: "tb", onclick: () => { filter.who = null; filter.show = null; hidden.clear(); rerender(); } }, "reset")));
+    work.append(frame);
+    // pinned load: the height is dragged by the top edge and kept in the browser; the horizontal scroll — shared with the Gantt
+    let loadp = null;
+    if (loadPin) {
+        const rzh = h("div", { class: "rzh", title: "load panel height — drag with the mouse" });
+        loadp = h("div", { class: "loadp", "data-keep": "load" },
+            h("div", { class: "grid", style: `grid-template-columns:var(--lw) ${W}px` }, labels2, h("div", { class: "body" }, body2)));
+        const wrap = h("div", { class: "loadw" }, rzh, loadp);
+        wrap.style.height = `${clamp(LS.get("plan.loadH", 170), 80, 600)}px`;
+        rzh.onmousedown = (ev) => {
+            ev.preventDefault();
+            const y0 = ev.clientY, h0 = wrap.offsetHeight;
+            let hh = h0;
+            document.body.classList.add("plan-drag-v");
+            const mm = (e) => { hh = clamp(h0 - (e.clientY - y0), 80, Math.max(120, innerHeight * 0.7)); wrap.style.height = `${hh}px`; };
+            const mu = () => { removeEventListener("mousemove", mm); removeEventListener("mouseup", mu); document.body.classList.remove("plan-drag-v"); LS.set("plan.loadH", Math.round(hh)); };
+            addEventListener("mousemove", mm); addEventListener("mouseup", mu);
+        };
+        work.append(wrap);
+    }
+    // a data refresh: an open panel is redrawn in place by key (the class open — before insertion into the DOM, without sliding in again)
+    const pinned = state.pinned && items.find((i) => i.key === state.pinned);
+    if (pinned) open(pinned); else state.pinned = null;
+    // the scroll of the old canvas — a fresh state.scroll: the scroll event is asynchronous and might not have come before the redraw
+    const was = !state.fresh && container.querySelector(".frame");
+    if (was) state.scroll = { left: was.scrollLeft, top: was.scrollTop };
+    mount(container, root, state);
+    ctl.layout();
+    if (state.hover && byKey.has(state.hover)) paint(state.hover);
+    if (state.tip && byKey.has(state.tip.key)) show(byKey.get(state.tip.key), { clientX: state.tip.x, clientY: state.tip.y });
+    if (!state.opened && typeof location !== "undefined" && location.hash.length > 1) {
+        state.opened = true;
+        const want = decodeURIComponent(location.hash.slice(1));
+        const it = items.find((i) => i.key === want || idOf(i) === want);
+        if (it) { open(it); state.scroll = { left: it.s ? Math.max(0, x(it.s) - 6 * L.day) : 0, top: Math.max(0, it.y - L.head - 4 * L.row) }; }
+    }
+    // the stage for which a filter was removed (openFound): the bar — into the visible area already in the new layout
+    if (state.revealKey) { const it = byKey.get(state.revealKey); state.revealKey = null; if (it) state.scroll = { left: Math.max(0, x(it.s) - 6 * L.day), top: Math.max(0, (it.y ?? 0) - L.head - 4 * L.row) }; }
+    if (state.scroll) { frame.scrollLeft = state.scroll.left; frame.scrollTop = state.scroll.top; }
+    else if (!noAxis && L.label + x(today) > frame.clientWidth - 8 * L.day) frame.scrollLeft = Math.max(0, x(today) - 6 * L.day);
+    for (let n = 0; n < monthLabels.length; n++) monthLabels[n].x1 = monthLabels[n + 1]?.x0 ?? W;
+    const pinMonths = () => {
+        const left = frame.scrollLeft;
+        for (const m of monthLabels) {
+            const w = m.el.getComputedTextLength?.() ?? 100;
+            m.el.setAttribute("x", String(Math.max(m.x0 + 6, Math.min(left + 6, m.x1 - w - 8))));
+        }
+    };
+    pinMonths();
+    frame.addEventListener("scroll", () => { state.scroll = { left: frame.scrollLeft, top: frame.scrollTop }; pinMonths(); if (loadp && loadp.scrollLeft !== frame.scrollLeft) loadp.scrollLeft = frame.scrollLeft; });
+    if (loadp) { loadp.scrollLeft = frame.scrollLeft; loadp.addEventListener("scroll", () => { if (frame.scrollLeft !== loadp.scrollLeft) frame.scrollLeft = loadp.scrollLeft; }); }
+    return root;
+}

@@ -1,0 +1,64 @@
+# ai-plan shared service and its Postgres: an example compose project. Values come from .env next to this file (mode 0600):
+#   PLAN_SERVICE_KEY  — the gateway's shared secret, 32+ characters (`openssl rand -hex 32`)
+#   PLAN_PG_PASSWORD  — the database password
+#   PLAN_TZ           — the plan time zone (IANA name, default UTC)
+#   PLAN_IMAGE        — the image (default ai-plan:latest, built from the repo: docker build -t ai-plan .)
+# The service publishes no port: only the gateway reaches it, over the `plan-gateway` network (the service key is the trust
+# boundary). Attach your gateway (for example the Mattermost server, docs/install-mattermost.md) to that network.
+# Start: docker compose up -d. Schema: applied at start (PLAN_MIGRATE=auto) or by hand: docker compose exec plan aiplan migrate.
+name: plan
+
+networks:
+  plan-gateway:
+    name: plan-gateway
+  # plan and its database only: internal, no way out
+  plan-db:
+    internal: true
+
+services:
+  plan:
+    image: ${PLAN_IMAGE:-ai-plan:latest}
+    environment:
+      PLAN_SERVICE_KEY: ${PLAN_SERVICE_KEY:?set PLAN_SERVICE_KEY in .env}
+      PLAN_DB: postgres://plan:${PLAN_PG_PASSWORD:?set PLAN_PG_PASSWORD in .env}@plan-db:5432/plan
+      PLAN_PG_URL: postgres://plan:${PLAN_PG_PASSWORD}@plan-db:5432/plan
+      PLAN_TZ: ${PLAN_TZ:-UTC}
+      PLAN_MIGRATE: auto
+      PLAN_URL: ""
+    depends_on: {plan-db: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7400/healthz"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+    mem_limit: 512m
+    stop_grace_period: 15s
+    restart: unless-stopped
+    networks: [plan-gateway, plan-db]
+
+  plan-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: plan
+      POSTGRES_USER: plan
+      POSTGRES_PASSWORD: ${PLAN_PG_PASSWORD}
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - plan-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plan -d plan"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    # the base is a few MB, a few connections of one service
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
+    mem_limit: 512m
+    shm_size: 128m
+    stop_grace_period: 60s
+    restart: unless-stopped
+    networks: [plan-db]
+
+volumes:
+  plan-db-data:

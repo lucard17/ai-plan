@@ -1,0 +1,60 @@
+{
+  "title": "Example plan",
+  "baseline": "2026-11-02",
+  "goal": "c",
+  "tracks": [
+    {
+      "key": "A",
+      "title": "Track A",
+      "color": "#3b82f6"
+    },
+    {
+      "key": "B",
+      "title": "Track B",
+      "color": "#ef4444"
+    }
+  ],
+  "items": [
+    {
+      "key": "a",
+      "track": "A",
+      "title": "Source",
+      "dur": 2,
+      "after": "2026-11-02",
+      "mr": [
+        "app!1"
+      ],
+      "note": "What: build the data source (an export for two days). Why: without it delivery has nothing to carry. Done when: the export is in place and its row count matches the source. Where: app!1."
+    },
+    {
+      "key": "b",
+      "track": "A",
+      "title": "Delivery",
+      "dur": 1,
+      "waits": [
+        "a"
+      ],
+      "note": "What: deliver the export to the consumer. Why: the consumer reads only its own copy. Done when: the copy matches the source by md5 on three customers. Where: home example/."
+    },
+    {
+      "key": "x",
+      "track": "B",
+      "title": "Parallel work",
+      "dur": 2,
+      "after": "2026-11-02",
+      "note": "What: parallel work that does not depend on the source. Why: the goal is built from two branches. Done when: the result is checked on a stand and described. Where: home example/."
+    },
+    {
+      "key": "c",
+      "track": "B",
+      "title": "Goal",
+      "dur": 2,
+      "waits": [
+        "b",
+        "x"
+      ],
+      "note": "What: build the goal from delivery and the parallel work. Why: this is the plan's result, its date is what is measured. Done when: the goal is on for everyone and the effect is measured. Where: home example/."
+    }
+  ],
+  "note": "An example plan for the regression and as a sample of context. What: deliver data from a source and build the goal. Why: to show how a stage reads without the session that runs it. Ends: goal «c» is done with an effect. Home: src/example."
+}

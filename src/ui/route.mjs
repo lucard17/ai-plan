@@ -1,0 +1,86 @@
+// ui/route.mjs — a route of the shared service's shell page → view address and title. One source for both sides: the server (shared.mjs,
+// serving the shell /ui/*) imports it as a module, the page gets it glued in UI_FILES (core.mjs renderPage) and calls it on a soft
+// navigation (ui/shell.js). Pure functions without DOM and without a database; the address formats (plan name, uuid, feed cursor) live here too, the core takes them
+// from here. Top-level names are shared with all ui/ files (one <script>): do not repeat others' names.
+export const PLAN_NAME_RE = /^[A-Za-z0-9_][\w.~-]{0,63}$/;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const FEED_CURSOR_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z~[elpqanrs]~\d{1,15}$/;
+// a real calendar date YYYY-MM-DD (2026-13-01 and 2026-02-30 are not)
+export const isDate = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x) && ((t) => !Number.isNaN(+t) && t.toISOString().slice(0, 10) === x)(new Date(`${x}T00:00:00Z`));
+// a path segment with a plan name → { name } | { error: [code, text] } (broken percent-encoding — bad_request, not a plan name — invalid)
+export function planSegment(x) {
+    let n;
+    try { n = decodeURIComponent(x); } catch { return { error: ["bad_request", "path: broken percent-encoding"] }; }
+    if (!PLAN_NAME_RE.test(n)) return { error: ["invalid", `plan name ${JSON.stringify(n.slice(0, 80))}: Latin letters, digits, _ . ~ -, not starting with a dot, up to 64 characters`] };
+    return { name: n };
+}
+// feed filter vocabulary: vocab = { vias, events, kinds } — arrays of allowed values (core: FEED_VOCAB; the page gets it in boot)
+// feed page filters (?plan=&who=&via=&ev=&kind=&before=) → /api/feed query: only known ones and well-formed (the /ui shell does not go to the
+// database and gives no error answer); the substantive check (the plan exists, is visible) is feedView's
+export function feedQueryOf(query, vocab) {
+    const q = new URLSearchParams();
+    const put = (k, v, ok) => { if (v != null && v !== "" && ok(v)) q.set(k, v); };
+    put("plan", query.get("plan"), (v) => PLAN_NAME_RE.test(v));
+    put("actor", query.get("who"), (v) => /^[\w.~-]{1,64}$/.test(v));
+    put("via", query.get("via"), (v) => vocab.vias.includes(v));
+    put("ev", query.get("ev"), (v) => vocab.events.includes(v));
+    put("kind", query.get("kind"), (v) => vocab.kinds.includes(v));
+    put("before", query.get("before"), (v) => FEED_CURSOR_RE.test(v));
+    const t = q.toString();
+    return t ? `?${t}` : "";
+}
+// "Questions" page filters (?plan=&state=&who=&to=&mine=) → /api/questions query: only known ones and well-formed. State is always
+// all: the page's state is a tab (open | done), the page picks it, and both tabs need the counters
+export function questionsQueryOf(query) {
+    const q = new URLSearchParams();
+    const put = (k, v, ok) => { if (v != null && v !== "" && ok(v)) q.set(k, v); };
+    put("plan", query.get("plan"), (v) => PLAN_NAME_RE.test(v));
+    q.set("state", "all");
+    put("who", query.get("who"), (v) => /^[\w.~-]{1,64}$/.test(v));
+    put("to", query.get("to"), (v) => /^[\w.~-]{1,64}$/.test(v));
+    put("mine", query.get("mine"), (v) => v === "1");
+    return `?${q.toString()}`;
+}
+// "Pilots" page filters (?plan=&state=) → /api/pilots query: only the plan, well-formed; state is always all (the tab, open or
+// closed, is picked by the page, both tabs need the counters)
+export function pilotsQueryOf(query) {
+    const q = new URLSearchParams();
+    const plan = query.get("plan");
+    if (plan && PLAN_NAME_RE.test(plan)) q.set("plan", plan);
+    q.set("state", "all");
+    return `?${q.toString()}`;
+}
+// the "All plans" set (?plans=a,b,c): names separated by commas, no repeats, at most PLANS_MAX → array | null (no parameter or empty) |
+// { error } (not a plan name, or too many). Invisible and missing names are dropped by the core (allView), as if they were not there
+export const PLANS_MAX = 50;
+export function plansParam(v) {
+    if (v == null || v === "") return null;
+    const names = [...new Set(String(v).split(",").map((x) => x.trim()).filter(Boolean))];
+    if (!names.length) return null;
+    if (names.length > PLANS_MAX) return { error: ["invalid", `plans: at most ${PLANS_MAX} plans`] };
+    const bad = names.find((n) => !PLAN_NAME_RE.test(n));
+    return bad ? { error: ["invalid", `plans: plan name ${JSON.stringify(bad.slice(0, 80))}`] } : names;
+}
+// a route under <service>/ui → { title, live } (live — the view address from the service root, always /api/… from this table) | { error: [code, text] } |
+// null (no such page). path — the raw path after /ui ("" and "/" — the root), query — URLSearchParams. "Done" without its own date — without
+// since: the default start of the period is counted by the server (its clock and the plan time zone), not by the page
+export function shellRoute(path, query, vocab) {
+    const p = path || "/";
+    const m = p.match(/^\/p\/([^/]+)\/?$/);
+    if (m) { const r = planSegment(m[1]); return r.error ? r : { title: "Plan", live: `/api/plans/${encodeURIComponent(r.name)}` }; }
+    if (/^\/all\/?$/.test(p)) {
+        const ps = plansParam(query.get("plans"));
+        if (ps?.error) return ps;
+        return ps ? { title: "Selected plans", live: `/api/all?plans=${encodeURIComponent(ps.join(","))}` } : { title: "All plans", live: "/api/all" };
+    }
+    if (/^\/done\/?$/.test(p)) { const sn = query.get("since"); return { title: "Done", live: isDate(sn) ? `/api/done?since=${sn}` : "/api/done" }; }
+    if (/^\/feed\/?$/.test(p)) return { title: "Feed", live: `/api/feed${feedQueryOf(query, vocab)}` };
+    if (/^\/questions\/?$/.test(p)) return { title: "Questions", live: `/api/questions${questionsQueryOf(query)}` };
+    if (/^\/pilots\/?$/.test(p)) return { title: "Pilots", live: `/api/pilots${pilotsQueryOf(query)}` };
+    if (/^\/goals\/?$/.test(p)) return { title: "Goals", live: "/api/outcomes?state=all" }; // the page picks the tab (open | closed), both tabs need the counters
+    // a permanent link inside the shell: the page address — with a token through /api/link (redirect view)
+    const sl = p.match(/^\/s\/([^/]+)\/?$/);
+    if (sl && UUID_RE.test(sl[1])) return { title: "Link", live: `/api/link/${sl[1].toLowerCase()}` };
+    if (/^(\/hanging)?\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" };
+    return null;
+}

@@ -1,0 +1,3 @@
+postgres 3.4.9 — копия npm-пакета (src/, package.json) без изменений; обновление — заменить src/ и package.json, сверить тесты pgsync.
+sha256 tarball: 4964056ae6b672361557f738532a20ad29d54cff0b146cb66d67d7155d66761e
+LICENSE — канонический текст Unlicense (в tarball файла LICENSE нет, package.json: "license": "Unlicense").

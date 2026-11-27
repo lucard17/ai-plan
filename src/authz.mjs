@@ -1,0 +1,95 @@
+// Rights in the shared plan service. One function is the single point that a future role model will replace.
+// actor = null is the local mode: the owner of the database, everything is allowed.
+// park / unpark: a parked plan (plan owner); a parked stage is park-item / unpark-item, like stage events (anyone who can see the plan)
+export const STRUCT_CMDS = new Set(["track", "add", "about", "describe", "set", "set-plan", "drop", "rm", "goal", "milestone", "area", "apply", "rebaseline", "close", "reopen", "park", "unpark", "rename", "rekey"]);
+// questions: ask is like events; answer (and changing an answer) / redirect / drop-question / reopen-question go by the question (addressee,
+// plan owner, asker)
+export const QUESTION_CMDS = new Set(["ask", "answer", "redirect", "drop-question", "reopen-question"]);
+// pilots inside a stage: open (pilot) and check (pilot-check) are like stage events; close (pilot-close: accepted, rolled back, extended) is for
+// the stage assignee, the plan owner or the opener. A stage's "remaining" (now) is like stage events. Status operations:
+// pause / resume / move (pilot-pause, pilot-resume, pilot-next) are like a check; amend and reopen (pilot-amend, pilot-reopen) are like an outcome
+export const PILOT_CMDS = new Set(["pilot", "pilot-check", "pilot-close", "pilot-pause", "pilot-resume", "pilot-next", "pilot-amend", "pilot-reopen"]);
+// goals above plans: add (outcome-add) and measure (measure) are for anyone logged in (a goal is visible to all, like a shared plan);
+// amend, close, reopen are for the goal owner (the author of add, ctx.outcomeOwner); link/unlink a stage (outcome-link, outcome-unlink) is for
+// the goal owner or whoever may write events of the stage's plan (ctx.stageVisible: the core checks the plan's visibility, its closing and the mirror).
+// Owner null (created without an account) is like a plan without an owner: allowed to all
+// skipping a unit of a list goal (goal skip / unskip) is only for the goal owner, like an amend
+// goal states: reached/cancelled/paused/resumed (outcome-reach/-cancel/-pause/-resume) are also for the goal owner
+export const OUTCOME_CMDS = new Set(["outcome-add", "outcome-amend", "outcome-close", "outcome-reopen", "outcome-reach", "outcome-cancel", "outcome-pause", "outcome-resume", "outcome-link", "outcome-unlink", "outcome-skip", "outcome-unskip", "measure"]);
+// cards: linking a stage to a card and unlinking (card-link / card-unlink) is like changing a stage: the stage holder
+// (ctx.holder is the account of the stage's assignee) or the plan owner; not the chat bridge (there is no route in BRIDGE_ROUTES)
+export const CARD_CMDS = new Set(["card-link", "card-unlink"]);
+// not run on the server: reading/writing the server's files and access to the database past visibility. The client (plan.mjs), by the same set,
+// does not send them to the server: for a server plan sql/serve/migrate-identity/publish are refused, build makes the page itself from the server's view
+export const REMOTE_DENY = new Set(["serve", "sql", "build", "migrate-identity", "publish"]);
+export const isAdmin = (actor) => !!actor && (actor.roles ?? []).some((r) => r === "admin");
+export const visible = (actor, plan) => !actor || !plan || plan.visibility !== "private" || plan.owner_user_id === actor.id;
+export function authorize(actor, cmd, plan, ctx = {}) {
+    if (!actor) return null;
+    if (REMOTE_DENY.has(cmd)) return `${cmd} does not run on the server`;
+    if (plan && !visible(actor, plan)) return `no plan ${plan.name}`;
+    if (["init", "import", "draft"].includes(cmd)) return null;
+    // access to the service (plan-access): the access_grants journal is granted, revoked (and read) only by an admin
+    if (cmd === "access") return isAdmin(actor) ? null : "no rights: access to plan is granted by an admin (role admin)";
+    // directories (for now, until the role model): one's own people row and one's own days off are for the person; others' rows and the shared
+    // calendar are for an admin (the account's roles from x-acting-roles). Owning a plan gives no rights on directories
+    if (cmd === "person" || cmd === "off") {
+        if ((cmd === "person" ? ctx.personKey : ctx.offWho) === actor.key && actor.key) return null;
+        return isAdmin(actor) ? null : `no rights: ${cmd}: ${cmd === "person" ? "another person's row" : "the shared or another person's calendar"} is changed by an admin`;
+    }
+    // questions: ask is for anyone who can see the plan (like stage events); answer and redirect are for the question's addressee or
+    // the plan owner (a fallback: the addressee is on leave, the addressee is a person without an account); changing an answer, the same; drop and reopen also for
+    // the asker (their own question).
+    // ctx.to is the addressee's account (for the addressee "plan owner", the owner's account), ctx.askedBy is the account the question was recorded under (for an agent, its owner).
+    // A plan without an owner is like the structure: allowed to all
+    if (QUESTION_CMDS.has(cmd) && cmd !== "ask") {
+        const owner = !plan?.owner_user_id || plan.owner_user_id === actor.id;
+        if (owner || (ctx.to != null && String(ctx.to) === actor.id)) return null;
+        const asker = cmd === "drop-question" || cmd === "reopen-question";
+        if (asker && ctx.askedBy != null && String(ctx.askedBy) === actor.id) return null;
+        const what = { answer: "answering the question", redirect: "redirecting the question", "drop-question": "dropping the question", "reopen-question": "reopening the question" }[cmd];
+        return `no rights: ${what} in plan ${plan?.name ?? ""} is for ${asker ? "the asker, " : ""}the addressee or the plan owner`;
+    }
+    // ctx.performer is the account of the stage's assignee (a person of this database), ctx.openedBy is the account the pilot was opened under (for an agent, its owner).
+    // A plan without an owner is like the structure: allowed to all
+    if (cmd === "pilot-close" || cmd === "pilot-amend" || cmd === "pilot-reopen") {
+        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if ((ctx.performer != null && String(ctx.performer) === actor.id) || (ctx.openedBy != null && String(ctx.openedBy) === actor.id)) return null;
+        const what = { "pilot-close": "closing the pilot", "pilot-amend": "amending the pilot", "pilot-reopen": "reopening the pilot" }[cmd];
+        return `no rights: ${what} in plan ${plan.name} is for the stage assignee, the opener or the plan owner`;
+    }
+    // cards: link/unlink is for the stage holder (the account of its assignee) or the plan owner.
+    // A plan without an owner is like the structure: allowed to all
+    if (CARD_CMDS.has(cmd)) {
+        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if (ctx.holder != null && String(ctx.holder) === actor.id) return null;
+        return `no rights: ${cmd === "card-link" ? "linking the stage to a card" : "unlinking the stage from a card"} in plan ${plan.name} is for the stage holder or the plan owner`;
+    }
+    // fixes of stage events: the event's author (ctx.eventActor is the event's actor_user_id, for an agent its owner)
+    // or the plan owner. A plan without an owner is like the structure: allowed to all
+    if (cmd === "fix-event") {
+        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if (ctx.eventActor != null && String(ctx.eventActor) === actor.id) return null;
+        return `no rights: a fix of an event is for its author or the plan owner`;
+    }
+    // goals: rights go by the goal, not by the plan: no plan is passed to authorize
+    if (cmd === "outcome-add" || cmd === "measure") return null;
+    // goal states: goal state transitions are like an amend: the owner only
+    if (["outcome-amend", "outcome-close", "outcome-reopen", "outcome-reach", "outcome-cancel", "outcome-pause", "outcome-resume"].includes(cmd)) {
+        if (!ctx.outcomeOwner || String(ctx.outcomeOwner) === actor.id) return null;
+        const what = { "outcome-amend": "amending the goal", "outcome-close": "closing the goal", "outcome-reopen": "reopening the goal",
+            "outcome-reach": "marking the goal reached", "outcome-cancel": "cancelling the goal", "outcome-pause": "pausing the goal", "outcome-resume": "resuming the goal" }[cmd];
+        return `no rights: ${what} is only for the goal owner`;
+    }
+    if (cmd === "outcome-link" || cmd === "outcome-unlink") {
+        if (!ctx.outcomeOwner || String(ctx.outcomeOwner) === actor.id || ctx.stageVisible) return null;
+        return `no rights: ${cmd === "outcome-link" ? "linking a stage to the goal" : "unlinking a stage from the goal"} is for the goal owner or whoever writes events of the stage's plan`;
+    }
+    // goal units: skipping a unit and unskipping it are only for the goal owner (like amending the measure)
+    if (cmd === "outcome-skip" || cmd === "outcome-unskip") {
+        if (!ctx.outcomeOwner || String(ctx.outcomeOwner) === actor.id) return null;
+        return `no rights: ${cmd === "outcome-skip" ? "skipping a unit" : "returning a unit to work"} is only for the goal owner`;
+    }
+    if (plan && STRUCT_CMDS.has(cmd) && plan.owner_user_id && plan.owner_user_id !== actor.id) return `no rights: ${cmd} in plan ${plan.name} is for the owner`;
+    return null;
+}

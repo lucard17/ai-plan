@@ -60,7 +60,7 @@ set its own. The shared service trusted only requests that carried the service k
 | `x-plan-via`, `x-plan-agent` | the client's own headers, which the gateway passes through as is |
 
 This port changes the following:
-- Account ids are opaque strings, not positive integers. The column `people.user_id` becomes `people.account_id`. The
+- Account ids are opaque strings, not positive integers. The product-named user id column of `people` becomes `people.account_id`. The
   access list (`access_grants`) takes ids of the same form. With integer ids, Mattermost user ids, which are 26 characters,
   could not be granted.
 - Only `admin` is an admin role. The product-specific `super_admin` is dropped.

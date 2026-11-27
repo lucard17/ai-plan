@@ -1,0 +1,11 @@
+[Unit]
+Description=ai-plan PostgreSQL backup (pg_dump -Fc)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/ai-plan/deploy/plan-pg-backup.sh
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle

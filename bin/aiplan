@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# aiplan — work tracker with a Gantt chart: a local base (Postgres, PLAN_DB) and a shared service (PLAN_URL). Help: `aiplan`.
+exec node "$(dirname "$(readlink -f "$0")")/../src/plan.mjs" "$@"

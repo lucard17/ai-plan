@@ -11,7 +11,7 @@ ported, product binding replaced by the general interface; **docs** — becomes 
 | `plan` (bash shim) | 4 | core | `bin/aiplan` (D2) |
 | `plan.d/pgsync.mjs` | 344 | core | synchronous Postgres adapter over a worker thread |
 | `plan.d/migrate.mjs` | 132 | core | `aiplan migrate`, `checkSchema`, `PLAN_MIGRATE=auto` |
-| `plan.d/migrations/001–005` | 391 | generic | one baseline `001_base.sql` = schema after 005, `user_id` → `account_id` (D5, D9) |
+| `plan.d/migrations/001–005` | 391 | generic | one baseline `001_base.sql` = schema after 005, the product-named user id column → `account_id` (D5, D9) |
 | `plan.d/authz.mjs` | 95 | generic | admin role = `admin` only (D5) |
 | `plan.d/session.mjs` | 47 | core | agent name from the Claude Code session title |
 | `plan.d/core.mjs` | 6939 | core, generic | the whole model; `todayMsk` → `PLAN_TZ` (D4); account ids opaque (D5); MR URL without default (D7); `migrate-identity` maps people to gateway accounts |
@@ -64,7 +64,7 @@ ported, product binding replaced by the general interface; **docs** — becomes 
 | `plan.d/README.md` | `docs/reference.md` | commands, env, screens; reports examples with generic data |
 | `plan.d/CLAUDE.md` | `docs/agents.md` | protocol for agent sessions; workspace-specific rules (temp homes, team plans) generalised |
 | `openspec/changes/plan-postgres` | folded into `docs/model.md` | landed upstream |
-| `openspec/changes/plan-cards` | folded into `docs/reference.md` | landed upstream |
+| `openspec/changes/plan-cards` | folded into `docs/model.md` ("Cards") | landed upstream |
 | `ui/vendor/README.md` | core | translated |
 
 ## Order

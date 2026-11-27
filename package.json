@@ -1,0 +1,13 @@
+{
+  "name": "ai-plan",
+  "version": "0.1.0-dev",
+  "description": "Work tracker with a Gantt chart, append-only journals and an agent protocol; embeds into Mattermost",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "bin": { "aiplan": "bin/aiplan" },
+  "scripts": {
+    "test": "bash test/run.sh"
+  }
+}

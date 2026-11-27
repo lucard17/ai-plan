@@ -1,0 +1,1073 @@
+// ui/lists.js — lists: "Hanging" (renderHanging), "Done" (renderDone), "Feed" (renderFeed); frame — ui/frame.js.
+// Free text of records (why, description, log entry, effect, park reason) — inline markdown (mdInline, ui/panel.js).
+
+const LISTS_CSS = `
+.pg .hang{overflow:auto;flex:1 1 auto}
+.pg .hang h3{color:var(--hi);font-size:15px;margin:16px 0 6px} .pg .hang h3 small{color:var(--muted);font-weight:400;margin-left:8px}
+.pg .hang table{border-collapse:collapse;width:100%} .pg .hang td{border-top:1px solid var(--line);padding:7px 10px;vertical-align:top}
+.pg .hang td.p{color:var(--muted);white-space:nowrap;width:1%} .pg .hang td.d{color:var(--muted);white-space:nowrap;width:1%}
+.pg .hang .why{color:#cbd5e1} .pg .hang .note{color:var(--muted);font-size:12.5px;margin-top:3px} .pg .hang a{color:#93c5fd}
+.pg .tip a,.pg .hang a{text-decoration:none}
+.pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px}
+.pg .hang h3{scroll-margin-top:8px} .pg .hang .nw{color:#a5f3fc;font-size:12.5px;margin-top:3px}
+.pg .hang tr.pl .late{color:#fca5a5;font-weight:600} .pg .nw .late,.pg .nwc .late{color:#fca5a5;font-weight:600} .pg .hang tr.pl .wt{color:var(--warn);font-weight:600}
+
+.pg .top .per{display:flex;gap:6px}
+.pg .done tr.st td{color:var(--muted)} .pg .done .stt{font-style:italic} .pg .done tr.sub td{border-top:1px dashed #1e293b;font-size:13px;padding:5px 10px}
+.pg .done tr.sub td:nth-child(2){padding-left:28px} .pg .done .fl{display:flex;gap:10px;align-items:center;margin-top:3px} .pg .done .au{color:#7dd3fc;font-size:12px} .pg .done .au.legacy{color:#64748b;font-style:italic}
+.pg .done .fold{background:none;border:1px solid #334155;color:#cbd5e1;border-radius:999px;padding:0 8px;font:inherit;font-size:11.5px;cursor:pointer;line-height:18px}
+.pg .done .fold:hover,.pg .done .fold.on{border-color:#64748b;color:var(--hi)}
+.pg .ctl input[type=checkbox]{margin:0}
+.pg .feed td.t{color:var(--muted);white-space:nowrap;width:1%;font-variant-numeric:tabular-nums}
+.pg .feed td.au{white-space:nowrap;width:1%;color:#7dd3fc;font-size:12.5px} .pg .feed td.au.legacy{color:#64748b;font-style:italic}
+.pg .feed td.p{max-width:220px;overflow:hidden;text-overflow:ellipsis} .pg .feed td.p small{display:block;color:#64748b;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg .feed td.e{white-space:nowrap;width:1%} .pg .feed .evk{font-size:11.5px;border-radius:4px;padding:1px 6px;background:#1e293b;color:#cbd5e1}
+.pg .feed .evk.review{background:var(--warn);color:#111} .pg .feed .evk.wait{background:#93c5fd;color:#111} .pg .feed .evk.done{background:#166534;color:#dcfce7}
+.pg .feed .evk.drop{background:#7f1d1d;color:#fee2e2} .pg .feed .evk.log{background:none;box-shadow:inset 0 0 0 1px #334155;color:var(--muted)}
+.pg .feed .evk.park{background:#334155;color:#e2e8f0} .pg .feed .evk.unpark{background:#1e3a8a;color:#dbeafe}
+.pg .feed .evk.now{background:#164e63;color:#cffafe} .pg .feed td.nw{color:#a5f3fc}
+.pg .feed .evk.pilot,.pg .feed .evk.check,.pg .feed .evk.extend{background:#312e81;color:#e0e7ff} .pg .feed .evk.accept{background:#166534;color:#dcfce7} .pg .feed .evk.rollback{background:#7f1d1d;color:#fee2e2}
+.pg .feed .back{display:inline-block;margin-left:6px;font-size:11.5px;color:#86efac}
+.pg .pager{display:flex;gap:10px;margin:14px 0 6px} .pg .pager a{color:#93c5fd;text-decoration:none}
+.pg .feed .evk.ask,.pg .feed .evk.redirect,.pg .feed .evk.reopen{background:var(--warn);color:#111} .pg .feed .evk.answer,.pg .feed .evk.reanswer{background:#166534;color:#dcfce7} .pg .feed .evk.unask{background:#334155;color:#e2e8f0}
+.pg .feed .evk.fix{background:#78350f;color:#fde68a}
+
+.pg .qs{overflow:auto;flex:1 1 auto}
+.pg .qs h3{color:var(--hi);font-size:15px;margin:16px 0 8px} .pg .qs h3 small{color:var(--muted);font-weight:400;margin-left:8px}
+.pg .qc{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;background:var(--panel);padding:10px 14px;margin:0 0 10px;scroll-margin-top:8px}
+.pg .qc.answered{border-left-color:#22c55e} .pg .qc.dropped{border-left-color:#475569}
+.pg .qc:target{box-shadow:0 0 0 2px #60a5fa}
+.pg .qc .qh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--muted);font-size:12.5px}
+.pg .qc .qh a{color:#93c5fd;text-decoration:none} .pg .qc .qh .age{color:var(--warn);font-weight:600} .pg .qc .qh .to{color:#e2e8f0}
+.pg .qc .qt{margin:8px 0;color:#e2e8f0} .pg .qc .qt.md{line-height:1.45}
+.pg .qc ol.qo{margin:6px 0;padding-left:22px} .pg .qc ol.qo li{margin:3px 0} .pg .qc ol.qo li.pick{color:#86efac;font-weight:600}
+.pg .qc .qo button{margin-left:8px}
+.pg .qc .qm{color:var(--muted);font-size:12.5px;margin:3px 0} .pg .qc .qm b{color:#cbd5e1;font-weight:600} .pg .qc .qm a{color:#93c5fd}
+.pg .qc .qa{margin:8px 0 2px;padding:6px 10px;border-radius:6px;background:#0b1220;border:1px solid #1e293b}
+.pg .qc .qx{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px}
+.pg .qc textarea,.pg .qc input,.pg .qc select{background:#0b1220;color:var(--text);border:1px solid #334155;border-radius:6px;font:inherit;font-size:12.5px;padding:4px 8px}
+.pg .qc textarea{width:100%;min-height:44px;box-sizing:border-box;resize:vertical} .pg .qc input{flex:1 1 180px;min-width:120px}
+.pg .qc .err{color:#fca5a5;font-size:12.5px;margin-top:6px}
+.pg .qc button[disabled]{opacity:.5;cursor:default}
+.pg .qc details.qmore{margin-top:6px;color:var(--muted);font-size:12.5px} .pg .qc details.qmore summary{cursor:pointer;user-select:none}
+.pg .qtabs{display:flex;gap:6px;margin:0 0 10px} .pg .qtabs .qtab{text-decoration:none;padding:4px 12px} .pg .qtabs .qtab.on{background:#334155}
+.pg .qc .qp{color:#94a3b8} .pg .qc .qp b{color:#94a3b8}
+.pg .qc .qpart{border-top:1px solid #263449;margin-top:10px;padding-top:8px}
+.pg .qc .qpart .qpt{margin:4px 0;color:#cbd5e1} .pg .qc .qpart .qpt.md{line-height:1.45}
+.pg .qc .qpart .qopt{display:flex;align-items:flex-start;gap:7px;font-weight:400;color:var(--text)}
+.pg .qc .qpart .qopt input{flex:0 0 auto;min-width:0;margin:3px 0 0;padding:0}
+.pg .qc .qpart .qod{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+.pg .qc .qpart .qrec{color:#86efac;font-size:11.5px;font-weight:400;margin-left:7px;white-space:nowrap}
+.pg .qc .qpart .qown{display:block;width:100%;color:var(--muted);font-size:12px} .pg .qc .qown textarea{display:block;margin-top:3px}
+.pg .qc.pc{border-left-color:#818cf8} .pg .qc.pc.accepted{border-left-color:#22c55e} .pg .qc.pc.rolled_back{border-left-color:#ef4444} .pg .qc.pc.extended{border-left-color:#475569}
+.pg .qc.pc.late{border-left-color:#f87171} .pg .qc.pc .late{color:#fca5a5;font-weight:600} .pg .qc.pc .wt{color:var(--warn);font-weight:600}
+/* pause: "pause: <why>" — blue and bold, a paused card — the same bar on the left; an amend in history — a plain qm line */
+.pg .qc.pc.paused{border-left-color:#93c5fd} .pg .qc.pc .paused,.pg .hang tr.pl .paused{color:#93c5fd;font-weight:600}
+.pg .qc.pc .pch{border-left:2px solid #334155;padding:2px 0 6px 10px;margin:4px 0 0 4px}
+.pg .cov{display:block;box-sizing:border-box;width:100%;max-width:260px;height:3px;margin-top:4px;overflow:hidden;border-radius:999px;background:#334155}
+.pg .covf{display:block;height:100%;border-radius:inherit;background:#818cf8}
+/* thresholds: comparison and verdicts — color only by class; a metric series — mini bars (height in % is set by the page, see card below) */
+.pg .th .ok{color:#4ade80;font-weight:600} .pg .th .fail{color:#f87171;font-weight:600} .pg .th .miss{color:var(--muted);font-style:italic}
+.pg .spark{display:inline-flex;align-items:flex-end;gap:2px;height:18px;margin:0 2px;vertical-align:-4px}
+.pg .spark .sb{display:block;width:5px;background:#818cf8;border-radius:1px}
+/* "Goals": a goal card — the same qc, its own bar on the left; a closed one — grey. Bar and sparkline — SVG,
+   widths/points — computed numbers (the core does not clamp the percentage, the width — only for drawing); "behind" — red, "no measurement" — amber */
+.pg .qc.gc{border-left-color:#f59e0b} .pg .qc.gc.closed{border-left-color:#475569}
+.pg .qc.gc .gpct{color:#e2e8f0;font-weight:600} .pg .qc.gc .late{color:#fca5a5;font-weight:600} .pg .qc.gc .stale{color:var(--warn);font-weight:600}
+.pg .qc.gc .greached{color:#4ade80;font-weight:600}
+.pg .qc.gc .gbar{display:block;width:100%;max-width:260px;height:4px;margin:2px 0} .pg .gbar .gbg{fill:#334155} .pg .gbar .gfg{fill:#f59e0b}
+.pg .qc.gc .gspark{display:block;width:100%;max-width:260px;height:24px;margin-top:2px} .pg .gspark polyline{fill:none;stroke:#f59e0b;stroke-width:1.5;vector-effect:non-scaling-stroke}
+/* goal units: the "remaining" list — key as code, "no stage" highlighted (like overdue — red);
+   "shift over a day" — a line with the number of moves, keys — in details */
+.pg .qc.gc .gu{margin-left:12px} .pg .qc.gc .gu code{color:#cbd5e1} .pg .qc.gc .gunone{color:#fca5a5;font-weight:600;font-style:italic}
+.pg .qc.gc .gsh{color:#cbd5e1} .pg .qc.gc .gsh b{color:#f59e0b}
+`;
+
+export function renderHanging(container, view, state = {}) {
+    const { root, work } = page(view, state);
+    const rows = view.rows ?? [];
+    work.append(h("div", { class: "top" }, h("h1", {}, "What is hanging"), h("span", { class: "m" }, `as of ${fmtS(view.today)} · across all plans · ${rows.length} stages · a stage opens on the Gantt of its plan`)));
+    const box = h("div", { class: "hang", "data-keep": "list" });
+    for (const [k, title, hint] of HANG_KINDS) {
+        const own = rows.filter((r) => r.kind === k);
+        if (!own.length) continue;
+        box.append(h("h3", { id: `k-${k}` }, title, h("small", {}, `${own.length} · ${hint}`)));
+        const tb = h("table");
+        // a question without a stage in the rows (key null) — a link to the "Questions" screen; for a stage that waits for an answer — the addressee and questions
+        const qhref = (id) => `${B(view)}/questions?state=open#q-${id.replace("/Q-", "-")}`;
+        // a pilot — as a pilot row: id — to the "Pilots" screen, stage — a link to the Gantt; where, state badge (pilotBadge — "overdue N d",
+        // "waits for a decision", "pause"; on pause overdue is not counted), check date, criterion
+        if (k === "pilot") {
+            for (const r of own) { const pl = r.pilot, href = pilotHref(view, pl.id), st = pilotStatus(pl), sid = `${r.plan}/${r.key}`;
+                tb.append(h("tr", { class: `pl${st.k === "late" ? " late" : ""}${st.k === "waiting" ? " wait" : ""}`, "data-p": pl.id },
+                    h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — open the pilot` }, pl.id), h("div", {}, copyBtn("⧉", pl.id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, "copy link"))),
+                    h("td", {}, h("b", {}, mdInline(pl.title, view)), h("div", { class: "note" }, "stage ", h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` }, sid), ` — ${r.title}`),
+                        pl.where ? h("div", { class: "why" }, "where: ", mdInline(pl.where, view, null, 220)) : null,
+                        pilotCoverageText(pl) != null ? h("div", { class: "note pcov" }, ...pilotCoverageNodes(pl)) : null,
+                        pilotThOkText(pl) != null ? h("div", { class: "note th" }, pilotThOkText(pl)) : null,
+                        // stage rollout: the pilot row of the open wave carries the stage's total coverage with a bar
+                        r.rollout?.target != null && rolloutText(r.rollout) ? h("div", { class: "note roline" }, ...rolloutNodes(r.rollout)) : null,
+                        pl.criterion ? h("div", { class: "note" }, "criterion: ", mdInline(pl.criterion, view, null, 220)) : null,
+                        r.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, r.now, null, 220)) : null),
+                    h("td", { class: "d" }, pilotBadge(pl), pl.next && !pl.paused ? ` check ${pilotNextText(pl.next)}` : null,
+                        h("br"), `since ${fmtS(r.since)}`, pilotWaveText(pl)))); }
+            box.append(tb);
+            continue;
+        }
+        for (const r of own) { const id = r.key ? `${r.plan}/${r.key}` : r.question, href = r.key ? `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` : qhref(r.question);
+          tb.append(h("tr", {},
+            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — ${r.key ? "open the stage" : "open the question"}` }, id),
+                h("div", {}, copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, "copy link"))),
+            h("td", {}, h("b", {}, r.title), r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
+                r.to?.length ? h("div", { class: "note" }, `waits for: ${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
+                r.now ? h("div", { class: "nw" }, "remaining: ", ...nowNodes(view, r.now, null, 220)) : null,
+                r.note ? h("div", { class: "note" }, mdInline(r.note, view, null, 220)) : null),
+            h("td", { class: "d" }, r.since ? `since ${fmtS(r.since)}` : "", h("br"), r.parked ? "parked" : r.key ? `forecast ${fmtS(r.end)}` : "plan question"))); }
+        box.append(tb);
+    }
+    if (!rows.length) box.append(h("div", { class: "sub" }, "nothing is hanging"));
+    work.append(box);
+    mount(container, root, state);
+}
+
+// "Done": by plan, inside — milestones (closed stages with an effect) by default; log entries are folded under their stage or plan ("+N log entries",
+// opens on click, the open state survives a refresh). Filters plan · who · via — in the address (?plan=&who=&via=), selection on the page:
+// "who" — the assignee of a milestone or log entry, the author of the record or their agent; "via" — as in "Feed"
+const lnum = (id) => Number(/^L-(\d+)/.exec(id)?.[1] ?? 0);
+const viaOf = (r) => (!r.via || r.via === "legacy" ? "legacy" : r.actor?.kind === "agent" || r.via === "agent" ? "agent" : "human");
+export function renderDone(container, view, state = {}) {
+    readFilters(state);
+    const f = state.filter, open = (state.open ??= new Set());
+    const rerender = () => { writeFilters(state); renderDone(container, view, state); };
+    const all = view.rows ?? [];
+    const people = view.people ?? [];
+    // filters from the address: an unknown one is dropped
+    const plans = [...new Map(all.map((r) => [r.plan, r.planTitle ?? r.plan])).entries()];
+    if ((f.plan && !plans.some(([n]) => n === f.plan)) || (f.who && !people.some((p) => p.key === f.who)) || (f.via && !FEED_VIA.some(([v]) => v === f.via))) {
+        if (f.plan && !plans.some(([n]) => n === f.plan)) f.plan = null;
+        if (f.who && !people.some((p) => p.key === f.who)) f.who = null;
+        if (f.via && !FEED_VIA.some(([v]) => v === f.via)) f.via = null;
+        writeFilters(state);
+    }
+    const mine = (r) => { const w = f.who; if (!w) return true; const a = r.actor; return r.who === w || a?.key === w || a?.owner_key === w; };
+    const viaOk = (r) => !f.via || (f.via === "human" || f.via === "agent" || f.via === "legacy" ? viaOf(r) === f.via : r.via === f.via);
+    const rows = all.filter((r) => (!f.plan || r.plan === f.plan) && mine(r) && viaOk(r));
+    const { root, work } = page(view, state);
+    const mrA = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? h("a", { href: view.mrUrl.replace("{repo}", r).replace("{n}", n), target: "_blank" }, m) : m; };
+    const mrMd = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? `[${m}](${view.mrUrl.replace("{repo}", r).replace("{n}", n)})` : m; };
+    const md = () => ["| date | id | what | effect | MR |", "| --- | --- | --- | --- | --- |",
+        ...rows.map((r) => `| ${fmtS(r.at)} | ${r.id} | ${r.title} | ${r.effect ?? ""} | ${r.mr.map(mrMd).join(", ") || "—"} |`)].join("\n");
+    const periods = [["7", "week"], ["14", "2 weeks"], ["31", "month"]].map(([n, label]) => {
+        const since = new Date(+toDate(view.today) - (Number(n) - 1) * DAY).toISOString().slice(0, 10);
+        return h("a", { href: `${B(view)}/done?since=${since}${location.search.replace(/^\?/, "&").replace(/&since=[^&]*/g, "")}`, class: `chip flt ${since === view.since ? "sel" : ""}`, style: "text-decoration:none" }, label);
+    });
+    const ms = rows.filter((r) => r.kind === "milestone"), logs = rows.filter((r) => r.kind === "log");
+    work.append(h("div", { class: "top" }, h("h1", {}, "Done"),
+        h("span", { class: "m" }, `from ${fmtS(view.since)} to ${fmtS(view.today)} · milestones ${ms.length}, log entries ${logs.length}${rows.length !== all.length ? ` (of ${all.length} records)` : ""}`),
+        h("span", { class: "fill" }), h("span", { class: "per" }, ...periods), origin() ? copyBtn("⧉ report", md, "markdown table of the period (with filters) — for reports") : null));
+    const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => { f[key] = ev.target.value || null; rerender(); } },
+        ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
+    const humans = people.filter((p) => p.kind !== "agent");
+    const groups = new Map(); // plan → { milestones and stages with log entries by key, log entries of the plan }
+    for (const r of rows) {
+        const g = groups.get(r.plan) ?? groups.set(r.plan, { title: r.planTitle ?? r.plan, items: new Map(), loose: [], last: "" }).get(r.plan);
+        if (r.at > g.last) g.last = r.at;
+        const key = r.kind === "milestone" ? r.key ?? r.id.split("/").slice(1).join("/") : r.item ? r.item.split("/").slice(1).join("/") : null;
+        if (key == null) { g.loose.push(r); continue; }
+        const it = g.items.get(key) ?? g.items.set(key, { key, ms: null, logs: [], title: r.kind === "log" ? r.itemTitle ?? key : r.title, last: "" }).get(key);
+        if (r.kind === "milestone") { it.ms = r; it.title = r.title; } else it.logs.push(r);
+        if (r.at > it.last) it.last = r.at;
+    }
+    const anyOpen = !!state.allLogs;
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, "plan", select(f.plan, [[null, "all"], ...plans.map(([n, t]) => [n, `${t} · ${n}`])], "plan")),
+        h("label", {}, "who", select(f.who, [[null, "all"], ...humans.map((p) => [p.key, p.name])], "who")),
+        h("label", {}, "via", select(f.via, [[null, "all"], ...FEED_VIA], "via")),
+        h("label", { title: "expand log entries under all stages and plans" }, h("input", { type: "checkbox", "data-f": "all", checked: anyOpen ? "" : null, onchange: (ev) => { state.allLogs = ev.target.checked; renderDone(container, view, state); } }), "log entries expanded")));
+    const box = h("div", { class: "hang done", "data-keep": "list" });
+    const author = (r) => h("span", { class: `au${!r.via || r.via === "legacy" ? " legacy" : ""}`, title: "who recorded · through what" }, authorLine(view, r));
+    const fold = (id, n) => { const on = anyOpen || open.has(id);
+        return h("button", { class: `fold${on ? " on" : ""}`, "data-fold": id, title: on ? "fold log entries" : "show log entries", onclick: () => { open.has(id) ? open.delete(id) : open.add(id); renderDone(container, view, state); } }, `${on ? "−" : "+"}${n} log entries`); };
+    const logRows = (id, ls) => (anyOpen || open.has(id) ? ls.slice().sort((a, b) => b.at.localeCompare(a.at) || lnum(b.id) - lnum(a.id)).map((r) => h("tr", { class: "sub" },
+        h("td", { class: "d" }, fmtS(r.at)),
+        h("td", {}, mdInline(r.title, view), r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))),
+        h("td", { class: "p" }, h("code", {}, r.id), " ", copyBtn("⧉", r.id)))) : []);
+    for (const [pl, g] of [...groups.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last))) {
+        const nMs = [...g.items.values()].filter((x) => x.ms).length, nLog = [...g.items.values()].reduce((a, x) => a + x.logs.length, 0) + g.loose.length;
+        box.append(h("h3", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}`, style: "color:inherit" }, g.title), h("small", {}, `${pl} · milestones ${nMs} · log entries ${nLog}`)));
+        const tb = h("table");
+        for (const it of [...g.items.values()].sort((a, b) => (b.ms ? 1 : 0) - (a.ms ? 1 : 0) || b.last.localeCompare(a.last))) {
+            const id = `${pl}/${it.key}`, href = `${B(view)}/p/${encodeURIComponent(pl)}#${encodeURIComponent(it.key)}`;
+            const r = it.ms;
+            tb.append(h("tr", { class: r ? "ms" : "st" },
+                h("td", { class: "d" }, fmtS(r ? r.at : it.last)),
+                h("td", {}, r ? h("b", {}, "◆ ", r.title) : h("span", { class: "stt" }, "stage: ", it.title),
+                    r?.effect ? h("div", { class: "why" }, "effect: ", mdInline(r.effect, view)) : null,
+                    r?.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null,
+                    h("div", { class: "fl" }, r ? author(r) : null, it.logs.length ? fold(id, it.logs.length) : null)),
+                h("td", { class: "p" }, h("a", { href }, id), h("div", {}, copyBtn("⧉", id)))));
+            tb.append(...logRows(id, it.logs));
+        }
+        if (g.loose.length) {
+            const id = `${pl}/`;
+            tb.append(h("tr", { class: "st" }, h("td", { class: "d" }, fmtS(g.loose.map((x) => x.at).sort().at(-1))),
+                h("td", {}, h("span", { class: "stt" }, "by plan, without a stage"), h("div", { class: "fl" }, fold(id, g.loose.length))),
+                h("td", { class: "p" }, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}` }, pl))));
+            tb.append(...logRows(id, g.loose));
+        }
+        box.append(tb);
+    }
+    if (!rows.length) box.append(h("div", { class: "sub" }, all.length ? "nothing matches the filter" : "nothing recorded in the period"));
+    work.append(box);
+    mount(container, root, state);
+}
+// "Feed": events, log entries and "parked" of all visible plans by write time, newest on top, in pages (next → ?before=). Filters —
+// in the address (?plan=&who=&via=&ev=&kind=) and applied on the server: changing a filter — navigation to the same page with a new address. Explicit
+// park / unpark — rows "⏸ parked … — "why"" / "▶ unparked …"; an implicit return — the mark "back on dates" on the event row
+const FEED_KIND = [["event", "events"], ["log", "log entries"], ["park", "parked/unparked"], ["question", "questions"], ["now", "remaining"], ["pilot", "pilots"], ["fix", "fixes"]];
+const PARK_LABEL = { park: "⏸ parked", unpark: "▶ unparked" };
+const FEED_VIA = [["human", "people"], ["agent", "agents"], ["ui", "from the page"], ["cli", "from cli"], ["legacy", "before the move"]];
+// a moment as an ISO-like "YYYY-MM-DDTHH:MM:SS" in the plan time zone (tzLocal — frame.js)
+const mskOf = (t) => tzLocal(t).replace(" ", "T");
+function feedHref(view, patch = {}) {
+    const f = { ...view.filter, before: null, ...patch };
+    const q = new URLSearchParams(Object.entries({ plan: f.plan, who: f.who, via: f.via, ev: f.ev, kind: f.kind, before: f.before }).filter(([, v]) => v));
+    const qs = q.toString();
+    return `${B(view)}/feed${qs ? `?${qs}` : ""}`;
+}
+export function renderFeed(container, view, state = {}) {
+    const { root, work } = page(view, state);
+    const rows = view.rows ?? [], f = view.filter ?? {};
+    const go = (patch) => { location.assign(feedHref(view, patch)); };
+    const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => go({ [key]: ev.target.value || null }) },
+        ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
+    // author: only those who have records (view.authors): people, under each — their agents; "base owner" (records without an account) — with its
+    // local agents; people without an account and without records are not in the list — there is nothing to pick for them
+    const au = view.authors ?? [], humans = au.filter((p) => p.kind !== "agent"), agents = au.filter((p) => p.kind === "agent");
+    const sub = (a) => [a.key, `└ agent ${a.name}`];
+    const whoOpts = [[null, "all"], ...humans.flatMap((p) => [[p.key, p.name], ...agents.filter((a) => a.owner_key === p.key).map(sub)]),
+        ...(view.baseOwner ? [["~base", "base owner"], ...agents.filter((a) => !a.owner_key).map(sub)] : agents.filter((a) => !a.owner_key).map((a) => [a.key, `agent ${a.name}`])),
+        ...agents.filter((a) => a.owner_key && !humans.some((p) => p.key === a.owner_key)).map((a) => [a.key, `agent ${a.name}`])];
+    if (f.who && !whoOpts.some(([k]) => k === f.who)) whoOpts.push([f.who, f.who]);
+    const planOpts = [[null, "all"], ...(view.plans ?? []).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    const evOpts = [[null, "all"], ...Object.entries(EVENT).filter(([k]) => k !== "log").map(([k, t]) => [k, t]), ["log", "log entry"], ["fix", "fix"]];
+    const on = [f.plan, f.who, f.via, f.ev, f.kind].filter(Boolean).length;
+    work.append(h("div", { class: "top" }, h("h1", {}, "Feed"),
+        h("span", { class: "m" }, `who recorded what · newest on top · on the page ${rows.length}${view.next ? " (older exist)" : ""}${view.before ? " · older page" : ""}`)));
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, "plan", select(f.plan, planOpts, "plan")),
+        h("label", {}, "author", select(f.who, whoOpts, "who")),
+        h("label", {}, "via", select(f.via, [[null, "all"], ...FEED_VIA], "via")),
+        h("label", {}, "kind", select(f.kind, [[null, "all"], ...FEED_KIND], "kind")),
+        h("label", {}, "event", select(f.ev, evOpts, "ev")),
+        on ? h("a", { class: "tb", href: feedHref(view, { plan: null, who: null, via: null, ev: null, kind: null }), style: "text-decoration:none" }, "reset") : null));
+    const box = h("div", { class: "hang feed", "data-keep": "list" });
+    const mrA = (m) => { const [r, n] = m.split("!"); return view.mrUrl ? h("a", { href: view.mrUrl.replace("{repo}", r).replace("{n}", n), target: "_blank" }, m) : m; };
+    let day = null, tb = null;
+    for (const r of rows) {
+        const m = mskOf(r.t), d = m.slice(0, 10);
+        if (d !== day) { day = d; box.append(h("h3", {}, fmtS(d))); tb = h("table"); box.append(tb); }
+        const late = r.at && r.at.slice(0, 10) !== d ? ` · for ${fmtS(r.at.slice(0, 10))}` : "";
+        const href = `${B(view)}/p/${encodeURIComponent(r.plan)}${r.key ? `#${encodeURIComponent(r.key)}` : ""}`;
+        const legacy = !r.via || r.via === "legacy";
+        const park = r.src === "park";
+        const back = r.back?.length ? h("span", { class: "back", title: r.back.includes("plan") ? r.back.includes("item") ? "the stage and the plan were parked — on dates again from this event" : "the plan was parked — on dates again from this event" : "the stage was parked — on dates again from this event" }, "back on dates") : null;
+        tb.append(h("tr", { class: park ? `pk ${r.ev}` : null },
+            h("td", { class: "t", title: `recorded ${m.slice(0, 16).replace("T", " ")} in the plan time zone${late}` }, m.slice(11, 16), late ? h("div", { class: "note" }, late.slice(3)) : null),
+            h("td", { class: `au${legacy ? " legacy" : ""}`, title: "who recorded · through what" }, authorLine(view, r)),
+            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan), h("small", {}, r.title ?? r.planTitle)),
+            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? "log entry" : r.ev === "fix" ? "fix" : EVENT[r.ev] ?? r.ev)),
+            park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `stage ${r.plan}/${r.key}` : `plan ${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
+            r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : "cleared") :
+            // event fix: its own row — what was done to the stage and why; the original event does not change
+            r.src === "fix" ? h("td", {}, "event fix: ", EVENT[r.fix?.ev] ?? r.fix?.ev ?? "event", " — ",
+                r.fix?.op === "annul" ? "annulled" : r.fix?.op === "restore" ? "restored" : `time ${r.fix?.at_new != null ? pilotNextText(r.fix.at_new) : "?"}`,
+                " · ", mdInline(r.text, view)) :
+            r.src === "pilot" ? h("td", {}, h("a", { href: pilotHref(view, r.id) }, h("code", {}, r.id)), " ", r.text ? mdInline(r.text, view) : null,
+                r.pilot?.where ? h("div", { class: "note" }, "where: ", mdInline(r.pilot.where, view)) : null,
+                r.ev === "pilot" || r.ev === "check" ? h("div", { class: "note" }, r.pilot?.next ? `check ${pilotNextText(r.pilot.next)}` : "waits for a decision") : null,
+                r.pilot?.to ? h("div", { class: "note" }, "→ ", h("a", { href: pilotHref(view, r.pilot.to) }, r.pilot.to)) : null) :
+            h("td", {}, r.id ? h("code", {}, r.id) : null, r.id ? " " : null, r.text ? mdInline(r.text, view) : null, back,
+                r.days ? ` ${r.days > 0 ? "+" : ""}${r.days} working days` : null,
+                r.unplanned ? h("span", { class: "note", title: `unplanned: ${r.unplanned.why}` }, " ⚡ unplanned") : null,
+                r.cost != null ? ` · cost ${r.cost < 0.05 ? "< 0.1" : String(Math.round(r.cost * 10) / 10)} working days` : null,
+                r.effect ? h("div", { class: "why" }, "effect: ", mdInline(r.effect, view)) : null,
+                r.mr?.length ? h("div", { class: "note" }, ...r.mr.flatMap((x, n) => (n ? [", ", mrA(x)] : [mrA(x)]))) : null)));
+    }
+    if (!rows.length) box.append(h("div", { class: "sub" }, on ? "nothing matches the filter" : "no records"));
+    if (view.before || view.next) box.append(h("div", { class: "pager" },
+        view.before ? h("a", { href: feedHref(view) }, "← to newest") : null,
+        view.next ? h("a", { href: feedHref(view, { before: view.next }) }, "older →") : null));
+    work.append(box);
+    mount(container, root, state);
+}
+
+// "Questions": two tabs — "Open" (?state=open, default) and "Answered and dropped" (?state=done). Open ones — grouped by addressee
+// ("To me" — first), oldest on top; answered and dropped — newest on top. Card: text (markdown), options, recommendation, cost of waiting,
+// "hanging since", stages (links to the Gantt), redirects, previous answers, drops and reopens. Answer right here — with an option button or with own
+// text; redirect (to whom, why) and drop (why) — right here; an answered one has "change answer" (the same input) and "reopen", a
+// dropped one — "reopen". Write — PLAN_WRITE (the shared service shell — Bearer through the gateway, local serve — the process token; build file —
+// no writes); the answer carries prev (which answer is changed: the question changed — 409, not a silent overwrite). What was typed survives the redraw on
+// poll (state.qd); the card just worked with stays on its tab until navigation (state.qkeep). Filters — in the address
+// (?plan=&mine=&to=&who=&state=) and applied on the server, as in "Feed"; the tab — only in the page address (the server returns all states)
+const qAnchor = (r) => `q-${r.plan}-${r.n}`;
+const qTabOf = (r) => (r.state === "open" ? "open" : "done");
+function qHref(view, patch = {}, tab = null) {
+    const f = { ...view.filter, ...patch };
+    const st = "state" in patch ? patch.state : tab;
+    const q = new URLSearchParams(Object.entries({ plan: f.plan, state: st === "open" || st === "done" ? st : null, who: f.who, to: f.to, mine: f.mine ? "1" : null }).filter(([, v]) => v));
+    const qs = q.toString();
+    return `${B(view)}/questions${qs ? `?${qs}` : ""}`;
+}
+// tab from the address: ?state=done (and the former answered / dropped) — "Answered and dropped", otherwise "Open"; a link to a question (#q-…) of another
+// tab — its tab (the link may be stale: the question was answered or reopened since)
+function qTabFrom(rows) {
+    let want = null, hash = "";
+    try { want = new URLSearchParams(location.search).get("state"); hash = decodeURIComponent(location.hash.slice(1)); } catch { /* build file, broken address — default */ }
+    const target = hash.startsWith("q-") ? rows.find((r) => qAnchor(r) === hash) : null;
+    return target ? qTabOf(target) : ["done", "answered", "dropped"].includes(want) ? "done" : "open";
+}
+const toLabel = (to) => (!to || to.owner ? "plan owner" : to.name && to.name !== to.key ? to.name : to.key ?? "—");
+// ── the stage panel in screens: a plain left click on a stage link in "Questions" and "Pilots"
+// opens the stage panel on the right, as in the Gantt, without leaving the screen: the plan view is read by PLAN_READ (cache per plan — 10 s, the poll period),
+// the panel survives screen redraws (state.stagePanel — screen state, dies when the view changes), ✕, the dim layer and Esc close it.
+// The middle/modified button and "copy link" — as before: href leads to the Gantt. No PLAN_READ (build file) — no panel,
+// links work as they did. Links inside the panel (inputs, <plan>/<key> in text) load their plan the same way and are shown right here
+function stagePanel(view, state, root, pane) {
+    if (typeof PLAN_READ !== "function") return null;
+    const ctl = stageCtl(root, pane, state);
+    const cache = (state.pvcache ??= new Map());
+    const close = () => { state.stagePanel = null; ctl.hide(); };
+    state.closeStage = close;
+    const load = async (plan) => {
+        const hit = cache.get(plan);
+        if (hit && Date.now() - hit.at < 10000) return hit.v;
+        const pv = await PLAN_READ(plan);
+        pv.base = view.base; // panel links — under the same prefix (the shared service shell)
+        cache.set(plan, { at: Date.now(), v: pv });
+        return pv;
+    };
+    // a screen redraw (live poll, rerender) takes the panel from state.stagePanel — open changes only it and calls the freshest rerender
+    const open = (plan, key) => {
+        const cur = state.stagePanel;
+        if (cur?.pv && cur.plan === plan && cur.key === key) return true; // the stage is already shown — no redraw needed
+        state.stagePanel = { plan, key };
+        load(plan).then((pv) => {
+            const it = (pv.items ?? []).find((x) => x.key === key);
+            if (state.stagePanel?.plan !== plan || state.stagePanel?.key !== key) return; // during loading the panel was closed or moved
+            state.stagePanel = it ? { plan, key, pv } : { plan, key, error: `stage ${plan}/${key} not found` };
+        }).catch((e) => {
+            if (state.stagePanel?.plan !== plan || state.stagePanel?.key !== key) return;
+            state.stagePanel = { plan, key, error: String(e?.message ?? e) };
+        }).finally(() => state.panelRerender?.());
+        state.panelRerender?.();
+        return true;
+    };
+    // a write from the panel (event fix): drop the plan view cache and reopen the panel on the fresh view —
+    // the screen text does not change, the live poll will not notice the pv update (the "fix" button calls c.reread)
+    const reread = (pl) => {
+        cache.delete(pl);
+        const cur = state.stagePanel;
+        if (cur?.plan === pl && cur.key) { state.stagePanel = { plan: pl, key: cur.key }; open(pl, cur.key); }
+    };
+    // restoring the panel before mount: the same path as the Gantt (an open panel — with class open before insertion into the document)
+    const sp = state.stagePanel;
+    if (sp) {
+        if (sp.error) { ctl.body.replaceChildren(h("div", { class: "gonote" }, `plan: ${sp.error}`)); ctl.show(); }
+        else if (sp.pv) {
+            const it = (sp.pv.items ?? []).find((x) => x.key === sp.key);
+            if (it) { fillPanel(ctl.body, it, panelCtx(sp.pv, { onClose: close, go: (p, k) => open(p, k), focus: null, reread })); ctl.show(); }
+            else state.stagePanel = null; // the stage was removed from the plan — the panel closes
+        } else { ctl.body.replaceChildren(h("div", { class: "gonote" }, "loading the stage…")); ctl.show(); }
+    }
+    return { open };
+}
+// a plain click on a stage link in a screen — the panel right here; a non-left button or modifiers — normal link behaviour
+// (the middle one/"copy link" is not touched and preventDefault is not set)
+const panelClick = (panel, plan, key) => (ev) => { if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return; ev.preventDefault(); panel.open(plan, key); };
+export function renderQuestions(container, view, state = {}) {
+    const { root, work, stage: pane } = page(view, state);
+    const rows = view.rows ?? [], f = view.filter ?? {};
+    const drafts = (state.qd ??= new Map()), errs = (state.qerr ??= new Map()), busy = (state.qbusy ??= new Set()), keep = (state.qkeep ??= new Map()), edit = (state.qedit ??= new Set());
+    const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
+    const rerender = () => renderQuestions(container, view, state);
+    const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
+    state.panelRerender = panel ? rerender : null;
+    const tab = (state.qtab ??= qTabFrom(rows));
+    const open = rows.filter((r) => r.state === "open"), past = rows.filter((r) => r.state !== "open");
+    const today = toDate(view.today), age = (at) => Math.max(0, Math.round((+today - +toDate(at)) / DAY));
+    work.append(h("div", { class: "top" }, h("h1", {}, "Questions"),
+        h("span", { class: "m" }, `open ${open.length} · answered and dropped ${past.length}${f.plan ? ` · plan ${f.plan}` : ""}${f.mine ? " · addressed to me" : ""}${f.to ? ` · addressee ${f.to}` : ""}`)));
+    const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: qHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
+    work.append(h("nav", { class: "qtabs", "aria-label": "question tabs" }, tabLink("open", "Open", open.length), tabLink("done", "Answered and dropped", past.length)));
+    const planOpts = [[null, "all"], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    const humans = (view.people ?? []).filter((p) => p.kind !== "agent");
+    const go = (patch) => location.assign(qHref(view, patch, tab));
+    const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => go({ [key]: ev.target.value || null }) },
+        ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
+    const on = [f.plan, f.who, f.to, f.mine].filter(Boolean).length;
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, "plan", select(f.plan, planOpts, "plan")),
+        h("label", {}, "addressee", select(f.to, [[null, "all"], ["owner", "plan owner"], ...humans.map((p) => [p.key, p.name])], "to")),
+        h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), "only to me"),
+        on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, "reset") : null,
+        writer ? null : h("span", { class: "m", title: "build file and a page without writes" }, "answer — with the plan answer command")));
+    const box = h("div", { class: "qs", "data-keep": "list" });
+    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
+    const stage = (it) => (it.removed ? h("code", { title: "stage removed" }, it.id)
+        : h("a", { href: stageHref(view, it.id.split("/")[0], encodeURIComponent(it.key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, it.id.split("/")[0], it.key) : null }, it.id));
+    // write: path — the shared service REST (the same in local serve), the server's answer — an error at the card; after — the screen refreshes, the card
+    // stays on this tab (keep), the change-answer mode closes
+    const act = async (r, op, body) => {
+        if (busy.has(r.id)) return;
+        busy.add(r.id); errs.delete(r.id); rerender();
+        try {
+            await writer(`/api/plans/${encodeURIComponent(r.plan)}/questions/Q-${r.n}/${op}`, body);
+            for (const k of [...drafts.keys()]) if (k.startsWith(`${r.id}\n`)) drafts.delete(k);
+            for (const k of [...edit]) if (k.startsWith(`${r.id}\npart:`)) edit.delete(k);
+            keep.set(r.id, tab); edit.delete(r.id);
+        } catch (e) { errs.set(r.id, String(e?.message ?? e)); }
+        busy.delete(r.id); rerender(); state.refresh?.();
+    };
+    const field = (r, k, tag, attrs = {}) => {
+        const n = h(tag, { ...attrs, "data-keep": `q:${r.id}:${k}`, "data-q": `${r.id}:${k}` });
+        n.value = drafts.get(`${r.id}\n${k}`) ?? "";
+        n.addEventListener("input", () => drafts.set(`${r.id}\n${k}`, n.value));
+        return n;
+    };
+    // an expandable action block (redirect, drop, reopen): the open state survives a redraw (state.qmore)
+    const more = (state.qmore ??= new Set());
+    const details = (r, title) => {
+        const det = h("details", { class: "qmore", open: more.has(r.id) ? "" : null }, h("summary", {}, title));
+        det.addEventListener("toggle", () => { if (det.open) more.add(r.id); else more.delete(r.id); });
+        return det;
+    };
+    const pastLine = (x) => h("div", { class: "qm qp" }, ...(x.kind === "answer" ? [h("b", {}, `previous answer (${fmtS(x.at)}${x.option ? ` · option ${x.option}` : ""}): `), mdInline(x.text ?? "", view)]
+        : [h("b", {}, `${x.kind === "drop" ? "was dropped" : "reopened"} (${fmtS(x.at)})${x.why ? ": " : ""}`), ...(x.why ? [mdInline(x.why, view)] : [])]), " · ", who(x));
+    const card = (r) => {
+        const st = r.state, wait = st === "open" ? age(r.at) : null, can = writer ? r.can ?? {} : {}, dis = busy.has(r.id) ? "" : null;
+        const one = r.total === 1 ? r.parts?.[0] : null;
+        // The old single-part view does not change. Parts with new properties and multi-part questions — with a shared context and part blocks.
+        const detailed = r.total > 1 || !!(one && (one.title || one.text !== r.text || one.multi || one.rec?.options?.length || one.options?.some((o) => o.description)));
+        // can answer: an open one — at once, an answered one — in "change answer" mode; prev — the last answer record, also for a partial one
+        const answering = can.answer && (st === "open" || edit.has(r.id)), prev = r.answer?.uid ?? "none";
+        const pkey = (p) => `${r.id}\npart:${p.n}`;
+        const forms = [];
+        let send = null;
+        const filled = (f) => f.inputs.some((x) => x.checked) || !!f.ta.value.trim();
+        const refreshSend = () => { if (send) send.disabled = busy.has(r.id) || !forms.some(filled); };
+        const partAnswer = (p) => {
+            const a = p.answer;
+            if (!a) return null;
+            const opts = a.options ?? [], own = a.text != null && !(opts.length === 1 && a.text === p.options?.[opts[0] - 1]?.label);
+            return h("div", { class: "qa" }, h("b", {}, `answer ${fmtS(a.at)}: `),
+                ...opts.flatMap((n, k) => [k ? ", " : "", `[${n}] `, mdInline(p.options?.[n - 1]?.label ?? `option ${n}`, view)]),
+                own ? h("span", {}, opts.length ? " · " : "", mdInline(a.text, view)) : null,
+                h("div", { class: "qm" }, who(a.author)));
+        };
+        const el = h("article", { class: `qc ${st}`, id: qAnchor(r), "data-q": r.id },
+            h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
+                st === "open" ? h("span", { class: "age", title: `asked ${fmtS(r.at)}` }, `hanging ${wait} d · since ${fmtS(r.at)}`) : h("span", {}, `asked ${fmtS(r.at)}`),
+                st === "open" && r.total > 1 ? h("span", { class: "qprogress" }, `answered ${r.answered} of ${r.total}`) : null,
+                h("span", {}, "asked by ", who(r.asker)), h("span", { class: "to" }, `→ ${toLabel(r.to)}`), r.migrated ? h("span", { title: "created from review before questions existed" }, "from review") : null),
+            mdNode(r.text, view), null);
+        el.querySelector(".desc")?.classList.add("qt");
+        if (detailed) {
+            for (const p of r.parts ?? []) {
+                const sect = h("section", { class: "qpart", "data-part": String(p.n) },
+                    h("div", { class: "qh" }, h("b", {}, `${p.n}. `, p.title ? mdInline(p.title, view) : null)));
+                const text = mdNode(p.text, view); text.classList.add("qpt"); sect.append(text);
+                const changing = edit.has(pkey(p)), editable = can.answer && ((st === "open" && !p.answer) || changing);
+                const rec = new Set(p.rec?.options ?? []), inputs = [];
+                if (p.options?.length) {
+                    const selected = drafts.get(`${r.id}\np${p.n}options`) ?? [];
+                    const list = h("ol", { class: "qo qpo" });
+                    for (const [j, o] of p.options.entries()) {
+                        const input = h("input", { type: p.multi ? "checkbox" : "radio", name: `q-${r.id}-${p.n}`, value: String(j + 1),
+                            checked: selected.includes(j + 1) ? "" : null, disabled: dis != null || !editable ? "" : null, "data-keep": `q:${r.id}:p${p.n}o${j + 1}`, "data-q": `${r.id}:p${p.n}o${j + 1}` });
+                        inputs.push(input);
+                        list.append(h("li", {}, h("label", { class: "qopt" }, input, h("span", {}, mdInline(o.label, view),
+                            rec.has(j + 1) ? h("span", { class: "qrec" }, "recommended") : null,
+                            o.description ? h("span", { class: "qod" }, mdInline(o.description, view)) : null))));
+                    }
+                    sect.append(list);
+                }
+                if (p.rec?.text) sect.append(h("div", { class: "qm" }, h("b", {}, "recommendation: "), mdInline(p.rec.text, view)));
+                sect.append(partAnswer(p));
+                if (p.answer && can.answer && !editable) sect.append(h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "edit-part", "data-n": String(p.n), disabled: dis,
+                    onclick: () => { edit.add(pkey(p)); rerender(); } }, "change")));
+                if (editable) {
+                    for (const input of inputs) input.addEventListener("change", () => {
+                        drafts.set(`${r.id}\np${p.n}options`, inputs.filter((x) => x.checked).map((x) => Number(x.value)));
+                        refreshSend();
+                    });
+                    const ta = field(r, `p${p.n}text`, "textarea", { placeholder: "own answer (markdown)", rows: "2" });
+                    ta.addEventListener("input", refreshSend);
+                    forms.push({ p, inputs, ta });
+                    sect.append(h("div", { class: "qx" }, h("label", { class: "qown" }, "own answer", ta)));
+                }
+                el.append(sect);
+            }
+        } else {
+            const picked = r.answer?.option;
+            if (r.options?.length) el.append(h("ol", { class: "qo" }, ...r.options.map((o, n) => h("li", { class: picked === n + 1 ? "pick" : null }, mdInline(o, view),
+                answering && !(st === "answered" && picked === n + 1) ? h("button", { class: "tb", type: "button", "data-act": "option", "data-n": String(n + 1), disabled: dis, onclick: () => act(r, "answer", { option: n + 1, prev }) }, st === "answered" ? "answer with this instead" : "answer with this") : null))));
+            if (r.rec) el.append(h("div", { class: "qm" }, h("b", {}, "recommendation: "), mdInline(r.rec, view)));
+        }
+        if (r.cost) el.append(h("div", { class: "qm" }, h("b", {}, "cost of waiting: "), mdInline(r.cost, view)));
+        if (r.items?.length) el.append(h("div", { class: "qm" }, h("b", {}, r.items.length > 1 ? "stages: " : "stage: "), ...r.items.flatMap((it, n) => (n ? [", ", stage(it)] : [stage(it)]))));
+        for (const x of r.routes ?? []) el.append(h("div", { class: "qm" }, `redirected ${fmtS(x.at)} → ${toLabel(x.to)} · `, who(x), ...(x.why ? [" — ", mdInline(x.why, view)] : [])));
+        for (const x of r.past ?? []) el.append(pastLine(x));
+        if (!detailed && r.answer) el.append(h("div", { class: "qa" }, h("b", {}, `answer ${fmtS(r.answer.at)}${r.answer.option ? ` · option ${r.answer.option}` : ""}: `), mdInline(r.answer.text, view), h("div", { class: "qm" }, who(r.answer))));
+        if (r.dropped) el.append(h("div", { class: "qa" }, h("b", {}, `dropped ${fmtS(r.dropped.at)}: `), mdInline(r.dropped.why, view), h("div", { class: "qm" }, who(r.dropped))));
+        if (detailed && forms.length) {
+            send = h("button", { class: "tb", type: "button", "data-act": "answer", disabled: dis != null || !forms.some(filled) ? "" : null, onclick: () => {
+                const parts = forms.filter(filled).map((f) => {
+                    const options = f.inputs.filter((x) => x.checked).map((x) => Number(x.value)), text = f.ta.value.trim();
+                    return { n: f.p.n, ...(options.length ? { options } : {}), ...(text ? { text } : {}) };
+                });
+                if (parts.length) act(r, "answer", { parts, prev });
+            } }, st === "answered" ? "Save the new answer" : "Answer");
+            const cancel = (r.parts ?? []).some((p) => edit.has(pkey(p))) ? h("button", { class: "tb", type: "button", "data-act": "edit-cancel", disabled: dis,
+                onclick: () => { for (const p of r.parts ?? []) edit.delete(pkey(p)); errs.delete(r.id); rerender(); } }, "cancel") : null;
+            el.append(h("div", { class: "qx" }, send, cancel));
+        } else if (!detailed && answering) {
+            const ta = field(r, "answer", "textarea", { placeholder: st === "answered" ? "new answer (markdown)" : "own answer (markdown)", rows: "2" });
+            el.append(h("div", { class: "qx" }, ta), h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "answer", disabled: dis, onclick: () => {
+                const text = ta.value.trim(); if (!text) { errs.set(r.id, "answer: text is needed (or an option button)"); rerender(); return; } act(r, "answer", { text, prev }); } }, st === "answered" ? "Save the new answer" : "Answer"),
+                st === "answered" ? h("button", { class: "tb", type: "button", "data-act": "edit-cancel", disabled: dis, onclick: () => { edit.delete(r.id); errs.delete(r.id); rerender(); } }, "cancel") : null));
+        } else if (!detailed && st === "answered" && can.answer) el.append(h("div", { class: "qx" }, h("button", { class: "tb", type: "button", "data-act": "edit", disabled: dis, onclick: () => { edit.add(r.id); rerender(); } }, "change answer")));
+        if (st === "open" && (can.redirect || can.drop)) {
+            const det = details(r, [can.redirect ? "redirect" : null, can.drop ? "drop" : null].filter(Boolean).join(" · "));
+            el.append(det);
+            if (can.redirect) {
+                const sel = h("select", { "data-q": `${r.id}:to` }, h("option", { value: "" }, "to whom…"), ...(r.to?.owner ? [] : [h("option", { value: "owner" }, "plan owner")]),
+                    ...humans.filter((p) => p.key !== r.to?.key).map((p) => h("option", { value: p.key }, p.name)));
+                sel.value = drafts.get(`${r.id}\nto`) ?? "";
+                sel.addEventListener("change", () => drafts.set(`${r.id}\nto`, sel.value));
+                const why = field(r, "rwhy", "input", { placeholder: "why (optional)" });
+                det.append(h("div", { class: "qx" }, "to whom", sel, why, h("button", { class: "tb", type: "button", "data-act": "redirect", disabled: dis, onclick: () => {
+                    if (!sel.value) { errs.set(r.id, "redirect: to whom"); rerender(); return; } act(r, "redirect", { to: sel.value, ...(why.value.trim() ? { why: why.value.trim() } : {}) }); } }, "Redirect")));
+            }
+            if (can.drop) {
+                const why = field(r, "dwhy", "input", { placeholder: "why dropped (required)" });
+                det.append(h("div", { class: "qx" }, "why", why, h("button", { class: "tb", type: "button", "data-act": "drop", disabled: dis, onclick: () => {
+                    if (!why.value.trim()) { errs.set(r.id, "drop: a reason is needed"); rerender(); return; } act(r, "drop", { why: why.value.trim() }); } }, "Drop")));
+            }
+        }
+        // reopen — an answered or dropped one: the stages wait for the addressee again
+        if (st !== "open" && can.reopen) {
+            const det = details(r, "reopen"), why = field(r, "owhy", "input", { placeholder: "why reopened (required)" });
+            det.append(h("div", { class: "qx" }, "why", why, h("button", { class: "tb", type: "button", "data-act": "reopen", disabled: dis, onclick: () => {
+                if (!why.value.trim()) { errs.set(r.id, "reopen: a reason is needed"); rerender(); return; } act(r, "reopen", { why: why.value.trim() }); } }, "Reopen")));
+            el.append(det);
+        }
+        if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
+        return el;
+    };
+    // on a tab — its own by state and those worked with from it (keep: an answered one stays among the open ones until you leave the page)
+    const shown = (r) => (keep.has(r.id) ? keep.get(r.id) === tab : qTabOf(r) === tab);
+    if (tab === "open") {
+        const mine = rows.filter(shown);
+        // open ones — grouped by addressee: "To me" first, then by name; "plan owner" — its own group
+        const groups = new Map();
+        for (const r of mine) { const k = r.mine ? "\u0000me" : r.to?.owner ? "\u0001owner" : `\u0002${toLabel(r.to)}`; (groups.get(k) ?? groups.set(k, { title: r.mine ? (view.me ? "To me" : "To me — the plan owner") : toLabel(r.to), rows: [] }).get(k)).rows.push(r); }
+        // "To me" — first, "plan owner" — second, people — by name (rank explicitly: localeCompare does not tell service characters apart)
+        const rank = (k) => (k === "\u0000me" ? 0 : k === "\u0001owner" ? 1 : 2);
+        for (const [, g] of [...groups.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b, "en"))) {
+            const waiting = g.rows.filter((r) => r.state === "open");
+            box.append(h("h3", {}, g.title, h("small", {}, `${waiting.length}${waiting.length ? ` · waiting longest — ${age(waiting[0].at)} d` : ""}`)), ...g.rows.map(card));
+        }
+        if (!mine.length) box.append(h("div", { class: "sub" }, on ? "no open questions match the filter" : "no open questions"));
+    } else {
+        const mine = rows.filter(shown);
+        box.append(...mine.map(card));
+        if (!mine.length) box.append(h("div", { class: "sub" }, on ? "no answered or dropped questions match the filter" : "no answered or dropped questions"));
+    }
+    work.append(box);
+    mount(container, root, state);
+    // navigation by a link to a question (#q-<plan>-<n>): scroll to it after the first render
+    if (!state.qScrolled && typeof location !== "undefined" && location.hash.startsWith("#q-")) { state.qScrolled = true; let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById(id)?.scrollIntoView(); }
+}
+
+// "Pilots": two tabs — "Open" (?state=open, default; by the nearest check, without one — at the end) and "Closed" (?state=closed; newest
+// outcome on top). Card: title, stage (link to the Gantt), where, since, state badge (pilotBadge — running/today/overdue N d/waits for a decision/
+// pause/outcome; in the header, legend — "?" in the heading; on pause the reason <why> with class paused, overdue is not counted), target with thresholds, criterion,
+// check history with authors, amends ("amend <date> (<who>):
+// <fields> — <why>"), outcome, predecessor and continuation (links to their cards), reopened — "reopened → P-m" with a link to the continuation.
+// Writes from the page (like the "Questions" screen): card buttons and forms by the pilot's can (check, pause, resume, reschedule,
+// amend, outcome, reopen), write — PLAN_WRITE POST JSON; what was typed survives a redraw (state.pd), buttons are disabled while writing
+// (state.pbusy), the server's error answer — a line at the card. A link to a
+// pilot (#p-<plan>-<n>: "Hanging", stage panel, feed, /s/<uuid>) opens its tab, even if the address has a stale one. Filter — plan (?plan=)
+// form fields — parsed on the page (the core checks again): numbers — dot or comma, metrics — one per line "name=number", thresholds — "name<=number"
+// (core operators: = < <= > >=); a broken line — a local error at the card, it does not go to the server
+const pNum = (t) => { const s = String(t ?? "").trim().replace(",", "."); return s !== "" && Number.isFinite(Number(s)) ? Number(s) : null; };
+const pLines = (t) => String(t ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+const pThresh = (t) => { const out = []; for (const line of pLines(t)) { const m = /^(.+?)\s*(<=|>=|<|>|=)\s*(-?\d+(?:[.,]\d+)?)$/.exec(line);
+    if (!m) return null; out.push({ metric: m[1].trim(), op: m[2], value: Number(m[3].replace(",", ".")) }); } return out; };
+const pMetrics = (t) => { const out = []; for (const line of pLines(t)) { const m = /^(.+?)\s*=\s*(-?\d+(?:[.,]\d+)?)$/.exec(line);
+    if (!m) return null; out.push({ name: m[1].trim(), value: Number(m[2].replace(",", ".")) }); } return out; };
+const pAnchor = (r) => `p-${r.plan}-${r.n}`;
+const pTabOf = (r) => (r.state === "open" ? "open" : "closed");
+function pHref(view, patch = {}, tab = null) {
+    const f = { ...view.filter, ...patch }, st = "state" in patch ? patch.state : tab;
+    const q = new URLSearchParams(Object.entries({ plan: f.plan, state: st === "open" || st === "closed" ? st : null }).filter(([, v]) => v));
+    return `${B(view)}/pilots${q.toString() ? `?${q}` : ""}`;
+}
+function pTabFrom(rows) {
+    let want = null, hash = "";
+    try { want = new URLSearchParams(location.search).get("state"); hash = decodeURIComponent(location.hash.slice(1)); } catch { /* build file, broken address — default */ }
+    const target = hash.startsWith("p-") ? rows.find((r) => pAnchor(r) === hash) : null;
+    return target ? pTabOf(target) : want === "closed" ? "closed" : "open";
+}
+export function renderPilots(container, view, state = {}) {
+    const { root, work, stage: pane } = page(view, state);
+    const rows = view.rows ?? [], f = view.filter ?? {};
+    const tab = (state.ptab ??= pTabFrom(rows));
+    const open = rows.filter((r) => r.state === "open"), past = rows.filter((r) => r.state !== "open"), late = open.filter((r) => pilotStatus(r).k === "late").length;
+    const drafts = (state.pd ??= new Map()), errs = (state.perr ??= new Map()), busy = (state.pbusy ??= new Set()), more = (state.pmore ??= new Set());
+    const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
+    const rerender = () => renderPilots(container, view, state);
+    const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
+    state.panelRerender = panel ? rerender : null;
+    work.append(h("div", { class: "top" }, h("h1", {}, "Pilots"),
+        h("span", { class: "m" }, `open ${open.length}${late ? ` · check overdue — ${late}` : ""} · closed ${past.length}${f.plan ? ` · plan ${f.plan}` : ""}`),
+        popBtn(state, "plegend", "?", pilotLegend, "pilot states: what the badge means")));
+    const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: pHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
+    work.append(h("nav", { class: "qtabs", "aria-label": "pilot tabs" }, tabLink("open", "Open", open.length), tabLink("closed", "Closed", past.length)));
+    const planOpts = [[null, "all"], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, "plan", h("select", { "data-f": "plan", onchange: (ev) => location.assign(pHref(view, { plan: ev.target.value || null }, tab)) },
+            ...planOpts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.plan ?? "") ? "" : null }, t)))),
+        f.plan ? h("a", { class: "tb", href: pHref(view, { plan: null }, tab), style: "text-decoration:none" }, "reset") : null,
+        writer ? h("span", { class: "m", title: "forms in the card — by rights on the pilot" }, "check, pause, amend and outcome — right here")
+            : h("span", { class: "m", title: "build file and a page without writes" }, "check and outcome — with the plan check / plan pilot-close commands")));
+    const box = h("div", { class: "qs", "data-keep": "list" });
+    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
+    // going to another pilot (predecessor, continuation): its tab and card — without a new document
+    const toPilot = (id) => { const r = rows.find((x) => x.id === id); return h("a", { href: r ? `#${pAnchor(r)}` : pilotHref(view, id), onclick: (ev) => {
+        if (!r || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+        ev.preventDefault(); state.ptab = pTabOf(r); renderPilots(container, view, state); document.getElementById(pAnchor(r))?.scrollIntoView(); } }, id); };
+    // write (like the "Questions" screen): the REST route of the pilot operation (the same in local serve), the server's answer —
+    // an error at the card; after success — the pilot's drafts are wiped, the screen is refreshed (state.refresh reloads the view)
+    const act = async (r, op, body) => {
+        if (busy.has(r.id)) return;
+        busy.add(r.id); errs.delete(r.id); rerender();
+        try {
+            await writer(`/api/plans/${encodeURIComponent(r.plan)}/pilots/P-${r.n}/${op}`, body);
+            for (const k of [...drafts.keys()]) if (k.startsWith(`${r.id}\n`)) drafts.delete(k);
+        } catch (e) { errs.set(r.id, String(e?.message ?? e)); }
+        busy.delete(r.id); rerender(); state.refresh?.();
+    };
+    const field = (r, k, tag, attrs = {}) => {
+        const n = h(tag, { ...attrs, disabled: busy.has(r.id) ? "" : null, "data-keep": `p:${r.id}:${k}`, "data-pk": `${r.id}:${k}` });
+        n.value = drafts.get(`${r.id}\n${k}`) ?? "";
+        n.addEventListener("input", () => drafts.set(`${r.id}\n${k}`, n.value));
+        return n;
+    };
+    // an expandable form: the open state survives a redraw (state.pmore, key — pilot+operation)
+    const det = (r, op, title) => {
+        const key = `${r.id}:${op}`, d = h("details", { class: "qmore", "data-op": op, open: more.has(key) ? "" : null }, h("summary", {}, title));
+        d.addEventListener("toggle", () => { if (d.open) more.add(key); else more.delete(key); });
+        return d;
+    };
+    const btn = (r, op, label, onclick) => h("button", { class: "tb", type: "button", "data-act": op, disabled: busy.has(r.id) ? "" : null, onclick }, label);
+    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}: must be filled in`); rerender(); return false; } return true; };
+    const card = (r) => {
+        const paused = r.state === "open" && !!r.paused, lt = r.state === "open" && !paused && pilotStatus(r).k === "late";
+        const can = writer ? r.can ?? {} : {};
+        const el = h("article", { class: `qc pc ${r.state}${lt ? " late" : ""}${paused ? " paused" : ""}`, id: pAnchor(r), "data-p": r.id },
+            h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
+                h("span", {}, `since ${pilotNextText(r.since)}`), h("span", {}, "opened by ", who(r.opener)), h("span", { class: "to" }, pilotBadge(r))),
+            h("div", { class: "qt" }, mdInline(r.title, view)));
+        el.append(h("div", { class: "qm" }, h("b", {}, "stage: "), r.item.removed ? h("code", { title: "stage removed" }, r.item.id)
+            : h("a", { href: stageHref(view, r.plan, encodeURIComponent(r.item.key)), title: r.item.title ?? r.item.id, onclick: panel ? panelClick(panel, r.plan, r.item.key) : null }, r.item.id), r.item.title ? ` — ${r.item.title}` : null));
+        if (r.where) el.append(h("div", { class: "qm" }, h("b", {}, "where: "), mdInline(r.where, view)));
+        if (pilotCoverageText(r) != null) el.append(h("div", { class: "qm pcov" }, ...pilotCoverageNodes(r)));
+        // thresholds: "thresholds k of n ✓" by the last comparison, then the verdict of each threshold by the last check with metrics
+        // (line form — as in the cli, plan.mjs printPilot); "no number" — the metric is not in it; without such a check — a threshold without an arrow
+        if (r.last) el.append(h("div", { class: "qm th" }, pilotThOkText(r) ?? ""));
+        for (const t of r.thresholds ?? []) { const x = (r.checks ?? []).filter((c) => c.verdicts?.length).pop()?.verdicts?.find((v) => v.metric === t.metric);
+            el.append(h("div", { class: "qm th" }, `${t.metric} ${pilotOp(t.op)} ${t.value}`,
+                !x ? null : x.state === "missing" ? [" · ", h("span", { class: "miss" }, "no number")] : [" → ", x.actual, " ", h("span", { class: x.state === "ok" ? "ok" : "fail" }, x.state === "ok" ? "✓" : "✗")])); }
+        // a metric series — the last 8 values as mini bars: height — a number 0…100 from the page's normalization by the series min…max
+        // (all equal — 100), only the computed number goes into style; value and date — in title as text
+        for (const [name, pts] of Object.entries(r.series ?? {})) { const v8 = (pts ?? []).slice(-8), nums = v8.map((p) => Number(p.value)).filter(Number.isFinite);
+            if (!nums.length) continue; const mn = Math.min(...nums), mx = Math.max(...nums);
+            el.append(h("div", { class: "qm th" }, name, " ", h("span", { class: "spark" }, ...v8.map((p) => { const v = Number(p.value), n = Number.isFinite(v) ? (mx === mn ? 100 : clamp(Math.round(((v - mn) / (mx - mn)) * 100), 0, 100)) : 0;
+                return h("span", { class: "sb", style: `height:${n}%`, title: `${fmtS(String(p.at).slice(0, 10))} · ${p.value}` }); })))); }
+        // an open one: state badge (pilotBadge) + check date; on pause — instead of it the reason "<why>" with class paused
+        // (overdue is not counted; the previous date — in the badge tooltip and here)
+        if (r.state === "open") el.append(h("div", { class: "qm" }, pilotBadge(r), paused
+            ? [" ", h("span", { class: "paused", title: `paused since ${fmtS(String(r.paused.since ?? "").slice(0, 16))} · check ${r.next ? pilotNextText(r.next) : "waits for a decision"} is not counted` }, r.paused.why ?? "no reason")]
+            : r.next ? [" ", h("b", {}, "next check: "), h("span", {}, pilotNextText(r.next))] : null));
+        if (r.criterion) el.append(h("div", { class: "qm" }, h("b", {}, "criterion: "), mdInline(r.criterion, view)));
+        if (r.from) el.append(h("div", { class: "qm" }, h("b", {}, "continuation of pilot "), toPilot(r.from)));
+        for (const c of r.checks ?? []) el.append(h("div", { class: "pch" }, h("div", { class: "qm" }, h("b", {}, `check ${fmtS(c.at)}: `), mdInline(c.text ?? "", view)),
+            h("div", { class: "qm" }, `next: ${c.next ? pilotNextText(c.next) : "waits for a decision"} · `, who(c))));
+        // amends: "amend <date> (<who>): <fields> — <why>", values after the amend (where and criterion — inline markdown, as h() text)
+        for (const a of r.amends ?? []) { const F = a.fields ?? {}, fs = [];
+            if (F.where != null) fs.push(["where: ", mdInline(F.where, view, null, 220)]);
+            if (F.criterion != null) fs.push(["criterion: ", mdInline(F.criterion, view, null, 220)]);
+            if (F.target != null) fs.push([`target ${coverageInt(F.target)}${F.unit != null ? ` ${F.unit}` : ""}`]);
+            if (F.thresholds?.length) fs.push(["thresholds: " + F.thresholds.map((t) => `${t.metric} ${pilotOp(t.op)} ${t.value}`).join(", ")]);
+            el.append(h("div", { class: "qm qamp" }, h("b", {}, `amend ${fmtS(a.at)}`), " (", who(a), "): ", ...fs.flatMap((p, n) => (n ? [", ", ...p] : p)),
+                a.why ? [" — «", mdInline(a.why, view, null, 220), "»"] : null)); }
+        if (r.end) el.append(h("div", { class: "qa" }, h("b", {}, `${PILOT_STATE[r.state] ?? r.state} ${fmtS(r.end.at)}${r.end.why ? ": " : ""}`), r.end.why ? mdInline(r.end.why, view) : null,
+            r.end.to ? h("span", {}, " → ", toPilot(r.end.to)) : null, h("div", { class: "qm" }, who(r.end))));
+        // reopened: "reopened <date> → P-m" with a link to the continuation card (the same tab navigation as "continuation")
+        if (r.reopened) el.append(h("div", { class: "qa" }, h("b", {}, `reopened ${fmtS(r.reopened.at)} → `), toPilot(r.reopened.to),
+            r.reopened.why ? h("span", {}, ": ", mdInline(r.reopened.why, view)) : null));
+        // ── actions from the page: card buttons and forms by the pilot's can (write — PLAN_WRITE; the build file has none — no buttons either) ──
+        if (writer) {
+            if (can.check) { const d = det(r, "check", "check"),
+                txt = field(r, "ctext", "textarea", { placeholder: "result (markdown, required)", rows: "2" }),
+                nx = field(r, "cnext", "input", { placeholder: "next check — 2026-12-20 or 2026-12-20 10:00; empty — «waits for a decision»" }),
+                cv = field(r, "ccov", "input", { placeholder: "coverage — an integer or k/n (537/1699)" }),
+                mt = field(r, "cmet", "textarea", { placeholder: "metrics one per line: name=number (errors=0)", rows: "2" });
+                d.append(h("div", { class: "qx" }, txt), h("div", { class: "qx" }, nx), h("div", { class: "qx" }, cv), h("div", { class: "qx" }, mt),
+                    h("div", { class: "qx" }, btn(r, "check", "Record the check", () => {
+                        if (!need(r, "check — result", txt.value)) return;
+                        const body = { text: txt.value.trim() };
+                        if (nx.value.trim()) body.next = nx.value.trim();
+                        const cov = cv.value.trim();
+                        if (cov) { const m = /^(\d+)\s*\/\s*(\d+)$/.exec(cov), n = m ? null : pNum(cov);
+                            if (m) { body.covered = Number(m[1]); body.total = Number(m[2]); }
+                            else if (n != null && Number.isInteger(n) && n >= 0) body.covered = n;
+                            else { errs.set(r.id, "coverage: an integer ≥ 0 or k/n"); rerender(); return; } }
+                        if (mt.value.trim()) { const mm = pMetrics(mt.value);
+                            if (!mm?.length) { errs.set(r.id, "metrics: a line «name=number», the number is finite"); rerender(); return; }
+                            body.metrics = mm; }
+                        act(r, "check", body); })));
+                el.append(d); }
+            if (can.pause) { const d = det(r, "pause", "pause"), why = field(r, "pwhy", "input", { placeholder: "why paused (required)" });
+                d.append(h("div", { class: "qx" }, "why", why, btn(r, "pause", "Pause", () => {
+                    if (!need(r, "pause — reason", why.value)) return; act(r, "pause", { why: why.value.trim() }); })));
+                el.append(d); }
+            if (can.resume) { const d = det(r, "resume", "resume"),
+                nx = field(r, "rnext", "input", { placeholder: "next check (required) — 2026-12-20 or 2026-12-20 10:00" }),
+                why = field(r, "rwhy", "input", { placeholder: "why (optional)" });
+                d.append(h("div", { class: "qx" }, "check", nx, "why", why, btn(r, "resume", "Resume", () => {
+                    if (!need(r, "resume — next check", nx.value)) return;
+                    act(r, "resume", { next: nx.value.trim(), ...(why.value.trim() ? { why: why.value.trim() } : {}) }); })));
+                el.append(d); }
+            if (can.next) { const d = det(r, "next", "reschedule"),
+                nx = field(r, "nnext", "input", { placeholder: "new check (required) — 2026-12-20 or 2026-12-20 10:00" }),
+                why = field(r, "nwhy", "input", { placeholder: "why rescheduled (required)" });
+                d.append(h("div", { class: "qx" }, "check", nx, "why", why, btn(r, "next", "Reschedule", () => {
+                    if (!need(r, "reschedule — check", nx.value) || !need(r, "reschedule — reason", why.value)) return;
+                    act(r, "next", { next: nx.value.trim(), why: why.value.trim() }); })));
+                el.append(d); }
+            if (can.amend) { const d = det(r, "amend", "amend"),
+                w = field(r, "awhere", "input", { placeholder: "where — new value (optional)" }),
+                c = field(r, "acrit", "input", { placeholder: "criterion — new value (optional)" }),
+                tg = field(r, "atarget", "input", { placeholder: "target — an integer ≥ 1" }), un = field(r, "aunit", "input", { placeholder: "unit (hosts)" }),
+                th = field(r, "athr", "textarea", { placeholder: "thresholds one per line, set all of them (errors<=0)", rows: "2" }),
+                wy = field(r, "awhy", "input", { placeholder: "why amend (required)" });
+                d.append(h("div", { class: "qx" }, "where", w), h("div", { class: "qx" }, "criterion", c),
+                    h("div", { class: "qx" }, "target", tg, "unit", un), h("div", { class: "qx" }, th),
+                    h("div", { class: "qx" }, "reason", wy, btn(r, "amend", "Amend", () => {
+                        if (!need(r, "amend — reason", wy.value)) return;
+                        const body = { why: wy.value.trim() };
+                        if (w.value.trim()) body.where = w.value.trim();
+                        if (c.value.trim()) body.criterion = c.value.trim();
+                        const tv = tg.value.trim(), uv = un.value.trim();
+                        if (tv || uv) { const t = pNum(tv);
+                            if (t == null || !Number.isInteger(t) || t < 1 || !uv) { errs.set(r.id, "target — an integer ≥ 1, paired with a unit"); rerender(); return; }
+                            body.target = t; body.unit = uv; }
+                        if (th.value.trim()) { const t = pThresh(th.value);
+                            if (!t?.length) { errs.set(r.id, "thresholds: a line «name<=number», operators = < <= > >= (name — letters, digits, _ . -)"); rerender(); return; }
+                            body.thresholds = t; }
+                        if (body.where == null && body.criterion == null && body.target == null && body.thresholds == null) { errs.set(r.id, "amend: at least one field is needed"); rerender(); return; }
+                        act(r, "amend", body); })));
+                el.append(d); }
+            if (can.close) { const d = det(r, "close", "outcome: accept · roll back · extend"),
+                aw = field(r, "cawhy", "input", { placeholder: "accept — result (required)" }),
+                rw = field(r, "crwhy", "input", { placeholder: "roll back — reason (required)" }),
+                xt = field(r, "extitle", "input", { placeholder: "extend — title of the continuation (required)" }),
+                xw = field(r, "exwhere", "input", { placeholder: "extend — where (empty — the previous one)" }),
+                xn = field(r, "exnext", "input", { placeholder: "extend — next check (empty — the previous one)" });
+                d.append(h("div", { class: "qx" }, aw, btn(r, "accept", "Accept", () => {
+                    if (!need(r, "accept — result", aw.value)) return; act(r, "close", { outcome: "accept", why: aw.value.trim() }); })),
+                    h("div", { class: "qx" }, rw, btn(r, "rollback", "Roll back", () => {
+                        if (!need(r, "roll back — reason", rw.value)) return; act(r, "close", { outcome: "rollback", why: rw.value.trim() }); })),
+                    h("div", { class: "qx" }, xt), h("div", { class: "qx" }, xw, xn),
+                    h("div", { class: "qx" }, btn(r, "extend", "Extend", () => {
+                        if (!need(r, "extend — title of the continuation", xt.value)) return;
+                        act(r, "close", { outcome: "extend", title: xt.value.trim(), ...(xw.value.trim() ? { where: xw.value.trim() } : {}), ...(xn.value.trim() ? { next: xn.value.trim() } : {}) }); })));
+                el.append(d); }
+            if (can.reopen) { const d = det(r, "reopen", "reopen"),
+                wy = field(r, "owhy", "input", { placeholder: "why reopen (required)" }),
+                nx = field(r, "onext", "input", { placeholder: "check of the continuation (empty — the previous one)" });
+                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reopen", "Reopen", () => {
+                    if (!need(r, "reopen — reason", wy.value)) return;
+                    act(r, "reopen", { why: wy.value.trim(), ...(nx.value.trim() ? { next: nx.value.trim() } : {}) }); })),
+                    h("div", { class: "qx" }, "check", nx));
+                el.append(d); }
+        }
+        if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
+        return el;
+    };
+    const mine = rows.filter((r) => pTabOf(r) === tab);
+    box.append(...mine.map(card));
+    if (!mine.length) box.append(h("div", { class: "sub" }, tab === "open" ? "no open pilots" : "no closed pilots"));
+    work.append(box);
+    mount(container, root, state);
+    // navigation by a link to a pilot (#p-<plan>-<n>): scroll to it after the first render
+    if (!state.pScrolled && typeof location !== "undefined" && location.hash.startsWith("#p-")) { state.pScrolled = true; let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById(id)?.scrollIntoView(); }
+}
+
+// "Goals": four tabs by state — "Set" (?state=set, by number,
+// default), "Paused" (?state=paused), "Reached" (?state=reached), "Cancelled" (?state=cancelled). Card: id, title
+// and "why", "metric <cur> <unit>" with the real percentage and a bar base → now → goal (the width is clamped 0…100 only for drawing — the core does
+// not clamp pct, it may be negative and >100), "base (dd.mm) → goal", "measured dd.mm", "no measurement N d", "due dd.mm, on track/behind",
+// sparkline of measurements, linked stages (click — the stage panel, as in "Pilots"), owner, amends and state history. Write — PLAN_WRITE,
+// like "Pilots": a measurement, amending the measure, state transitions (reached/cancelled/pause/resume/reopen — by can and the owner),
+// link/unlink a stage; "reached" — only when the last measurement got to the goal (can.reach). The build file has no PLAN_WRITE — no forms either
+const gAnchor = (r) => `g-${r.n}`;
+// goal states: state words — in the card header, the result line and the transition form
+const GS = { set: "set", paused: "paused", reached: "reached", cancelled: "cancelled" };
+const gTabOf = (r) => (r.state === "paused" || r.state === "reached" || r.state === "cancelled" ? r.state : "set");
+function gHref(view, patch = {}, tab = null) {
+    const st = "state" in patch ? patch.state : tab;
+    return `${B(view)}/goals${st === "paused" || st === "reached" || st === "cancelled" ? `?state=${st}` : ""}`;
+}
+function gTabFrom(rows) {
+    let want = null, hash = "";
+    try { want = new URLSearchParams(location.search).get("state"); hash = decodeURIComponent(location.hash.slice(1)); } catch { /* build file, broken address — default */ }
+    const target = hash.startsWith("g-") ? rows.find((r) => gAnchor(r) === hash) : null;
+    if (target) return gTabOf(target);
+    return want === "paused" || want === "reached" || want === "cancelled" ? want : "set";
+}
+// "N[/M]" from a form (the same parsing as oNum in the cli): the decimal sign — dot or comma, the denominator — only together with a number
+const gNum = (t) => { const m = /^(-?\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?$/.exec(String(t ?? "").trim().replace(",", "."));
+    return m ? { value: Number(m[1]), ...(m[2] != null ? { total: Number(m[2]) } : {}) } : null; };
+const gVal = (v, t) => `${coverageInt(v)}${t != null ? `/${coverageInt(t)}` : ""}`;
+const gPct = (p) => `${Number(p).toFixed(1)} %`;
+const gDm = (x) => fmtS(String(x ?? "").slice(0, 10));
+// description of a measure amend — the same lines as in the cli (plan.mjs oAmendDesc): the set fields in one line
+const gAmendDesc = (f = {}) => [f.title != null ? `title → ${f.title}` : null, f.why !== undefined ? (f.why == null ? "why removed" : `why → ${f.why}`) : null,
+    f.unit !== undefined ? (f.unit == null ? "unit removed" : `unit → ${f.unit}`) : null, f.base != null ? `base ${gVal(f.base, f.base_total)}` : null,
+    f.base_at !== undefined ? `base as of ${f.base_at ?? "—"}` : null, f.target != null ? `goal ${gVal(f.target, f.target_total)}` : null,
+    f.due !== undefined ? `due ${f.due ?? "—"}` : null, f.every != null ? `measure every ${f.every} d` : null].filter(Boolean).join(" · ") || "—";
+// the bar base → now → goal and the sparkline — SVG through s(): computed numbers go into attributes (pct for the width is clamped, series points —
+// min…max normalization per page, all equal — the middle), there are no text nodes from data in the markup
+const gBar = (pct) => { const n = Number(pct), w = Number.isFinite(n) ? clamp(n, 0, 100) : 0;
+    // s() takes only text as the third argument: SVG child elements — through append
+    const bar = s("svg", { class: "gbar", viewBox: "0 0 100 4", preserveAspectRatio: "none", role: "img", "aria-label": `progress ${gPct(pct)}` });
+    bar.append(s("rect", { class: "gbg", width: 100, height: 4, rx: 2 }), s("rect", { class: "gfg", width: w, height: 4, rx: 2 }));
+    return bar; };
+const gSpark = (pts) => { const nums = pts.map((p) => (p.total != null && p.total ? p.value / p.total : p.value)),
+    mn = Math.min(...nums), mx = Math.max(...nums),
+    xy = nums.map((v, i) => `${nums.length === 1 ? 50 : (i / (nums.length - 1)) * 100},${22 - (mx === mn ? 11 : ((v - mn) / (mx - mn)) * 20)}`).join(" ");
+    const svg = s("svg", { class: "gspark", viewBox: "0 0 100 24", preserveAspectRatio: "none", role: "img", "aria-label": `measurement series: ${pts.length}` });
+    svg.append(s("polyline", { points: xy }), s("title", {}, `last measurement ${gDm(pts[pts.length - 1].at)} · ${gVal(pts[pts.length - 1].value, pts[pts.length - 1].total)}`));
+    return svg; };
+export function renderGoals(container, view, state = {}) {
+    const { root, work, stage: pane } = page(view, state);
+    const rows = view.rows ?? [];
+    const tab = (state.gtab ??= gTabFrom(rows));
+    const cnt = { set: 0, paused: 0, reached: 0, cancelled: 0 };
+    for (const r of rows) cnt[gTabOf(r)]++;
+    const drafts = (state.gd ??= new Map()), errs = (state.gerr ??= new Map()), busy = (state.gbusy ??= new Set()), more = (state.gmore ??= new Set());
+    const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
+    const rerender = () => renderGoals(container, view, state);
+    const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
+    state.panelRerender = panel ? rerender : null;
+    work.append(h("div", { class: "top" }, h("h1", {}, "Goals"),
+        h("span", { class: "m" }, `set ${cnt.set} · paused ${cnt.paused} · reached ${cnt.reached} · cancelled ${cnt.cancelled} · goals above plans: base → now → goal`),
+        writer ? h("span", { class: "m", title: "forms in the card — by rights on the goal" }, "measurement, amend, states and stage links — right here")
+            : h("span", { class: "m", title: "build file and a page without writes" }, "measurement and amend — with the plan measure / plan goal set commands")));
+    const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: gHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
+    work.append(h("nav", { class: "qtabs", "aria-label": "goal tabs" },
+        tabLink("set", "Set", cnt.set), tabLink("paused", "Paused", cnt.paused), tabLink("reached", "Reached", cnt.reached), tabLink("cancelled", "Cancelled", cnt.cancelled)));
+    const box = h("div", { class: "qs", "data-keep": "list" });
+    const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
+    // write (like "Pilots"): the REST route of the goal operation, the server's answer — an error at the card; after success — the goal's drafts are wiped,
+    // the screen is refreshed (state.refresh reloads the view). route — for operations with another name in the url (a measurement goes to /points)
+    const act = async (r, op, body, route = op) => {
+        if (busy.has(r.id)) return;
+        busy.add(r.id); errs.delete(r.id); rerender();
+        try {
+            await writer(`/api/outcomes/${encodeURIComponent(r.id)}/${route}`, body);
+            for (const k of [...drafts.keys()]) if (k.startsWith(`${r.id}\n`)) drafts.delete(k);
+        } catch (e) { errs.set(r.id, String(e?.message ?? e)); }
+        busy.delete(r.id); rerender(); state.refresh?.();
+    };
+    const field = (r, k, tag, attrs = {}) => {
+        const n = h(tag, { ...attrs, disabled: busy.has(r.id) ? "" : null, "data-keep": `g:${r.id}:${k}`, "data-pk": `${r.id}:${k}` });
+        n.value = drafts.get(`${r.id}\n${k}`) ?? "";
+        n.addEventListener("input", () => drafts.set(`${r.id}\n${k}`, n.value));
+        return n;
+    };
+    const det = (r, op, title) => {
+        const key = `${r.id}:${op}`, d = h("details", { class: "qmore", "data-op": op, open: more.has(key) ? "" : null }, h("summary", {}, title));
+        d.addEventListener("toggle", () => { if (d.open) more.add(key); else more.delete(key); });
+        return d;
+    };
+    const btn = (r, op, label, onclick) => h("button", { class: "tb", type: "button", "data-act": op, disabled: busy.has(r.id) ? "" : null, onclick }, label);
+    const need = (r, what, v) => { if (!String(v ?? "").trim()) { errs.set(r.id, `${what}: must be filled in`); rerender(); return false; } return true; };
+    const dateFld = (r, what, v) => { if (v && !isDate(v)) { errs.set(r.id, `${what}: date YYYY-MM-DD`); rerender(); return false; } return true; };
+    const card = (r) => {
+        const can = writer ? r.can ?? {} : {};
+        const last = r.points.length ? r.points[r.points.length - 1] : null;
+        const el = h("article", { class: `qc gc ${r.state}`, id: gAnchor(r), "data-g": r.id },
+            h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id),
+                h("span", {}, `created ${gDm(r.at)}`), h("span", {}, "owner ", who(r.owner)),
+                // goal states: the state chip in the header; for a set goal — if the last measurement already got to the goal, a hint to mark it
+                h("span", { class: "to" }, r.state === "reached" || r.state === "paused" || r.state === "cancelled" ? h("span", { class: `gstate gs-${r.state}` }, `${GS[r.state]} ${gDm(r.stateAt?.at)}`)
+                    : r.reached ? h("span", { class: "greached", title: "the last measurement reached the goal — it can be marked reached" }, `measurement reached the goal ${gDm(r.reached.at)}`) : null)),
+            r.title ? h("div", { class: "qt" }, r.title) : null,
+            r.why ? h("div", { class: "qm" }, h("b", {}, "why: "), r.why) : null,
+            h("div", { class: "qm" }, h("b", {}, `${r.metric}: `), h("span", { class: "gpct" }, `${gVal(r.cur, r.cur_total)}${r.unit ? ` ${r.unit}` : ""}`),
+                " · ", h("span", { class: "gpct" }, gPct(r.pct))),
+            h("div", { class: "qm" }, gBar(r.pct)),
+            h("div", { class: "qm" }, `base ${gVal(r.base, r.base_total)}${r.base_at ? ` (${gDm(r.base_at)})` : ""} → goal ${gVal(r.target, r.target_total)} · `,
+                r.better === "more" ? "the metric rises to the goal" : "the metric falls to the goal", ` · measure every ${r.every} d`),
+            // goal states: "no measurement" and "behind" — about a set goal (a paused goal is not hanging)
+            h("div", { class: "qm" }, "measured ", h("b", {}, gDm(last ? last.at : r.at)),
+                r.due ? [" · due ", h("b", {}, gDm(r.due)), ...(r.state === "set" ? [", ", r.late || r.onTrack === false ? h("span", { class: "late" }, "behind") : "on track"] : [])] : null, // h() unfolds one level — nested only by spread
+                r.stale != null && r.state === "set" ? [" · ", h("span", { class: "stale" }, `no measurement ${r.stale} d`)] : null));
+        if (r.points.length) el.append(h("div", { class: "qm" }, "measurements: ", gSpark(r.points.slice(-30))));
+        // goal units: the card of a list goal — "remaining N" (unit key, title, stage as a link —
+        // a click opens the stage panel in this same screen, as for linked stages; "no stage" highlighted), folded "done K"
+        // and "skipped S" (reason and date), the line "shift over a day" with keys in details. The owner (can.skip) — for each todo unit
+        // "skip" with a required reason, for a skipped one — "restore" (write — PLAN_WRITE, like the other card forms)
+        if (r.units) { const u = r.units;
+            el.append(h("div", { class: "qm qgu" }, h("b", {}, `remaining ${u.done + u.todo.length}:`)));
+            for (const t of u.todo) { const [plan, ...ks] = String(t.item?.id ?? "").split("/"), key = ks.join("/");
+                const row = h("div", { class: "qm gu", "data-gu": t.key }, h("code", {}, t.key), t.title ? ` — ${t.title}` : null, " · ",
+                    !t.item ? h("span", { class: "gunone" }, "no stage")
+                        : t.item.hidden ? h("span", { class: "miss" }, "stage hidden (the plan is not visible to you)")
+                        : t.item.removed ? h("code", { title: "stage removed" }, t.item.id)
+                        : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: t.item.title ?? t.item.id, onclick: panel ? panelClick(panel, plan, key) : null }, t.item.id),
+                    t.item && !t.item.hidden && !t.item.removed && t.item.title ? ` — ${t.item.title}` : null,
+                    t.item?.status ? ` · ${STATUS[t.item.status]?.label ?? t.item.status}` : null);
+                if (can.skip) { const d = det(r, `skip:${t.key}`, "skip"), wy = field(r, `swhy:${t.key}`, "input", { placeholder: "why you skip it (required)" });
+                    d.append(h("div", { class: "qx" }, "reason", wy, btn(r, `skip:${t.key}`, "Skip", () => {
+                        if (!need(r, "skip — reason", wy.value)) return;
+                        act(r, "skip", { key: t.key, why: wy.value.trim() }); })));
+                    row.append(d); }
+                el.append(row); }
+            if (u.doneList.length) { const d = h("details", { class: "qmore", "data-op": "done-list" }, h("summary", {}, `done ${u.doneList.length}`));
+                for (const x of u.doneList) d.append(h("div", { class: "qm gu gdone", "data-gud": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null));
+                el.append(d); }
+            if (u.skipped.length) { const d = h("details", { class: "qmore", "data-op": "skipped" }, h("summary", {}, `skipped ${u.skipped.length}`));
+                for (const x of u.skipped) { const row = h("div", { class: "qm gu gskip", "data-gus": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null,
+                    ` — «${x.why ?? "no reason"}» · skipped ${gDm(x.at)}`);
+                    if (can.skip) row.append(btn(r, `unskip:${x.key}`, "Restore", () => act(r, "unskip", { key: x.key })));
+                    d.append(row); }
+                el.append(d); }
+            if (u.shift) { const sh = u.shift;
+                el.append(h("div", { class: "qm gsh" }, h("b", {}, "shift over a day: "),
+                    `+${sh.done.length} done · −${sh.back.length} returned · +${sh.added.length} new · −${sh.removed.length} gone`, ` · against ${gDm(sh.since)}`));
+                const d = h("details", { class: "qmore", "data-op": "shift" }, h("summary", {}, "shift keys"));
+                for (const [w, arr] of [["done", sh.done], ["returned", sh.back], ["new", sh.added], ["gone", sh.removed]])
+                    d.append(h("div", { class: "qm" }, h("b", {}, `${w} (${arr.length}): `), arr.map((x) => `${x.key}${x.title ? ` — ${x.title}` : ""}`).join(", ") || "—"));
+                el.append(d); } }
+        for (const it of r.items) { const [plan, ...ks] = String(it.id ?? "").split("/"), key = ks.join("/");
+            el.append(h("div", { class: "qm" }, h("b", {}, "stage: "),
+                it.hidden ? h("span", { class: "miss" }, "hidden (the plan is not visible to you)")
+                    : it.removed ? h("code", { title: "stage removed" }, it.id)
+                    : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, plan, key) : null }, it.id),
+                !it.hidden && !it.removed && it.title ? ` — ${it.title}` : null,
+                it.status ? ` · ${STATUS[it.status]?.label ?? it.status}` : null, it.end ? ` · by ${gDm(it.end)}` : null)); }
+        if (r.amends?.length) { const d = h("details", { class: "qmore" }, h("summary", {}, `amends (${r.amends.length})`));
+            for (const a of r.amends) d.append(h("div", { class: "qm qamp" }, h("b", {}, `amend ${gDm(a.at)}`), " (", who(a), "): ", gAmendDesc(a.fields), a.why ? ` — «${a.why}»` : null));
+            el.append(d); }
+        // goal states: the transition line — for any state except set (text — only as text nodes, XSS-safe)
+        if (r.state && r.state !== "set" && r.stateAt)
+            el.append(h("div", { class: "qa" }, h("b", {}, `${GS[r.state] ?? r.state} ${gDm(r.stateAt.at)}${r.stateAt.why ? ": " : ""}`), r.stateAt.why ?? null));
+        // state history — the same fold as amends (the first record — creation)
+        if ((r.states?.length ?? 0) > 1) { const d = h("details", { class: "qmore" }, h("summary", {}, `states (${r.states.length})`));
+            for (const e of r.states) d.append(h("div", { class: "qm gst" }, h("b", {}, `${GS[e.state] ?? e.state} ${gDm(e.at)}`), " (", who(e), ")", e.why ? ` — «${e.why}»` : null));
+            el.append(d); }
+        // ── actions from the page: card forms by the goal's can (write — PLAN_WRITE; the build file has none — no forms either) ──
+        if (writer) {
+            if (can.measure) { const d = det(r, "measure", "measurement"),
+                v = field(r, "mval", "input", { placeholder: "value: 295 or a share 10/21 (required)" }),
+                src = field(r, "msrc", "input", { placeholder: "measurement source (required): logs, a report…" }),
+                at = field(r, "mat", "input", { placeholder: "measurement date (optional) — 2026-11-20" });
+                d.append(h("div", { class: "qx" }, v, src), h("div", { class: "qx" }, at, btn(r, "measure", "Record the measurement", () => {
+                    const val = gNum(v.value);
+                    if (!val) { errs.set(r.id, "measurement: a number N or a share N/M (decimal sign — dot or comma)"); rerender(); return; }
+                    if (!need(r, "measurement — source", src.value)) return;
+                    const x = at.value.trim();
+                    if (x && !dateFld(r, "measurement date", x)) return;
+                    act(r, "measure", { value: val.value, ...(val.total != null ? { total: val.total } : {}), ...(x ? { at: x } : {}), source: src.value.trim() }, "points"); })));
+                el.append(d); }
+            if (can.amend) { const d = det(r, "amend", "amend the measure"),
+                tt = field(r, "atitle", "input", { placeholder: "title (optional)" }),
+                wy = field(r, "awhy", "input", { placeholder: "why the goal (optional)" }),
+                un = field(r, "aunit", "input", { placeholder: "unit (optional)" }),
+                b = field(r, "abase", "input", { placeholder: "base: N or N/M (optional)" }),
+                tg = field(r, "atarget", "input", { placeholder: "goal: N or N/M (optional)" }),
+                du = field(r, "adue", "input", { placeholder: "due — 2026-12-01 (optional)" }),
+                ev = field(r, "aevery", "input", { placeholder: "measure every N d (optional)" }),
+                rs = field(r, "areason", "input", { placeholder: "reason for the amend (required)" });
+                d.append(h("div", { class: "qx" }, "title", tt), h("div", { class: "qx" }, "why", wy, "unit", un),
+                    h("div", { class: "qx" }, "base", b, "goal", tg), h("div", { class: "qx" }, "due", du, "every", ev),
+                    h("div", { class: "qx" }, "reason", rs, btn(r, "amend", "Amend", () => {
+                        if (!need(r, "amend — reason", rs.value)) return;
+                        const body = { reason: rs.value.trim() };
+                        if (tt.value.trim()) body.title = tt.value.trim();
+                        if (wy.value.trim()) body.why = wy.value.trim();
+                        if (un.value.trim()) body.unit = un.value.trim();
+                        if (b.value.trim()) { const x = gNum(b.value); if (!x) { errs.set(r.id, "base: a number N or a share N/M"); rerender(); return; } body.base = x.value; if (x.total != null) body.base_total = x.total; }
+                        if (tg.value.trim()) { const x = gNum(tg.value); if (!x) { errs.set(r.id, "goal: a number N or a share N/M"); rerender(); return; } body.target = x.value; if (x.total != null) body.target_total = x.total; }
+                        if (du.value.trim()) { const x = du.value.trim(); if (!dateFld(r, "due", x)) return; body.due = x; }
+                        if (ev.value.trim()) { const x = Number(ev.value.trim());
+                            if (!Number.isInteger(x) || x < 1 || x > 366) { errs.set(r.id, "every: an integer 1…366"); rerender(); return; }
+                            body.every = x; }
+                        act(r, "amend", body); })));
+                el.append(d); }
+            // goal states: state transitions — by can (reached — only when the last measurement got
+            // to the goal; pause — for a set goal; resume — for a paused goal; reopen — for a reached or cancelled one)
+            if (can.reach) { const d = det(r, "reach", "goal reached"), wy = field(r, "gwhy", "input", { placeholder: "why we count it reached (optional)" });
+                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reach", "Mark reached", () => act(r, "reach", wy.value.trim() ? { why: wy.value.trim() } : {}))));
+                el.append(d); }
+            if (can.pause) { const d = det(r, "pause", "pause"), wy = field(r, "pwhy", "input", { placeholder: "why pause and when to come back (required)" });
+                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "pause", "Pause", () => {
+                    if (!need(r, "pause — reason", wy.value)) return; act(r, "pause", { why: wy.value.trim() }); })));
+                el.append(d); }
+            if (can.resume) { const d = det(r, "resume", "resume"), du = field(r, "sdu", "input", { placeholder: "new due date — 2026-12-01 (optional)" }), wy = field(r, "swhy", "input", { placeholder: "why you come back (optional)" });
+                d.append(h("div", { class: "qx" }, "due", du, "reason", wy, btn(r, "resume", "Back to work", () => {
+                    const x = du.value.trim();
+                    if (x && !dateFld(r, "new due date", x)) return;
+                    act(r, "resume", { ...(x ? { due: x } : {}), ...(wy.value.trim() ? { why: wy.value.trim() } : {}) }); })));
+                el.append(d); }
+            if (can.cancel) { const d = det(r, "cancel", "cancel the goal"), wy = field(r, "cwhy", "input", { placeholder: "why the goal is no longer needed (required)" });
+                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "cancel", "Cancel", () => {
+                    if (!need(r, "cancel — reason", wy.value)) return; act(r, "cancel", { why: wy.value.trim() }); })));
+                el.append(d); }
+            if (can.reopen) { const d = det(r, "reopen", "return to the goal"), wy = field(r, "owhy", "input", { placeholder: "why you come back (required)" });
+                d.append(h("div", { class: "qx" }, "reason", wy, btn(r, "reopen", "Reopen", () => {
+                    if (!need(r, "reopen — reason", wy.value)) return; act(r, "reopen", { why: wy.value.trim() }); })));
+                el.append(d); }
+            if (can.link) { const d = det(r, "link", "link a stage"), it = field(r, "litem", "input", { placeholder: "stage — <plan>/<key> (required)" });
+                d.append(h("div", { class: "qx" }, "stage", it, btn(r, "link", "Link the stage", () => {
+                    const x = it.value.trim();
+                    if (!x.includes("/")) { errs.set(r.id, "stage: address «<plan>/<key>»"); rerender(); return; }
+                    act(r, "link", { item: x }); })));
+                el.append(d);
+                const d2 = det(r, "unlink", "unlink a stage"),
+                    it2 = field(r, "uitem", "input", { placeholder: "stage — <plan>/<key> (required)" }),
+                    wy2 = field(r, "uwhy", "input", { placeholder: "why you unlink it (optional)" });
+                d2.append(h("div", { class: "qx" }, "stage", it2, "why", wy2, btn(r, "unlink", "Unlink the stage", () => {
+                    const x = it2.value.trim();
+                    if (!x.includes("/")) { errs.set(r.id, "stage: address «<plan>/<key>»"); rerender(); return; }
+                    act(r, "unlink", { item: x, ...(wy2.value.trim() ? { why: wy2.value.trim() } : {}) }); })));
+                el.append(d2); }
+        }
+        if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
+        return el;
+    };
+    const mine = rows.filter((r) => gTabOf(r) === tab);
+    box.append(...mine.map(card));
+    const GEMPTY = { set: "no set goals", paused: "no paused goals", reached: "no reached goals", cancelled: "no cancelled goals" };
+    if (!mine.length) box.append(h("div", { class: "sub" }, GEMPTY[tab] ?? "no goals"));
+    work.append(box);
+    mount(container, root, state);
+    // navigation by a link to a goal (#g-<n>): scroll to it after the first render
+    if (!state.gScrolled && typeof location !== "undefined" && location.hash.startsWith("#g-")) { state.gScrolled = true; let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById(id)?.scrollIntoView(); }
+}
