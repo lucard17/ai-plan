@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"; root="$(cd "$here/.." && pwd)"; P="$root/
 # the run directory is removed on any exit (tmpfs: moving it to /tmp/rm used to pile up gigabytes of memory); PLAN_TEST_KEEP=1 keeps it
 . "$here/lib/tmpdir.sh"; plan_tmpdir; T="$PLAN_TEST_T"
 # ── the regression base is Postgres: the run's base is its own PG database made from a template (once
-# per run, the schema by plan migrate), all bases are dropped from the server on any exit (hook in tmpdir.sh). PLAN_TEST_PG_URL
+# per run, the schema by aiplan migrate), all bases are dropped from the server on any exit (hook in tmpdir.sh). PLAN_TEST_PG_URL
 # is required; PLAN_TEST_ENGINE is the old switch: only pg is allowed (or unset) ──
 case "${PLAN_TEST_ENGINE:-pg}" in pg) ;; *) echo "PLAN_TEST_ENGINE=$PLAN_TEST_ENGINE — the regression engine is pg only" >&2; exit 1 ;; esac
 if [ -z "${PLAN_TEST_PG_URL:-}" ]; then echo "plan.test: PLAN_TEST_PG_URL is required (postgres://…/postgres)" >&2; exit 1; fi
@@ -79,12 +79,12 @@ try {
     return 0
 }
 plan_tmpdir_hook() { plan_pg_cleanup || echo "plan.test: ⚠️ not all run bases were removed from the server" >&2; }
-# one template per run: a base from template0, the schema by plan migrate (a name with the pid: parallel runs do not get in each other's way)
+# one template per run: a base from template0, the schema by aiplan migrate (a name with the pid: parallel runs do not get in each other's way)
 PG_T="plan_tmpl_$$"
 node "$here/lib/pgdb.mjs" createdb "$PLAN_TEST_PG_URL" "$PG_T" template0 || exit 1
 printf '%s\n' "$PG_T" >> "$T/pgdbs"
 PLAN_PG_URL="$(node "$here/lib/pgdb.mjs" url "$PLAN_TEST_PG_URL" "$PG_T")" "$P" migrate >/dev/null \
-    || { echo "plan.test: plan migrate on the template $PG_T failed" >&2; plan_tmpdir_hook; exit 1; }
+    || { echo "plan.test: aiplan migrate on the template $PG_T failed" >&2; plan_tmpdir_hook; exit 1; }
 export PLAN_DB="$(newdb plan)"
 # hermetic: the server is only an explicit PLAN_URL in the "two places" checks (the environment wins over $XDG_CONFIG_HOME/aiplan/env); the token is in the temporary directory
 umask 077 # personal cache directories (XDG_RUNTIME_DIR) are 0700, as in real life
@@ -117,7 +117,7 @@ ready() { local port="$1" pid="$2" what="$3" n; for n in $(seq 100); do (exec 3<
 ev() { "$P" sql "select count(*) n from my_events" | grep -oE '│ [0-9]+ +│ [0-9]+' | awk '{print $4}'; }
 expect "import"                    "stages 4, events 2"  "$P" import "$root/src/example/plan.json" --events "$root/src/example/events.jsonl" --plan ex
 expect "check clean"               "ok"                   "$P" check
-"$P" add nn A "no context" 1 2>&1 | grep -q "no context: plan describe" && ok "add without --note: a warning" || bad "add without context is silent"
+"$P" add nn A "no context" 1 2>&1 | grep -q "no context: aiplan describe" && ok "add without --note: a warning" || bad "add without context is silent"
 expect "check: stage without context" "nn: no context"   "$P" check
 "$P" rm nn >/dev/null
 expect "ls: goal on the critical path" "● c"              "$P" ls
@@ -168,7 +168,7 @@ expect "set: assignee without person: refused" "no assignee" "$P" set a --who no
 expect "id <plan>/<key> instead of --plan" '"key": "c"' "$P" show ex/c
 # an address without a key gives a hint, not a stack: an empty address reached parameter binding and crashed the command
 expect "show without a key: hint"      "what to show?"       "$P" show --plan ex
-expect "show without a key: no stack"  "plan ls --plan ex"   "$P" show --plan ex
+expect "show without a key: no stack"  "aiplan ls --plan ex"   "$P" show --plan ex
 "$P" wait b --why "queue" >/dev/null
 expect "hanging: waits for something external" "waits for something external (1)" "$P" hanging
 expect "log: a log entry on a stage" "L-1"                "$P" log "fixed a typo https://example.kaiten.ru/space/1/card/7358427" --item ex/a --mr app!9
@@ -222,10 +222,10 @@ expect "feed: --who ~base is the base owner" "base owner · cli" "$P" feed --pla
 expect "feed: --who local agent"   "agent bot" "$P" feed --plan ex --who bot
 expect "view: agent author of a log entry" '"actor":{"key":"bot","name":"bot","kind":"agent","owner_key":null},"via":"cli"' curl -s "127.0.0.1:$port/api/p/ex"
 expect "view: imported is before the move" '"actor":null,"via":"legacy"' curl -s "127.0.0.1:$port/api/p/ex"
-# program areas: plan area (owner), in the plan index and in the plan view; "-" removes it
+# program areas: aiplan area (owner), in the plan index and in the plan view; "-" removes it
 expect "area: set"                 "area of plan ex: Check" "$P" area "  Check " --plan ex
 expect "area: in plans"            "area Check"           "$P" plans
-expect "area: no argument: refused" "plan area -"         "$P" area --plan ex
+expect "area: no argument: refused" "aiplan area -"         "$P" area --plan ex
 expect "area: too long: refused"   "up to 64 characters"  "$P" area "$(printf 'x%.0s' $(seq 1 65))" --plan ex
 expect "serve: area in the plan view" '"area":"Check"'    curl -s "127.0.0.1:$port/api/p/ex"
 expect "feed: CLI shows agent and base owner" "agent bot" "$P" feed --plan ex
@@ -234,8 +234,8 @@ expect "feed: CLI before the move" "before the move"      "$P" feed --plan ex --
 expect "feed: bad via: refused"    "via: human|agent"     "$P" feed --via zz
 expect "feed: --since"             "no writes"            "$P" feed --since 2099-01-01
 # "more" carries the filters: the next page has the same selection
-expect "feed: \"more\" with filters" "more: plan feed --plan ex --who ~base --via cli --kind event --limit 1 --before" "$P" feed --plan ex --who "~base" --via cli --kind event --limit 1
-nx="$("$P" feed --plan ex --who "~base" --via cli --kind event --limit 1 | sed -n 's/^… more: plan //p')"
+expect "feed: \"more\" with filters" "more: aiplan feed --plan ex --who ~base --via cli --kind event --limit 1 --before" "$P" feed --plan ex --who "~base" --via cli --kind event --limit 1
+nx="$("$P" feed --plan ex --who "~base" --via cli --kind event --limit 1 | sed -n 's/^… more: aiplan //p')"
 pg2="$([ -n "$nx" ] && eval "\"\$P\" $nx" | grep -v '^… more')"
 [ -n "$pg2" ] && ! echo "$pg2" | grep -qv "base owner · cli" && ok "feed: the next page by the hint has the same selection" || bad "feed: the next page by «${nx}» — $pg2"
 expect "serve: feed"               '"kind":"feed"'         curl -s "127.0.0.1:$port/api/feed"
@@ -343,7 +343,7 @@ expect "two plans: --plan is needed" "which plan?"        "$P" ls
 expect "plans: \"milestone\" in the plan line" "· milestone c" "$P" plans
 expect "milestone CLI: prints \"milestone:\"" "milestone: c" "$P" milestone c --plan ex
 expect "milestone: no such stage: refused" "no stage q"   "$P" milestone q --plan ex
-expect "goal <stage>: the milestone is only milestone, refused with a hint" "the plan's milestone — plan milestone" "$P" goal c --plan ex
+expect "goal <stage>: the milestone is only milestone, refused with a hint" "the plan's milestone — aiplan milestone" "$P" goal c --plan ex
 "$P" goal c --plan ex >/dev/null 2>&1 && bad "goal <stage>: exit code 0" || ok "goal <stage>: non-zero exit code"
 MS_DB="$(newdb milestone-cli)"
 env PLAN_DB="$MS_DB" "$P" init msi "Milestone" --milestone k >/dev/null
@@ -364,9 +364,9 @@ expect "close again: refused"      "already closed"       "$P" close cl --why "m
 "$P" plans | grep -q "^cl " && bad "a closed plan in plans" || ok "plans: no closed plan"
 expect "plans --all: a mark"       "closed 20"            sh -c "\"$P\" plans --all | grep '^cl '"
 "$P" hanging | grep -q "cl2/r" && bad "hanging: a closed plan hangs" || ok "hanging: no closed plan"
-expect "start in a closed plan: refused" "plan reopen cl" "$P" add k2 T "more" 1 --plan cl
-expect "event in a closed plan: refused" "plan reopen cl2" "$P" start cl2/r
-expect "log in a closed plan: refused" "plan reopen cl"   "$P" log "more" --plan cl --unplanned --why "$UW"
+expect "start in a closed plan: refused" "aiplan reopen cl" "$P" add k2 T "more" 1 --plan cl
+expect "event in a closed plan: refused" "aiplan reopen cl2" "$P" start cl2/r
+expect "log in a closed plan: refused" "aiplan reopen cl"   "$P" log "more" --plan cl --unplanned --why "$UW"
 expect "ls of a closed plan reads" "closed"               "$P" ls --plan cl
 expect "show of a closed plan reads" '"status": "done"'   "$P" show cl/k
 expect "export of a closed plan reads" '"title": "Being closed"' "$P" export --plan cl
@@ -471,7 +471,7 @@ if ready "$port" "$spid" "serve --shared (SIGTERM)"; then
     (exec 3<>"/dev/tcp/127.0.0.1/$port"; sleep 5) & idle=$!
     sleep 0.2; sig_stop "serve --shared" "$spid"; kill "$idle" 2>/dev/null; wait "$idle" 2>/dev/null
 fi
-# the serve --shared start says nothing about SQLite snapshots (there are none); plan backup refuses in favour of pg_dump
+# the serve --shared start says nothing about SQLite snapshots (there are none); aiplan backup refuses in favour of pg_dump
 grep -qiE "sqlite|vacuum" "$T/sig.err" && bad "serve --shared: start lines mention SQLite/VACUUM: $(cat "$T/sig.err")" || ok "serve --shared: start without SQLite snapshots"
 expect "backup: refused, pg_dump" "pg_dump" "$P" backup
 
@@ -761,7 +761,7 @@ expect "apply: unplanned null = no field" "change: —"       rp apply "$T/rp2.j
 PLAN_DB="$ORD_DB" PLAN_VIA=root "$P" log "via" --plan o --unplanned --why "$UW" >/dev/null
 expect "PLAN_VIA outside the list is cli" "'cli'" env PLAN_DB="$ORD_DB" "$P" sql --plan o "select via from logs order by id desc limit 1"
 out="$(PLAN_DB="$ORD_DB" PLAN_ACTOR='{x' "$P" plans 2>&1)"; rc=$?
-[ "$rc" = 2 ] && [ "$out" = "plan: PLAN_ACTOR is not JSON" ] && ok "PLAN_ACTOR not JSON: code 2, no stack" || bad "PLAN_ACTOR not JSON — code $rc: $out"
+[ "$rc" = 2 ] && [ "$out" = "aiplan: PLAN_ACTOR is not JSON" ] && ok "PLAN_ACTOR not JSON: code 2, no stack" || bad "PLAN_ACTOR not JSON — code $rc: $out"
 
 # uid through export/import: into a NEW base the uid is the same (a mirror); into another plan of THIS base it is fresh (unique index)
 # a separate small plan without --who: the export of cl2 needs no assignee, an import into a clean base without people will not fail
@@ -1332,7 +1332,7 @@ expect "session: an unfit name, no agent" "'none'" srvsql "select coalesce(actor
 [ -z "$(cc r1 ls --plan srv 2>&1 >/dev/null)" ] && ok "session: reading without a warning" || bad "session: reading warns"
 expect "person with a dot: refused" "a key without a dot" "$P" person a.b "Ex"
 expect "people: a person is human by default" "'human'" srvsql "select kind from people where key = 'me'"
-# ── fixes of stage events: CLI plan fix, the history view in show, the same path through the shared service and REST ──
+# ── fixes of stage events: CLI aiplan fix, the history view in show, the same path through the shared service and REST ──
 D8="$(mskd -8)"; D7="$(mskd -7)"; D9="$(mskd -9)"; TOM="$(mskd 1)"; NOW="$(msk_today)"
 "$P" init fxc "Fixes" >/dev/null; "$P" track T "Track" --plan fxc >/dev/null
 "$P" add q T "Stage q" 2 --plan fxc >/dev/null; "$P" add w T "Stage w" 2 --plan fxc >/dev/null
@@ -1408,9 +1408,9 @@ pending() { "$P" sql --plan "$1" "select coalesce(publish_pending, 'none') p fro
 "$P" area "Move" --plan shr >/dev/null
 proxy_up
 out="$(rp publish shr 2>&1)"
-case "$out" in *"the server's response was lost"*"retry: plan publish shr"*) ok "publish: response lost — retry";; *) bad "publish: response lost — $out";; esac
+case "$out" in *"the server's response was lost"*"retry: aiplan publish shr"*) ok "publish: response lost — retry";; *) bad "publish: response lost — $out";; esac
 expect "publish: after the drop — a mark with the address" "127.0.0.1:$pport" pending shr
-expect "publish: after the drop — a publish hint, not a duplicate" "unfinished publish: plan publish shr" rp ls --plan shr
+expect "publish: after the drop — a publish hint, not a duplicate" "unfinished publish: aiplan publish shr" rp ls --plan shr
 expect "publish: retry from another address — refused" "started on http://127.0.0.1:$pport" r1 publish shr
 expect "publish: first attempt — area on the server" "'Move'" srvsql "select area from plans where name = 'shr'"
 # while the response is lost, local writes are closed — change the area around it, the publish retry updates it
@@ -1425,14 +1425,14 @@ proxy_down
 # a plan without a journal too (recognized by the plan uid)
 "$P" init bare "Empty" >/dev/null; "$P" track T "Track" --plan bare >/dev/null
 proxy_up
-expect "publish of an empty one: response lost" "retry: plan publish bare" rp publish bare
+expect "publish of an empty one: response lost" "retry: aiplan publish bare" rp publish bare
 expect "publish of an empty one: the retry compares" "was already there, compared" rp publish bare
 proxy_down
 # S8: drop → the retry fails with 401 (the mark stays) → a local set is refused → (around the mark) a local stage and records → a successful retry
 # moves both the structure and the journal
 "$P" init s8 "Scenario S8" >/dev/null; "$P" track T "Track" --plan s8 >/dev/null; "$P" add a T "stage" 1 --plan s8 >/dev/null
 proxy_up
-expect "S8: response lost"         "retry: plan publish s8" rp publish s8
+expect "S8: response lost"         "retry: aiplan publish s8" rp publish s8
 expect "S8: retry 401 — refused"    "publishing is not finished" env PLAN_URL="http://127.0.0.1:$pport" PLAN_SERVICE_KEY="${SKEY}bad" PLAN_REMOTE_ACTOR="$A1" "$P" publish s8
 expect "S8: after 401 the mark is in place" "127.0.0.1:$pport" pending s8
 expect "S8: local set — refused" "is being published"           "$P" set s8/a --title "new name"
@@ -1457,7 +1457,7 @@ proxy_down
 # without PLAN_URL local writes are closed; --abandon removes the mark and records the reason
 "$P" init pend2 "Publishing 2" >/dev/null; "$P" track T "Track" --plan pend2 >/dev/null; "$P" add a T "stage" 1 --plan pend2 >/dev/null
 proxy_up
-expect "pend2: response lost"      "retry: plan publish pend2" rp publish pend2
+expect "pend2: response lost"      "retry: aiplan publish pend2" rp publish pend2
 dbx "$PLAN_DB" "update plans set publish_pending=null where name='pend2'"
 "$P" log "by an assignee the server does not have" --plan pend2 --unplanned --why "$UW" --who bob >/dev/null
 dbx "$PLAN_DB" "update plans set publish_pending='http://127.0.0.1:$pport' where name='pend2'"
@@ -1633,7 +1633,7 @@ expect "draft apply locally: the event did not go" '"status": "plan"' dl show dl
 expect "draft --local without a server — refused" "PLAN_URL"   dl draft dl --local
 expect "draft drop locally"       "draft dl-alt thrown away" dl draft drop dl-alt
 expect "draft drop again — refused" "is already closed"        dl draft drop dl-alt
-# ── a read mirror (plan mirror): a copy of a server plan in the local base; loading more by cursor and uid, writes go to the server ──
+# ── a read mirror (aiplan mirror): a copy of a server plan in the local base; loading more by cursor and uid, writes go to the server ──
 # its own cache window ($T/rtm): the mirror's "unreachable" does not affect the checks below; another client of the server has its own base oth
 mkdir -p "$T/rtm"
 m1() { XDG_RUNTIME_DIR="$T/rtm" r1 "$@"; }
@@ -1728,7 +1728,7 @@ expect "access lost: mirror again — the server refuses" "no plan" m1 mirror lo
 vis shared 101
 expect "access back: mirror again" "access restored" m1 mirror lostp
 "$P" hanging --plain | grep -q '^lostp/a	' && ok "access back: in hanging again" || bad "access back: not in hanging"
-expect "outcome: the old command name — a goal hint" "plan goal" "$P" outcome add "x" --metric m --base 1 --target 2 --better more
+expect "outcome: the old command name — a goal hint" "aiplan goal" "$P" outcome add "x" --metric m --base 1 --target 2 --better more
 # ── goals above plans (20.11, plan-outcomes): CLI of the local base and the shared service, rights by goal, the REST boundary ──
 # local base: the spec's calculation (405→0, point 295 → 27.2 %), a duplicate measurement, kinds, closing, stale, ratio, stage links
 expect "outcome: add locally" "recorded [local]: G-1" "$P" goal add "Fewer errors" --metric errors_per_day --unit "errors" --base 405 --target 0 --better less
@@ -1807,7 +1807,7 @@ node -e 'console.log(JSON.stringify(Array.from({length:45},(_,i)=>({key:"t"+i,st
 expect "goal units: after converting — 9/45, 20 %" "9/45 tables" "$P" measure "$GPA" --items "$T/pa45.json" --source collector
 expect "goal units: after converting — a number is refused" "unit list" "$P" measure "$GPA" 30 --source by-hand
 rcof 2 "goal units: a number for such a goal — code 2" "$P" measure G-5 5 --source x
-expect "goal units: a number — refused with an --items hint" "goal G-5 has a unit list: plan measure G-5 --items" "$P" measure G-5 5 --source x
+expect "goal units: a number — refused with an --items hint" "goal G-5 has a unit list: aiplan measure G-5 --items" "$P" measure G-5 5 --source x
 printf '[{"key":"z","status":"todo","item":"ogu/nope"}]' > "$T/units-bad.json"
 expect "goal units: an unknown stage — refused with the list" "unknown stage — ogu/nope" "$P" measure G-5 --items "$T/units-bad.json" --source x
 expect "goal units: show — remaining only undone (2 of 3)" "remaining 2:" "$P" show G-5
@@ -1826,7 +1826,7 @@ expect "goal units: show — skipped with the reason" "skipped 1: cab-3 (archive
 expect "goal units: unskip — back in work" "unit cab-3 back in work · remaining 2/4" "$P" goal unskip G-5 cab-3
 expect "goal units: set --units — a numeric goal converted" "kind → unit list" "$P" goal set G-1 --units --reason "moved to units"
 expect "goal units: converting — the old point stays" "296 — after reopen" "$P" show G-1
-expect "goal units: a number for a converted goal — refused" "goal G-1 has a unit list: plan measure G-1 --items" "$P" measure G-1 290 --source x
+expect "goal units: a number for a converted goal — refused" "goal G-1 has a unit list: aiplan measure G-1 --items" "$P" measure G-1 290 --source x
 expect "goal units: skip of an ordinary goal — refused" "is not a unit list" "$P" goal skip G-2 cab-1 --why "x"
 # shared service: the write place [server], measuring — anyone, amending — only the owner (code 3), linking — whoever writes events
 expect "outcome: remote add — [server]" "recorded [server]: G-1" r1 goal add "Server goal" --metric m1 --base 10 --target 20 --better more
@@ -2011,7 +2011,7 @@ expect "access list: /healthz without an identity — as before" "200" curl -s -
 expect "access list: on — a granted one passes" "200" acst -H 'x-acting-user-id: 101' -H 'x-acting-user-email: ivan@x.ru' "$ACU/api/plans"
 expect "access list: on — a non-granted one 403" "403" acst -H 'x-acting-user-id: 106' -H 'x-acting-user-email: nina@x.ru' "$ACU/api/plans"
 out="$(curl -s -H @"$ACKH" -H 'x-acting-user-id: 106' -H 'x-acting-user-email: nina@x.ru' "$ACU/api/me")"
-case "$out" in *"no access to plan"*"plan access add 106"*) case "$out" in *"@"*) bad "access list: 403 prints the email: $out";; *) ok "access list: 403 — a hint with the id, without the email";; esac;; *) bad "access list: 403 without a hint: $out";; esac
+case "$out" in *"no access to plan"*"aiplan access add 106"*) case "$out" in *"@"*) bad "access list: 403 prints the email: $out";; *) ok "access list: 403 — a hint with the id, without the email";; esac;; *) bad "access list: 403 without a hint: $out";; esac
 expect "access list: one that did not pass — no people row" "[]" acsql "select key from people where account_id = '106'"
 expect "access list: a permanent link — 403 too" "403" acst -H 'x-acting-user-id: 106' "$ACU/s/00000000-0000-4000-8000-000000000000"
 expect "access list: admin passes without grant" "200" acst -H 'x-acting-user-id: 103' -H 'x-acting-roles: admin' "$ACU/api/plans"
@@ -2127,7 +2127,7 @@ i1 person bob "Bob" >/dev/null; i1 set idp2/b --who bob >/dev/null; i1 log "bob 
 expect "person --rekey"               "person bob → bobby" i1 person bob --rekey bobby
 expect "person --rekey: the stage assignee" '"who": "bobby"' i1 show idp2/b
 expect "person --rekey: log entry — the new key" "bobby"        i1 sql --plan idp2 "select coalesce(w.key, l.who) k from logs l left join people w on w.uid = l.who_uid where l.text = 'bob did it'"
-# a uuid address: plan show <uuid> — a plan, a stage, a removed stage, a journal record; stage commands — by the stage uid
+# a uuid address: aiplan show <uuid> — a plan, a stage, a removed stage, a journal record; stage commands — by the stage uid
 iu() { i1 sql "$1" | grep -oE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" | head -1; }
 u_plan="$(iu "select uid from plans where name = 'idp2'")"; u_aa="$(iu "select uid from items where plan = 'idp2' and key = 'aa'")"
 u_ev="$(iu "select e.uid from events e join items i on i.uid = e.item_uid where i.key = 'aa' order by e.id limit 1")"; u_x="$(iu "select uid from items where removed_key = 'x'")"
@@ -2227,7 +2227,7 @@ expect "the server is down: a stage uuid"               "stage dn/a2 — on the 
 expect "without PLAN_URL: a name from the directory — where it is" "is on the server $IURL (name directory), and PLAN_URL is not set" i1 ls --plan dn
 expect "the server is down: an unfamiliar name — the old text" "unreachable" is1 ls --plan nope-zz
 
-# ── parked (§5g): plan park / unpark — a plan and a stage without dates, out of Hanging, load and slip; the plan_parks journal goes by uid in moves ──
+# ── parked (§5g): aiplan park / unpark — a plan and a stage without dates, out of Hanging, load and slip; the plan_parks journal goes by uid in moves ──
 KDB="$(newdb park)"; PSRV_DB="$(newdb psrv)"; PARK2_DB="$(newdb park2)" # psrv — the shared service, park2 — someone else's client base
 k() { PLAN_DB="$KDB" "$P" "$@"; }
 kcnt() { PLAN_DB="${2:-$KDB}" "$P" sql "select count(*) n from $1" | grep -oE '[0-9]+' | tail -1; }
@@ -2479,7 +2479,7 @@ fd show fp/t1 >"$T/sh.out" 2>"$T/sh.err"; rc=$?; out="$(grep -c . "$T/sh.out")"
 fd show fp/zz 2>/dev/null | grep -q . && bad "show none: in stdout" || ok "show none: stdout empty"
 expect "show none — clearly" "no such key and no keys starting with «zz»" fd show fp/zz
 rcof 2 "show none — code 2" fd show fp/zz
-expect "show <plan name> — an ls hint" "plan ls --plan fq" fd show fq
+expect "show <plan name> — an ls hint" "aiplan ls --plan fq" fd show fq
 rcof 2 "show <plan name> — code 2" fd show fq
 fd show fq 2>/dev/null | grep -q . && bad "show <plan name>: in stdout" || ok "show <plan name>: the hint in stderr"
 expect "show an exact key — as before" '"key": "t1a"' fd show fp/t1a
@@ -2631,7 +2631,7 @@ qq ls --plan qp | grep '^ *d ' | grep -q "waits" && bad "the answer after reopen
 expect "show: the reopening in the history"            "reopened (" qq show "$qn"
 qd="$(qq ask qp/d "a second question to stage d: drop, then answer — an answer to a dropped one is refused" | grep -o 'qp/Q-[0-9]*')"
 qq drop-question "$qd" --why "gone: decided on a call" >/dev/null
-expect "answer to a dropped one — refused, reopen first" "reopen it first (plan reopen-question $qd" qq answer "$qd" "too late"
+expect "answer to a dropped one — refused, reopen first" "reopen it first (aiplan reopen-question $qd" qq answer "$qd" "too late"
 expect "reopen of a dropped one"                          "$qd reopened (was dropped)" qq reopen-question "$qd" --why "back: the call did not decide"
 expect "answer after reopening a dropped one"       "$qd answered" qq answer "$qd" "decided by email"
 expect "stage journal: a changed answer"          "reanswer — ${qn#qp/}: Sunday" qq show qp/d
@@ -2741,7 +2741,7 @@ if ready "$qtport" "$qtpid" "serve of the parts window"; then
 fi
 kill "$qtpid" 2>/dev/null; wait "$qtpid" 2>/dev/null
 
-# ── a stage's "remaining" (10.11): plan now / start --now / log --item --now — locally and on the shared service (REST, rights), Hanging by "when",
+# ── a stage's "remaining" (10.11): aiplan now / start --now / log --item --now — locally and on the shared service (REST, rights), Hanging by "when",
 # ls, show (current and history), feed (--kind now), transfer, the journal is immutable; page: panel, Hanging, link to the question
 ND="$(newdb now)"; NSRV_DB="$(newdb nsrv)"; NLOC_DB="$(newdb nlocal)" # nsrv is the shared service, nlocal the client base
 nn() { PLAN_DB="$ND" "$P" "$@"; }
@@ -2854,7 +2854,7 @@ if [ "$have_browser" = 1 ]; then
     ready "$uport" "$upid" "serve cut" && browser "http://127.0.0.1:$uport" cutlint "/p/cut#b" a2 "a two <img src=x onerror=window.__xss=1>"
     kill "$upid" 2>/dev/null; wait "$upid" 2>/dev/null
 fi
-# ── pilots inside a stage (10.11): plan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
+# ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
 # stage under observation, Hanging (nearest check on top, overdue), feed (--kind pilot), permanent link, transfer; the Pilots window
 PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }
 pq init pi "Pilots" >/dev/null; pq track A "Track" --plan pi >/dev/null
@@ -2878,14 +2878,14 @@ pq hanging --plain | grep -q "^pi/a	observe" && bad "hanging: a stage under a pi
 expect "check: check and next"                "pi/P-1 check · next: 12.12" pq check pi/P-1 "errors 0, p95 120 ms" --next 2026-12-12
 expect "check: no --next — waits for a decision" "next: waits for a decision" pq check pi/P-1 "ok, decide"
 expect "check: no result — hint"              "check <plan>/P-<n>" pq check pi/P-1
-expect "plan check (plan) — still checks the plan" "no context" pq check --plan pi
+expect "aiplan check (plan) — still checks the plan" "no context" pq check --plan pi
 expect "hanging: pilot without a check — waits for a decision" "waits for a decision" sh -c "PLAN_DB='$PD' '$P' hanging | grep 'pi/P-1'"
 expect "done with an open pilot — refused"    "set the outcome first" pq done pi/a --effect "x"
 expect "pilot-close: no outcome — hint"       "exactly one outcome" pq pilot-close pi/P-1 --why "x"
 expect "pilot-close --accept without --why — hint" "pilot-close <plan>" pq pilot-close pi/P-2 --accept
 expect "pilot-close --extend"                 "pi/P-1 extended → pi/P-3 · check 14.12 12:00" pq pilot-close pi/P-1 --extend "rollout to host-4" --next "2026-12-14 12:00"
 expect "pilot-close --rollback"               "pi/P-2 rolled back" pq pilot-close pi/P-2 --rollback --why "errors on 77"
-expect "pilot-close --accept of the last — done hint" "plan done pi/a --effect" pq pilot-close pi/P-3 --accept --why "criterion met"
+expect "pilot-close --accept of the last — done hint" "aiplan done pi/a --effect" pq pilot-close pi/P-3 --accept --why "criterion met"
 expect "hanging: accepted — close with an effect" "pilot pi/P-3 accepted: close with an effect" pq hanging
 expect "show <plan>/P-<n> — history"          "check $(msk_today | awk -F- '{print $3"."$2}') (base owner): errors 0, p95 120 ms · next: 12.12" pq show pi/P-1
 expect "show: extended → next"                "→ pi/P-3" pq show pi/P-1
@@ -3240,7 +3240,7 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
             browser "http://127.0.0.1:$efp" eventfix feedfix "browser event fix: feed — an event fix line with the author" "browser event fix: feed — filters kind: fixes and event: fix" "/feed?plan=ps"
         fi
         kill "$efpid" 2>/dev/null; wait "$efpid" 2>/dev/null
-        # no right means no form: a non-author in the shell and a plan mirror (nobody has rights there, writes go to the server)
+        # no right means no form: a non-author in the shell and a aiplan mirror (nobody has rights there, writes go to the server)
         if [ "$have_browser" = 1 ]; then
             egp=$(freeport); GATE_PORT="$egp" GATE_UPSTREAM="$psport" PLAN_SERVICE_KEY="$PKEY" GATE_USER='{"id":"53","email":"eve@x.ru","name":"Eve"}' node "$here/lib/gate.mjs" >/dev/null 2>&1 & egpid=$!
             if ready "$egp" "$egpid" "gateway (fixes: non-author)"; then
@@ -3650,7 +3650,7 @@ expect "cards: screens — javascript: url trap" "card C-4" "$P" card link cp/s7
 expect "cards: screens — url of a foreign host" "card C-5" "$P" card link cp/s8 73584005 --why "a link from the snapshot — a foreign host"
 # ── cards, group 2 (23.11): a back link in Kaiten, refreshing linked cards, a mismatch in Hanging ─────────
 # The first link is exactly one POST with the plan address (PLAN_PUBLIC_URL) and the description "plan: stages"; while a link exists — no duplicates
-# and no removal; the last unlink is a DELETE. A Kaiten refusal keeps the plan link, records failed, the retry is plan cards refresh.
+# and no removal; the last unlink is a DELETE. A Kaiten refusal keeps the plan link, records failed, the retry is aiplan cards refresh.
 # The service timer (startCardPoll) and the back link state are in plan.core.test.mjs; here it is the CLI against the stub
 for k in u1 u2 u3 u4 u5; do "$P" add $k T "stage $k" 1 --plan cp >/dev/null; done
 kc() { local v; v="$(grep -c "$1" "$KLOG" 2>/dev/null || true)"; [ "${v:-0}" = "$2" ] && ok "cards 2: $1 — $2" || bad "cards 2: $1 — ${v:-0}, wanted $2"; }

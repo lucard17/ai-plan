@@ -411,7 +411,7 @@ export function renderQuestions(container, view, state = {}) {
         h("label", {}, "addressee", select(f.to, [[null, "all"], ["owner", "plan owner"], ...humans.map((p) => [p.key, p.name])], "to")),
         h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), "only to me"),
         on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, "reset") : null,
-        writer ? null : h("span", { class: "m", title: "build file and a page without writes" }, "answer — with the plan answer command")));
+        writer ? null : h("span", { class: "m", title: "build file and a page without writes" }, "answer — with the aiplan answer command")));
     const box = h("div", { class: "qs", "data-keep": "list" });
     const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
     const stage = (it) => (it.removed ? h("code", { title: "stage removed" }, it.id)
@@ -641,7 +641,7 @@ export function renderPilots(container, view, state = {}) {
             ...planOpts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.plan ?? "") ? "" : null }, t)))),
         f.plan ? h("a", { class: "tb", href: pHref(view, { plan: null }, tab), style: "text-decoration:none" }, "reset") : null,
         writer ? h("span", { class: "m", title: "forms in the card — by rights on the pilot" }, "check, pause, amend and outcome — right here")
-            : h("span", { class: "m", title: "build file and a page without writes" }, "check and outcome — with the plan check / plan pilot-close commands")));
+            : h("span", { class: "m", title: "build file and a page without writes" }, "check and outcome — with the aiplan check / aiplan pilot-close commands")));
     const box = h("div", { class: "qs", "data-keep": "list" });
     const who = (r) => h("span", { title: "who recorded · through what" }, authorLine(view, r));
     // going to another pilot (predecessor, continuation): its tab and card — without a new document
@@ -877,7 +877,7 @@ export function renderGoals(container, view, state = {}) {
     work.append(h("div", { class: "top" }, h("h1", {}, "Goals"),
         h("span", { class: "m" }, `set ${cnt.set} · paused ${cnt.paused} · reached ${cnt.reached} · cancelled ${cnt.cancelled} · goals above plans: base → now → goal`),
         writer ? h("span", { class: "m", title: "forms in the card — by rights on the goal" }, "measurement, amend, states and stage links — right here")
-            : h("span", { class: "m", title: "build file and a page without writes" }, "measurement and amend — with the plan measure / plan goal set commands")));
+            : h("span", { class: "m", title: "build file and a page without writes" }, "measurement and amend — with the aiplan measure / aiplan goal set commands")));
     const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: gHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
     work.append(h("nav", { class: "qtabs", "aria-label": "goal tabs" },
         tabLink("set", "Set", cnt.set), tabLink("paused", "Paused", cnt.paused), tabLink("reached", "Reached", cnt.reached), tabLink("cancelled", "Cancelled", cnt.cancelled)));

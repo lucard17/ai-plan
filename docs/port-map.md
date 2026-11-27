@@ -4,6 +4,11 @@ Every file of the working version (upstream, private) and where it goes. **core*
 ported, product binding replaced by the general interface; **docs** — becomes documentation; **dropped** — not ported
 (reason given). Lines — upstream size at the freeze point `d1e2995` (2026-11-27, D8). ✅ — ported, tests green, mutation checked.
 
+**Status 2026-11-28:** all code, tests and docs below are ported ✅. `bash test/run.sh` is green: node suites, and the CLI
+regression with the page checks (2548 checks, the same count as upstream, which also had 1 SKIP for the dropped old-code
+scenario). A mutation per module is caught (core, authz, pgsync, migrate, schema, tz, and the CLI-level
+modules shared, remote, session, kaiten, the host bridge). Left from D10: splitting `test/plan.test.sh` by area.
+
 ## Code (`bin/plan.d/` upstream → `src/` here)
 
 | Upstream | Lines | Target | Notes |
@@ -52,7 +57,7 @@ ported, product binding replaced by the general interface; **docs** — becomes 
 | `plan.authz.test.mjs` | 156 | `test/authz.test.mjs` | |
 | `plan.pgsync.test.mjs` | 251 | `test/pgsync.test.mjs` | |
 | `plan.pgschema.test.mjs` | 116 | `test/schema.test.mjs` | |
-| `plan.pgmigrate.test.mjs` | 300 | dropped mostly | migration from old code through git (D9); the migrate runner cases stay |
+| `plan.pgmigrate.test.mjs` | 300 | `test/migrate.test.mjs` | the migrate runner: versions, additive, races (the old-code-through-git scenario lived in the bash suite, dropped by D9) |
 | `plan.pgcopy.test.mjs` | 461 | dropped | SQLite copy (D9) |
 | `plan-key-title.test.sh` | 69 | with the hook | |
 

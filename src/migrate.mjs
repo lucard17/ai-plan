@@ -8,7 +8,7 @@
 //                              migration per database at a time, a second process waits and re-reads the version); the version is written
 //                              to plan_schema (version, applied_at, additive). A migration error rolls back that migration as a whole
 //                              (no objects, no version row) and is an error with the file name. Returns { from, to, applied: [names] }
-//   checkSchema(db, { dir }) → { db, code }; a database older than the code is refused with the hint plan migrate, PLAN_MIGRATE=auto applies
+//   checkSchema(db, { dir }) → { db, code }; a database older than the code is refused with the hint aiplan migrate, PLAN_MIGRATE=auto applies
 //                              it itself; a database newer than the code is accepted only if all migration records above the code version are marked
 //                              additive, otherwise refused, naming both versions and the migrations that cannot be reversed
 //
@@ -94,7 +94,7 @@ export function migrate(db, { dir = MIGRATIONS_DIR } = {}) {
             // and databases of code before the rule are two-column too; ALTER is idempotent, the previous code does not read the column
             // and writes the previous list, so default false matches what it would write
             db.exec("alter table plan_schema add column if not exists additive boolean not null default false");
-            // 001_base.sql writes the version itself (a database it set up without plan migrate): do not argue with it;
+            // 001_base.sql writes the version itself (a database it set up without aiplan migrate): do not argue with it;
             // its row is additive=false, and that is right: base sets up the schema, it does not add to an unknown one
             if (!db.prepare("select 1 as x from plan_schema where version = ?").get(f.version))
                 db.prepare("insert into plan_schema (version, applied_at, additive) values (?, ?, ?)").run(f.version, isoNow(), additive);
@@ -126,7 +126,7 @@ export function checkSchema(db, { dir = MIGRATIONS_DIR } = {}) {
     }
     if (n < code) {
         if (process.env.PLAN_MIGRATE === "auto") return migrate(db, { dir });
-        throw new Error(`database schema v${n} is older than code v${code}: plan migrate`);
+        throw new Error(`database schema v${n} is older than code v${code}: aiplan migrate`);
     }
     return { db: n, code };
 }

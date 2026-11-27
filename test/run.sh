@@ -7,7 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 export NODE_NO_WARNINGS=1 PLAN_URL=""
 unset CLAUDECODE CLAUDE_CODE_SESSION_ID PLAN_TOKEN PLAN_AGENT PLAN_VIA
 fail=0
-for t in authz pgsync pgschema core; do
+for t in authz pgsync pgschema migrate core; do
     if node "$here/$t.test.mjs" > "${TMPDIR:-/tmp}/aiplan-$t.log" 2>&1; then echo "ok   $t.test.mjs"; else echo "FAIL $t.test.mjs — ${TMPDIR:-/tmp}/aiplan-$t.log"; tail -20 "${TMPDIR:-/tmp}/aiplan-$t.log"; fail=1; fi
 done
 bash "$here/plan.test.sh" || fail=1

@@ -6,7 +6,7 @@
 //    for each row, and an update/delete of a row fails with the text the core and the regression look at;
 //  • generation counter: each plan table has a statement trigger *_gen, a write raises plan_gen.n (the view cache);
 //  • events_live: an at fix overrides the time, annul hides the event (fixture).
-// The mechanics of migrate (order, gaps, additive, newer/older versions) are checked by test/pgmigrate.test.mjs.
+// The mechanics of migrate (order, gaps, additive, newer/older versions) are checked by test/migrate.test.mjs.
 // No PLAN_TEST_PG_URL: SKIP, exit 0. Result: `pgschema ok` or an exception naming the check ("pgschema: …").
 import assert from "node:assert/strict";
 import { migrate, codeSchemaVersion } from "../src/migrate.mjs";

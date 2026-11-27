@@ -1,4 +1,4 @@
-// Checks of plan serve pages in headless Chrome over the DevTools protocol (no dependencies: WebSocket is built into Node ≥ 22).
+// Checks of aiplan serve pages in headless Chrome over the DevTools protocol (no dependencies: WebSocket is built into Node ≥ 22).
 // Called from plan.test.sh (lives in test/lib/, test-only, never embedded in the page); prints "ok …" / "FAIL …" lines, exit code 1 on any FAIL.
 //
 //   node browser.mjs <base> pages <path>…                   no page errors, the page is drawn (.pg)
@@ -41,11 +41,11 @@
 //                                                                neither an estimate nor a baseline; <key with baseline> has the baseline shadow (selector control)
 //   node browser.mjs <base> wide <path#key>               stage panel width: plan.panelWidth, limits, handle, double click, resize;
 //                                                                full-screen mode: ⛶ and Esc
-//   node browser.mjs file:// build <file.html#key>         plan build file: markdown description with inlined libraries, a diagram as source
+//   node browser.mjs file:// build <file.html#key>         aiplan build file: markdown description with inlined libraries, a diagram as source
 //   node browser.mjs <base> mdall <plan> <closed plan>   markdown outside the panel: the plan description and close reason are block (heading,
 //                                                                table, mermaid); Hanging, Done, Feed, the Gantt tooltip are inline
 //                                                                (bold, code, links, <plan>/<key>; block markup as text); XSS; truncation; 500 lines
-//   node browser.mjs file:// mdbuild <file.html>            plan build file: plan description in markdown, a diagram as source
+//   node browser.mjs file:// mdbuild <file.html>            aiplan build file: plan description in markdown, a diagram as source
 //   node browser.mjs <base> shot <path> <width> <height> <file.png>   screenshot (SHOT_JS is an expression run before the shot)
 //   node browser.mjs <base> now <path#key> <current> <from history> <path#key2> <question id> <text in Hanging>   "remaining" of a stage:
 //                                                                the panel has a "Remaining" block (current, history folded and unfolds), the row's

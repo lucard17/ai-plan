@@ -155,7 +155,7 @@ export function renderGantt(container, view, state = {}) {
     const crit = items.filter((i) => i.critical);
     const done = items.filter((i) => i.status === "done").length;
     let goalEl = null, goalTxt = null;
-    const gm = view.milestone ?? view.goal;   // plan milestone (goal — the view's old name)
+    const gm = view.milestone ?? view.goal;   // aiplan milestone (goal — the view's old name)
     if (gm) {
         const g = gm;
         const slip = g.end && g.baseEnd && g.end !== g.baseEnd ? (toDate(g.end) > toDate(g.baseEnd) ? workDays(toDate(g.baseEnd), toDate(g.end)) - 1 : -(workDays(toDate(g.end), toDate(g.baseEnd)) - 1)) : 0;
@@ -164,13 +164,13 @@ export function renderGantt(container, view, state = {}) {
         goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `milestone ${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip} working days)` : ""}`);
     }
     const stats = `as of ${fmt(today)} · stages ${items.length}, done ${done}${crit.length ? ` · critical path ${crit.length} stages` : ""}${view.estimate ? ` · parked: ≈ ${view.estimate} working days if started` : ""}`;
-    const parkedEl = view.parked ? h("span", { class: "closed park", title: `parked since ${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""} · to bring back — plan unpark ${view.plan}` }, `parked · ≈ ${view.estimate ?? 0} working days`) : null;
+    const parkedEl = view.parked ? h("span", { class: "closed park", title: `parked since ${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""} · to bring back — aiplan unpark ${view.plan}` }, `parked · ≈ ${view.estimate ?? 0} working days`) : null;
     const about = h("div", { class: "aboutbox", hidden: state.about ? null : "" },
         view.closed ? h("div", { class: "closed-why" }, "plan closed: ", mdNode(view.closed.why, view, { view, go: (p, k) => go(p, k) }),
-            view.closed.forced ? ` · closed with open stages: ${view.closed.forced.join(", ")}` : "", " · to bring back — plan reopen") : null,
+            view.closed.forced ? ` · closed with open stages: ${view.closed.forced.join(", ")}` : "", " · to bring back — aiplan reopen") : null,
         view.parked ? h("div", { class: "closed-why" }, `parked since ${fmtS(view.parked.at)} · ${authorLine(view, view.parked)}`, view.parked.why ? [": ", mdInline(view.parked.why, view)] : "",
-            ` · ≈ ${view.estimate ?? 0} working days if started · to bring back — plan unpark ${view.plan} (or the first start of a stage)`) : null,
-        view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, "the plan has no description — it is unclear what this program is and why (plan about)"),
+            ` · ≈ ${view.estimate ?? 0} working days if started · to bring back — aiplan unpark ${view.plan} (or the first start of a stage)`) : null,
+        view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, "the plan has no description — it is unclear what this program is and why (aiplan about)"),
         h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats));
     const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? "description, milestone, summary" : "the plan has no description",
         onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? "summary" : "about the plan"}`; } },
@@ -199,7 +199,7 @@ export function renderGantt(container, view, state = {}) {
                 origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, "⧉ link to the page") : null,
                 h("button", { class: "mi", onclick: (ev) => copy(summaryMd(), ev.currentTarget) }, "⧉ summary (markdown)"),
                 // the program area — the "Areas" section; set by the plan owner with a command
-                view.groups || !view.plans ? null : h("div", { class: "mi area", title: "program area — the «Areas» section; set by the owner: plan area \"<area>\", remove — plan area -" },
+                view.groups || !view.plans ? null : h("div", { class: "mi area", title: "program area — the «Areas» section; set by the owner: aiplan area \"<area>\", remove — aiplan area -" },
                     "area: ", view.area ? h("b", {}, view.area) : h("span", { class: "miss" }, "other (not set)"))), "more: link, summary, area")),
         about);
 

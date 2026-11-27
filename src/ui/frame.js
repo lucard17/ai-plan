@@ -5,7 +5,7 @@
 // Inputs: renderGantt(el, view, state) — the Gantt of a plan and "All plans" (ui/gantt.js); renderHanging / renderDone / renderFeed — lists (ui/lists.js).
 // view = {
 //   title, today: "YYYY-MM-DD",
-//   milestone?: { key, title, end, baseEnd },                    plan milestone: the forecast and the baseline of its end
+//   milestone?: { key, title, end, baseEnd },                    aiplan milestone: the forecast and the baseline of its end
 //   goal?: — the same, the old name of milestone (the view carries both fields with one value)
 //   tracks: [{ key, title, color }],
 //   items:  [{ key, track, title, status, start, end, baseStart?, baseEnd?, waits?: [key…], critical?, slack?,
@@ -17,8 +17,8 @@
 //   plans?: [{ name, title, area, hanging, kinds: { owner|external|observe|stale|late: N }, gaps, owner, draft_of, mirror, closed,
 //              who: { assignee: [in progress, waits for a decision, stale] } }]
 //                                                              the "Plans" / "People" / "Hanging" panel; without it (build file) — only the Gantt
-//   closed?: { at, why, forced? }                              plan closed (plan close): a mark in the header
-//   parked?: { at, why, actor, via }                           plan parked (plan park): a Gantt without a date axis, stages along the chain of estimates
+//   closed?: { at, why, forced? }                              plan closed (aiplan close): a mark in the header
+//   parked?: { at, why, actor, via }                           plan parked (aiplan park): a Gantt without a date axis, stages along the chain of estimates
 //   estimate?: N                                               "≈ N working days if started" — the longest chain of parked stages
 //   a parked stage: no start/end, parked: { kind: plan|self|chain, at?, why?, actor?, via?, waits? }, pos: { from, len }, chain (≈ to the stage end)
 //   a stage's cross-plan links: waits — with addresses <plan>/<key>; waitsUnavailable?: [{ key|null, why? }] — unavailable targets (no link);
@@ -339,7 +339,7 @@ function secPlans(view, state, ctx) {
         const q = (state.q ?? "").trim().toLowerCase();
         const hit = (p) => !q || p.name.toLowerCase().includes(q) || (p.title ?? "").toLowerCase().includes(q);
         const link = (p, sub) => navLink(view, `/p/${encodeURIComponent(p.name)}`, view.plan === p.name,
-            [sub ? h("span", { class: "tw" }, "└") : null, tt(p.title, p.name), pill(p.gaps, "g", `no context: ${p.gaps} (plan check)`), ...hangPills(p.kinds ?? {})], p.title);
+            [sub ? h("span", { class: "tw" }, "└") : null, tt(p.title, p.name), pill(p.gaps, "g", `no context: ${p.gaps} (aiplan check)`), ...hangPills(p.kinds ?? {})], p.title);
         // the checkbox — next to the link, not inside it (a click on the checkbox does not open the plan); a closed plan has no checkbox — it is not in "All plans"
         const row = (p, sub) => p.closed ? link(p, sub) : h("div", { class: "nr" },
             h("input", { type: "checkbox", class: "ck", title: "show together with the other checked plans", "data-plan": p.name, checked: sel.has(p.name) ? "" : null,
@@ -349,7 +349,7 @@ function secPlans(view, state, ctx) {
         const draftsOf = (n) => open.filter((d) => d.draft_of === n);
         // a draft — under its plan; a draft without a visible open plan — as a separate group
         const top = (f) => open.filter((p) => !p.draft_of && !p.mirror && f(p));
-        // parked (plan park) — its own group: not urgent, not hanging
+        // parked (aiplan park) — its own group: not urgent, not hanging
         const groups = [
             ["mine", "mine", top((p) => p.owner && !p.parked)],
             ["shared", "shared", top((p) => !p.owner && !p.parked)],
@@ -398,7 +398,7 @@ function secPeople(view) {
     for (const p of people.filter((x) => !nested(x))) box.append(row(p), ...agentsOf(p.key).map((a) => row(a, true)));
     return box;
 }
-// "Areas": open plans by program area (plans.area, set by the owner: plan area); without an area — "other", last
+// "Areas": open plans by program area (plans.area, set by the owner: aiplan area); without an area — "other", last
 function secAreas(view) {
     const box = h("div");
     const open = (view.plans ?? []).filter((p) => !p.closed && !p.draft_of);
@@ -413,7 +413,7 @@ function secAreas(view) {
         for (const p of ps) box.append(navLink(view, `/p/${encodeURIComponent(p.name)}`, view.plan === p.name, [tt(p.title, p.name), ...hangPills(p.kinds ?? {})], p.title));
     }
     if (!by.has("") || keys.length > 1) return box;
-    box.append(h("div", { class: "hint" }, "no areas set: the plan owner — plan area \"<area>\""));
+    box.append(h("div", { class: "hint" }, "no areas set: the plan owner — aiplan area \"<area>\""));
     return box;
 }
 function secViews(view, state, ctx) {

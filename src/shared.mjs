@@ -9,7 +9,7 @@
 // Chat bridge (plan-chat-answer): a separate key PLAN_BRIDGE_KEY in x-bridge-key, NOT the gateway: identity only from the directory by
 // x-bridge-user-email (core.bridgeActor), routes only from the whitelist BRIDGE_ROUTES (questions only), writes with via = chat;
 // x-acting-*, x-plan-via and x-plan-agent are ignored in the bridge branch.
-// Access (plan-access): the mode is a record in the database (access_marks, plan access on|off), not env. When on, the service itself decides whom to let in:
+// Access (plan-access): the mode is a record in the database (access_marks, aiplan access on|off), not env. When on, the service itself decides whom to let in:
 // an account from the access_grants journal (core.hasAccess) or admin; everyone else gets 403 before any route and before a people row
 // is created. When off (no records counts as off too), as before: the gateway decides.
 // Errors are { error: { code, message } }: bad_request 400 · forbidden 403 · not_found 404 · conflict 409 · invalid 422; body > 1 MB is 413;
@@ -39,7 +39,7 @@ const HEALTH = { backup_at: null, backup: "external" };
 // stop on SIGTERM / SIGINT (docker stop, Ctrl-C): no new connections, idle ones close at once, running requests are awaited
 // (handlers are synchronous over the database connection, so a request is not cut mid-transaction); after graceMs the remaining connections are dropped;
 // then the database closes and the exit code is 0. Without this, node as PID 1 ignores the signal, and docker sends SIGKILL after 10 s
-export function stopOnSignal(server, s, { graceMs = 1000, what = "plan serve" } = {}) {
+export function stopOnSignal(server, s, { graceMs = 1000, what = "aiplan serve" } = {}) {
     let stopping = false;
     const stop = (sig) => {
         if (stopping) return;
@@ -560,7 +560,7 @@ const isObject = (b) => !!b && typeof b === "object" && !Array.isArray(b);
 
 // request handler of the shared service. GET view cache: the key is (account, day in the plan time zone, URL); it is reset as soon as the database
 // generation changes: core.genOf, the plan_gen counter (raised by triggers on any write from any connection, including the CLI)
-export const ACCESS_DENIED = (id) => `no access to plan: ask an admin to grant it (plan access add ${id})`;
+export const ACCESS_DENIED = (id) => `no access to plan: ask an admin to grant it (aiplan access add ${id})`;
 export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
     // Kaiten webhook: a secret is valid from 32 characters; not set or shorter, the route answers 404, like a missing one
     const hk = typeof hookSecret === "string" && hookSecret.length >= 32 ? hookSecret : null;
@@ -697,7 +697,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
     return (req, res) => handle(req, res).catch((e) => {
         if (e?.status === 413) { send(res, 413, ""); req.destroy(); return; }
         if (e instanceof PlanError && STATUS[e.code]) return send(res, STATUS[e.code], errorBody(e));
-        console.error(`plan serve: ${req.method} ${String(req.url).split("?")[0].slice(0, 200)}: ${e?.stack ?? e}`);
+        console.error(`aiplan serve: ${req.method} ${String(req.url).split("?")[0].slice(0, 200)}: ${e?.stack ?? e}`);
         json(res, 500, { error: { code: "internal", message: "internal service error" } });
     });
 }
@@ -708,7 +708,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
 export async function serveShared({ s, dbPath, key, bridgeKey = null, host, port, hookSecret = process.env.PLAN_KAITEN_HOOK_SECRET ?? null }) {
     const { createServer } = await import("node:http");
     const server = createServer(createHandler({ s, key, bridgeKey, hookSecret }));
-    stopOnSignal(server, s, { what: "plan serve --shared" });
+    stopOnSignal(server, s, { what: "aiplan serve --shared" });
     server.listen(port, host, () => console.log(`plans (shared): http://${host}:${port}/ (database ${core.dbLabel(dbPath)}; Ctrl-C to stop)`));
     return server;
 }

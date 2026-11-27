@@ -52,7 +52,7 @@ function runtimeDir() {
     if (env.XDG_RUNTIME_DIR) {
         try { mkdirSync(env.XDG_RUNTIME_DIR, { recursive: true, mode: 0o700 }); } catch { /* checked below */ }
         if (ownDir(env.XDG_RUNTIME_DIR)) return env.XDG_RUNTIME_DIR;
-        if (!warnedXdg) { warnedXdg = true; console.error("plan: ⚠️ XDG_RUNTIME_DIR is not yours or is wider than 0700; the route cache goes to the fallback directory (/tmp/plan-<uid>)"); }
+        if (!warnedXdg) { warnedXdg = true; console.error("aiplan: ⚠️ XDG_RUNTIME_DIR is not yours or is wider than 0700; the route cache goes to the fallback directory (/tmp/plan-<uid>)"); }
     }
     const dir = env.PLAN_FALLBACK_DIR || `/tmp/plan-${UID}`; // PLAN_FALLBACK_DIR is for tests (a directory under $T)
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) { if (e.code !== "EEXIST") return null; }
@@ -97,7 +97,7 @@ export async function request(method, path, body, { timeout = 15000 } = {}) {
     if (!URL_) throw new PlanError("bad_request", `server not set: PLAN_URL (env or ${CONFIG_FILE})`);
     if (!configured()) throw notConfigured();
     const until = Date.now() + timeout, left = () => Math.max(1, until - Date.now());
-    if (SESSION.warn && method !== "GET" && !warnedAgent) { warnedAgent = true; console.error(`plan: ⚠️ ${SESSION.warn}`); }
+    if (SESSION.warn && method !== "GET" && !warnedAgent) { warnedAgent = true; console.error(`aiplan: ⚠️ ${SESSION.warn}`); }
     const base = { "x-plan-via": VIA, ...(AGENT ? { "x-plan-agent": AGENT } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) };
     {
         const auth = direct() ? directHeaders() : { authorization: `Bearer ${bearer()}` };
@@ -167,7 +167,7 @@ export async function remoteNames(opts) {
 // the server; reading a mirror is decided by the CLI before routeOf (catch up, then the local copy)
 export function routeOf(localRow, remoteNames, name) {
     const inLocal = !!localRow && !localRow.published_to && !localRow.mirror_of, inRemote = !!remoteNames?.includes(name);
-    if (inLocal && inRemote) throw new PlanError("conflict", `plan ${name} exists both locally and on the server; if this is an unfinished publish: plan publish ${name}; otherwise rename one (the local one: plan export → import --plan <new>)`);
+    if (inLocal && inRemote) throw new PlanError("conflict", `plan ${name} exists both locally and on the server; if this is an unfinished publish: aiplan publish ${name}; otherwise rename one (the local one: aiplan export → import --plan <new>)`);
     if (inLocal) return "local";
     if (inRemote) return "remote";
     return null;

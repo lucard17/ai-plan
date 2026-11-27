@@ -52,7 +52,7 @@ export async function fetchCard(ref, { url = KAITEN_API(), token = userToken(), 
 // Back link (design "Back link in Kaiten"): a card with linked stages has one external link to the plan
 // (…/c/C-<n>), description "plan: stages"; the write is on behalf of the person who linked the stage (their key). The outcome of each operation goes
 // into card_links (core.recordCardBacklink / REST POST /api/cards/<C-n>/backlink): set with the link id, failed with the error (text without
-// the key), removed means removed. The link to the plan is not lost on a refusal: the link stays, retry with plan cards refresh. Re-reading is
+// the key), removed means removed. The link to the plan is not lost on a refusal: the link stays, retry with aiplan cards refresh. Re-reading is
 // cardsRefresh: linked cards only, not done or younger than a week, oldest-first, no more than limit per call; a snapshot is written when
 // fields change (via=poll). The state machine is core.cardBacklinkAction; here only its actions are carried out.
 

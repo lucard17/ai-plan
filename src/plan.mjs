@@ -1,54 +1,54 @@
 #!/usr/bin/env node
-// plan — a system for working on tasks. Two places to store: the local base — Postgres (--db / PLAN_DB = postgres://…; not set —
+// aiplan — a work tracker with a Gantt chart. Two places to store: the local base — Postgres (--db / PLAN_DB = postgres://…; not set —
 // there is no local place, only the server works) — and the shared service
 // PLAN_URL (env or ~/.config/aiplan/env); a plan lives in one of them, a command goes where the plan is (the same name in both places — refusal). The plan — --plan, PLAN_NAME or the only one. The structure (tracks, stages: duration
 // in working days, "waits", "not before") is editable; the event journal is append-only (the base forbids UPDATE/DELETE).
 // Status, forecast dates, slack and the critical path to the milestone — a fold of the journal over the dependency calculation; the baseline —
 // the same calculation without the journal.
 //
-//   plan plans [--all]                               plans of both places marked [local]/[server] (closed — only with --all, "closed <date>")
-//   plan publish <name>                              move a local plan to the server whole (journal — via=legacy); the local copy is closed
-//   plan draft <plan> [--as <name>] [--local]          draft: a private copy (structure + journal) — <plan>~<key> in the same place as the plan;
+//   aiplan plans [--all]                               plans of both places marked [local]/[server] (closed — only with --all, "closed <date>")
+//   aiplan publish <name>                              move a local plan to the server whole (journal — via=legacy); the local copy is closed
+//   aiplan draft <plan> [--as <name>] [--local]          draft: a private copy (structure + journal) — <plan>~<key> in the same place as the plan;
 //                                                       --local — a copy of a server plan in the local base (<plan>~local)
-//   plan draft diff|apply|drop <draft> [--why "…"] [--yes]   difference with the current source · apply (without --yes — the difference;
+//   aiplan draft diff|apply|drop <draft> [--why "…"] [--yes]   difference with the current source · apply (without --yes — the difference;
 //                                                       the source's plan owner right) · throw away; after apply/drop the draft is closed
-//   plan mirror [<plan>] · plan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
+//   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
-//   plan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
+//   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
 //                                                       and slip; instead of dates — "≈ N work days if started" (chain by estimates)
-//   plan unpark <plan>[/<key>] [--why "…"]           back to work: dates from today, the baseline — a snapshot of that day; the first start
+//   aiplan unpark <plan>[/<key>] [--why "…"]           back to work: dates from today, the baseline — a snapshot of that day; the first start
 //                                                       of a parked stage brings it (and the plan) back by itself
-//   plan close <name> --why "…" [--force]            finish a plan: it leaves plans, hanging, serve tabs, /all; milestones and log entries —
+//   aiplan close <name> --why "…" [--force]            finish a plan: it leaves plans, hanging, serve tabs, /all; milestones and log entries —
 //                                                       in report and "Done". Open stages — refusal with a list; --force — anyway
-//   plan reopen <name> --why "…"                      bring back a closed plan
-//   plan off [D [D2]] [--who P] [--why "…"] [--rm D]  days off: common for everyone (without --who) or for a person; list · add · remove
-//   plan person <key> "<name>" [--color #hex]          assignee (common for all plans); plan people — the list; --shared — the server's directory (also for off)
-//   plan access ls · access add|rm <account_id>… --why "…" · access on|off --why "…" [--local]   access to the shared service: mode and who
+//   aiplan reopen <name> --why "…"                      bring back a closed plan
+//   aiplan off [D [D2]] [--who P] [--why "…"] [--rm D]  days off: common for everyone (without --who) or for a person; list · add · remove
+//   aiplan person <key> "<name>" [--color #hex]          assignee (common for all plans); aiplan people — the list; --shared — the server's directory (also for off)
+//   aiplan access ls · access add|rm <account_id>… --why "…" · access on|off --why "…" [--local]   access to the shared service: mode and who
 //                                                       has it, grant, revoke, "by list" mode on/off — admin of the gateway;
 //                                                       the server when PLAN_URL is set, --local — the local base
-//   plan hanging [--kind observe|owner|pilot|goal|card|external|stale|late] [--older-than N] [--overdue] [--plain] [--mine] [--own | --all-agents | --agent K]   (--mine — on the server only your own)
+//   aiplan hanging [--kind observe|owner|pilot|goal|card|external|stale|late] [--older-than N] [--overdue] [--plain] [--mine] [--own | --all-agents | --agent K]   (--mine — on the server only your own)
 //                                                      in an agent session — this agent's stages and nobody's, others' — a line "agent X has: N";
 //                                                      --all-agents — everything; --agent K — only agent K's stages; --own — only the session agent's stages; --plain — the same selection, output as lines for a hook
 //                                                      hanging across all plans: waits for a decision, waits for something external, deployed without closing, stale, late.
 //                                                      --plain — lines "plan/key<TAB>kind<TAB>date<TAB>title" for hooks and scripts
-//   plan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
+//   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
 //                                                       --inbox — an "outside programs" plan (a log entry without a stage and without a mark — only in it)
-//   plan track <key> "<title>" [--color #hex] [--agent A|-]   a track (exists — rename/recolor); plan track <key> --rm — delete an empty one
-//   plan set-plan --agent A|-                         the plan's agent. The agent (--agent of init, set-plan, track, add, set) — whose hands do the
+//   aiplan track <key> "<title>" [--color #hex] [--agent A|-]   a track (exists — rename/recolor); aiplan track <key> --rm — delete an empty one
+//   aiplan set-plan --agent A|-                         the plan's agent. The agent (--agent of init, set-plan, track, add, set) — whose hands do the
 //                                                       work: a short name — an agent of your account (created), <account>.<name> — an existing
 //                                                       agent; "-" — remove. The most specific one applies: stage → track → plan; none — the agent
 //                                                       of the last start. The assignee (--who) is a person, the agent is separate
-//   plan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--unplanned --why "…" [--from S]]
-//                                                       --card — in the same step link the stage to a Kaiten card (plan card link; the card
+//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--unplanned --why "…" [--from S]]
+//                                                       --card — in the same step link the stage to a Kaiten card (aiplan card link; the card
 //                                                       is created and linked, the stage is its first stage)
 //                                                       --unplanned — the stage is unplanned (only by hand; visible in ls, on the Gantt and in the report): --why no
 //                                                       shorter than a question — where it came from, who/what caused it, why it cannot wait;
 //                                                       --from — the source: a stage plan/key, MR repo!N, a link or text;
 //                                                       <dur> = - — no estimate (only with --unplanned): the measure is the actual, without a baseline and deviation
 //                                                       --before K / --after-item K — right into place: before / after stage K of the same track
-//   plan about "<text>"                              plan description: what the program is, why, how it ends (under the page title)
-//   plan describe <key> "<text>"                     stage description (visible in the panel and the Gantt tooltip; URLs and repo!N — links)
-//   plan set <key> [--title "…"] [--dur N|-] [--track T] [--after D|-] [--waits a,b|-] [--mr repo!N] [--who P|-] [--agent A|-]   edit a stage
+//   aiplan about "<text>"                              plan description: what the program is, why, how it ends (under the page title)
+//   aiplan describe <key> "<text>"                     stage description (visible in the panel and the Gantt tooltip; URLs and repo!N — links)
+//   aiplan set <key> [--title "…"] [--dur N|-] [--track T] [--after D|-] [--waits a,b|-] [--mr repo!N] [--who P|-] [--agent A|-]   edit a stage
 //                                                    (--waits: a key of this plan or <plan>/<key> — a stage of another plan in this base)
 //                [--rollout N --unit "…"] [--rollout -]   the stage's rollout target (a number 1…10⁹ and a unit only together; "-" — remove): waves —
 //                                                       the stage's pilots (an extension is the same wave), total coverage — the sum of the waves' coverage against the target
@@ -57,161 +57,161 @@
 //                [--before K | --after-item K]   manual row order: before / after stage K of the same track (--after is taken by the date);
 //                (rows inside a track: an input — a stage being waited for — is always above the one waiting; standing before your own input — refusal;
 //                before a stage pulled up as an input — stands above the one waiting for it; what "waits" does not tie — by manual order)
-//   plan rename <plan> <new name>                    rename a plan (the uid is the same; the old name is an alias until it is taken)
-//   plan rekey <plan>/<key> <new> · plan rekey <plan>:<track> <new>   change the key of a stage / track (journal and baseline follow the uid)
-//   plan person <key> --rekey <new>                  change a person's key (stage assignee, days off, agents follow it)
-//   plan drop <key> --why "…"                         drop a stage (an event in the journal; it leaves the Gantt and the calculation)
-//   plan rm <key>                                     erase a stage without events (a typo); with events — drop
-//   plan milestone <key>                              the plan's milestone (slack and the critical path up to it); goal — the old name (the same, with a warning)
-//   plan area "<area>" | -                         the area of the plan's program (the page's "Areas" section); "-" — remove; plan owner only
-//   plan ls [--track T] [--waiting]                   stages: status, forecast, slack, ● critical path
-//   plan show <key>                                   a stage and its events; plan show <uuid> — a plan, stage, track, journal entry or person by uid;
+//   aiplan rename <plan> <new name>                    rename a plan (the uid is the same; the old name is an alias until it is taken)
+//   aiplan rekey <plan>/<key> <new> · aiplan rekey <plan>:<track> <new>   change the key of a stage / track (journal and baseline follow the uid)
+//   aiplan person <key> --rekey <new>                  change a person's key (stage assignee, days off, agents follow it)
+//   aiplan drop <key> --why "…"                         drop a stage (an event in the journal; it leaves the Gantt and the calculation)
+//   aiplan rm <key>                                     erase a stage without events (a typo); with events — drop
+//   aiplan milestone <key>                              the plan's milestone (slack and the critical path up to it); goal — the old name (the same, with a warning)
+//   aiplan area "<area>" | -                         the area of the plan's program (the page's "Areas" section); "-" — remove; plan owner only
+//   aiplan ls [--track T] [--waiting]                   stages: status, forecast, slack, ● critical path
+//   aiplan show <key>                                   a stage and its events; aiplan show <uuid> — a plan, stage, track, journal entry or person by uid;
 //                                                       no such key — by the key's prefix: one — show it, several — candidates to stderr (code 2);
-//                                                       plan show <plan name> — the hint plan ls --plan <name> to stderr (code 2)
-//   plan find <text> [--plan P] [--all]              search stages: a case-insensitive substring in the key, title, description and track;
+//                                                       aiplan show <plan name> — the hint aiplan ls --plan <name> to stderr (code 2)
+//   aiplan find <text> [--plan P] [--all]              search stages: a case-insensitive substring in the key, title, description and track;
 //                                                       open stages of open plans of both places; --plan — one plan; --all — also finished
 //                                                       (done, dropped) and closed plans. A line: plan/key · status · dates · title,
 //                                                       under it — a fragment of the description if it matched there. Empty — "not found" to stderr, code 1
-//   plan start|deployed <key> [--at D]                start — also with --now "…" [--by D] [--held "…"]: "remaining" in the same step
+//   aiplan start|deployed <key> [--at D]                start — also with --now "…" [--by D] [--held "…"]: "remaining" in the same step
 //                                                       A session agent does not write to another's stage (the acting agent is a different one): start, mr, deployed,
 //                                                       done, wait, now, pilot, check, pilot-close, pilot-pause, pilot-resume, pilot-next,
 //                                                       pilot-amend, pilot-reopen — refusal (code 2); --take --why "…" — write
 //                                                       and take the stage for yourself (the reason — a log entry of the stage). The agent silent > 24 h — the write passes.
 //                                                       A person (without an agent) writes to any stage
-//   plan now <plan>/<key> "<what remains>" [--by D] [--held "…"]   the stage's "remaining": free text, "when" (a date in the plan time zone) and "what holds it"
-//                                                       (<plan>/Q-<n> in the text — a link to the question); plan now <key> - — remove. Visible in "Hanging" (by
+//   aiplan now <plan>/<key> "<what remains>" [--by D] [--held "…"]   the stage's "remaining": free text, "when" (a date in the plan time zone) and "what holds it"
+//                                                       (<plan>/Q-<n> in the text — a link to the question); aiplan now <key> - — remove. Visible in "Hanging" (by
 //                                                       "when"), the panel, the Gantt tooltip, ls, show and the feed (--kind now)
-//   plan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner]
+//   aiplan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner]
 //            [--part "<point>" [--title "…"] [--option "label[ :: explanation]"]… [--multi] [--rec N[,M]|"…"]]… | --parts-file f.json]
 //                                                       a question to a decider: prints the id <plan>/Q-<n>; stages 0..n; options, recommendation, cost
 //                                                       of waiting; the default addressee — the agent's owner (an agent asks) or the plan owner
 //                                                       (a person asks). Several decisions — as points (1…10): flags after --part belong to it,
 //                                                       --parts-file — the same points as a JSON array; in the output "· points N". The stage "waits for a decision"
 //                                                       while it has an open question; start/wait do not clear it
-//   plan answer <plan>/Q-<n> "<answer>" [--option N]   answer (the addressee or the plan owner); clears the stages' waiting. On an answered one —
+//   aiplan answer <plan>/Q-<n> "<answer>" [--option N]   answer (the addressee or the plan owner); clears the stages' waiting. On an answered one —
 //                                                       change the answer: a new record, the current is the last, earlier ones — in show; on a dropped one — refusal.
 //                                                       By points: --part N [--option M[,K]] ["<text>"]… repeatable (a multi-point one without
 //                                                       --part — refusal with a hint); in the output "answered k of n"
-//   plan drop-question <plan>/Q-<n> --why "…"         drop a question (the asker, the addressee or the plan owner)
-//   plan reopen-question <plan>/Q-<n> --why "…"       reopen an answered or dropped one (the asker, the addressee or the plan owner): stages
-//                                                       again wait for the addressee; the answer — plan answer again
-//   plan redirect <plan>/Q-<n> --to <person>|owner [--why "…"]   redirect (the addressee or the plan owner); the history — in show
-//   plan questions [--plan P] [--open|--answered|--dropped|--all] [--who K] [--to K|owner] [--mine] [--json]   questions of both places (by default —
+//   aiplan drop-question <plan>/Q-<n> --why "…"         drop a question (the asker, the addressee or the plan owner)
+//   aiplan reopen-question <plan>/Q-<n> --why "…"       reopen an answered or dropped one (the asker, the addressee or the plan owner): stages
+//                                                       again wait for the addressee; the answer — aiplan answer again
+//   aiplan redirect <plan>/Q-<n> --to <person>|owner [--why "…"]   redirect (the addressee or the plan owner); the history — in show
+//   aiplan questions [--plan P] [--open|--answered|--dropped|--all] [--who K] [--to K|owner] [--mine] [--json]   questions of both places (by default —
 //                                                       open ones); show <plan>/Q-<n> or show <uuid> — the whole question; serve /questions — the window
-//   plan review <key> --why "…"                       compatibility: a question to this stage (ask <plan>/<key> "<why>")
-//   plan pilot <plan>/<key> "<name>" --where "…" --next "YYYY-MM-DD[ HH:MM]" [--criterion "…"] [--target N --unit "…"] [--threshold "<name><op>number"]…   a pilot inside a stage: prints the id
+//   aiplan review <key> --why "…"                       compatibility: a question to this stage (ask <plan>/<key> "<why>")
+//   aiplan pilot <plan>/<key> "<name>" --where "…" --next "YYYY-MM-DD[ HH:MM]" [--criterion "…"] [--target N --unit "…"] [--threshold "<name><op>number"]…   a pilot inside a stage: prints the id
 //                                                       <plan>/P-<n>; an open pilot puts the stage under observation (as after deployed). Anyone who
 //                                                       can see the plan may create one; the next check — in the plan time zone (a date without a time — until the end of the day).
 //                                                       --criterion is required only while the stage has no pilots yet: the next one takes the criterion and
 //                                                       thresholds (without --threshold) of the last wave
-//   plan check <plan>/P-<n> "<result in one line>" [--next "…"] [--covered k[/n]] [--metric name=number]…   a pilot check: a line of history and of the feed;
+//   aiplan check <plan>/P-<n> "<result in one line>" [--next "…"] [--covered k[/n]] [--metric name=number]…   a pilot check: a line of history and of the feed;
 //                                                       coverage k — against the current target, k/n — sets a new target; metrics — compared with the pilot's thresholds;
 //                                                       --next — the next check, without it — "waits for a decision"
-//   plan pilot-close <plan>/P-<n> --accept|--rollback --why "…" | --extend "<name of the next one>" [--where "…"] [--next "…"] [--why "…"] [--target N --unit "…"] [--threshold …]
+//   aiplan pilot-close <plan>/P-<n> --accept|--rollback --why "…" | --extend "<name of the next one>" [--where "…"] [--next "…"] [--why "…"] [--target N --unit "…"] [--threshold …]
 //                                                       outcome (the stage's assignee, the creator or the plan owner): accepted · rolled back · extended
 //                                                       by the next pilot of the same stage (the same criterion and coverage target; where and the check — as before if not
-//                                                       given). The last open one accepted — the hint plan done <stage> --effect (does not close)
-//   plan pilots [--plan P] [--all]                    pilots of both places: open ones by the nearest check; --all — also closed ones;
+//                                                       given). The last open one accepted — the hint aiplan done <stage> --effect (does not close)
+//   aiplan pilots [--plan P] [--all]                    pilots of both places: open ones by the nearest check; --all — also closed ones;
 //                                                       show <plan>/P-<n> or show <uuid> — the whole pilot; serve /pilots — the "Pilots" window
-//   plan pilot-pause <plan>/P-<n> --why "…"           pause the observation: the check is not overdue, the pilot does not wait for a decision; to lift — pilot-resume.
-//   plan pilot-resume <plan>/P-<n> --next "…" [--why "…"]  Resume, reschedule and pause — the pilot's check rights; the next check — from --next
-//   plan pilot-next <plan>/P-<n> --next "…" --why "…" reschedule the next check of an open pilot without recording a check
-//   plan pilot-amend <plan>/P-<n> [--where "…"] [--criterion "…"] [--target N --unit "…"] [--threshold …]… --why "…"
+//   aiplan pilot-pause <plan>/P-<n> --why "…"           pause the observation: the check is not overdue, the pilot does not wait for a decision; to lift — pilot-resume.
+//   aiplan pilot-resume <plan>/P-<n> --next "…" [--why "…"]  Resume, reschedule and pause — the pilot's check rights; the next check — from --next
+//   aiplan pilot-next <plan>/P-<n> --next "…" --why "…" reschedule the next check of an open pilot without recording a check
+//   aiplan pilot-amend <plan>/P-<n> [--where "…"] [--criterion "…"] [--target N --unit "…"] [--threshold …]… --why "…"
 //                                                       edit the fields of an open pilot (a journal entry; the view — the current fields, the edit history in show;
 //                                                       --threshold sets the thresholds whole; past checks are compared against the thresholds at their time)
-//   plan pilot-reopen <plan>/P-<n> --why "…" [--next "…"]  reopen an accepted/rolled-back one (the pilot outcome rights): a continuation
+//   aiplan pilot-reopen <plan>/P-<n> --why "…" [--next "…"]  reopen an accepted/rolled-back one (the pilot outcome rights): a continuation
 //                                                       P-m is created with the current fields (the same wave), the reopened one — "accepted · reopened → P-m";
 //                                                       an extended one — refusal (it already has a continuation)
-//   plan goal add "<statement>" --metric <name> --unit "…" --base N[/M] [--base-at D] --target N[/M] --better less|more [--due D] [--every N] [--why "…"]
-//   plan goal add "<statement>" --metric <name> --units [--unit "…"] [--base-at D] [--due D] [--every N] [--why "…"]
+//   aiplan goal add "<statement>" --metric <name> --unit "…" --base N[/M] [--base-at D] --target N[/M] --better less|more [--due D] [--every N] [--why "…"]
+//   aiplan goal add "<statement>" --metric <name> --units [--unit "…"] [--base-at D] [--due D] [--every N] [--why "…"]
 //                                                       a goal above plans with a metric: id G-<n>; lives on the server with PLAN_URL, otherwise in
 //                                                       the local base (--local — explicitly local). A ratio — "N/M" (the denominator sets the ratio kind);
 //                                                       base = target — refusal; every — days between measurements (7 by default); only the owner edits the goal.
 //                                                       --units — a unit-list goal: no base/target numbers, the target is the whole list, a measurement — only --items
-//   plan goal set G-<n> [--title "…"] [--unit "…"|-] [--why "…"|-] [--base N[/M]] [--base-at D|-] [--target N[/M]] [--due D|-] [--every N] [--units] --reason "…"
+//   aiplan goal set G-<n> [--title "…"] [--unit "…"|-] [--why "…"|-] [--base N[/M]] [--base-at D|-] [--target N[/M]] [--due D|-] [--every N] [--units] --reason "…"
 //                                                       edit the measure (owner only; --reason is required; "-" removes unit/why/base-at/due;
 //                                                       --units — turn the goal into a unit list (there is no way back);
 //                                                       the edit history — in show, the view — the current fields)
-//   plan goal skip G-<n> <key> --why "…" · plan goal unskip G-<n> <key> [--why "…"]
+//   aiplan goal skip G-<n> <key> --why "…" · aiplan goal unskip G-<n> <key> [--why "…"]
 //                                                       skip a unit of the last list of a unit-list goal and undo it (goal owner only);
 //                                                       a skipped unit is out of N, it lives between measurements by key
-//   plan goal reach G-<n> [--why "…"]                    the goal is reached (owner; only if the last measurement reached the target — otherwise refusal
-//                                                       with the current number); plan goal cancel G-<n> --why "…" — the goal is no longer needed
-//   plan goal pause G-<n> --why "…" · plan goal resume G-<n> [--due D] [--why "…"]
+//   aiplan goal reach G-<n> [--why "…"]                    the goal is reached (owner; only if the last measurement reached the target — otherwise refusal
+//                                                       with the current number); aiplan goal cancel G-<n> --why "…" — the goal is no longer needed
+//   aiplan goal pause G-<n> --why "…" · aiplan goal resume G-<n> [--due D] [--why "…"]
 //                                                       pause the goal and back (owner; on pause measurements are accepted, the goal does not hang)
-//   plan goal reopen G-<n> --why "…"                     return to a reached or cancelled goal (owner) — it is set again
+//   aiplan goal reopen G-<n> --why "…"                     return to a reached or cancelled goal (owner) — it is set again
 //                                                       (there is no goal close any more — a person chooses the transition: reach or cancel)
-//   plan goal link G-<n> <plan>/<key> · plan goal unlink G-<n> <plan>/<key> [--why "…"]
+//   aiplan goal link G-<n> <plan>/<key> · aiplan goal unlink G-<n> <plan>/<key> [--why "…"]
 //                                                       the stage works toward the goal (the goal owner or whoever writes events of the stage's plan)
-//   plan measure G-<n> <number>[/N] [--at "YYYY-MM-DD[ HH:MM]"] --source "…"   a metric measurement (anyone who sees the goal): a ratio — "k/N",
+//   aiplan measure G-<n> <number>[/N] [--at "YYYY-MM-DD[ HH:MM]"] --source "…"   a metric measurement (anyone who sees the goal): a ratio — "k/N",
 //                                                       the kind must match the goal; the same day, source and value — not a second point
-//   plan measure G-<n> --items <file.json|-> [--at "…"] --source "…"   a unit-list goal measurement: a JSON array [{ key, title?, status: done|todo,
+//   aiplan measure G-<n> --items <file.json|-> [--at "…"] --source "…"   a unit-list goal measurement: a JSON array [{ key, title?, status: done|todo,
 //                                                       item?: "<plan>/<key>" }] (up to 10 000); the same day, source and the same list — not a second point
-//   plan goals [--all] [--json] · plan show G-<n>   the list of goals (by default set and paused ones; --all — all states,
+//   aiplan goals [--all] [--json] · aiplan show G-<n>   the list of goals (by default set and paused ones; --all — all states,
 //                                                       the line shows the state) and the whole goal; serve — the "Goals" window
-//   plan card link <plan>/<key> <id|Kaiten link> [--move] --why "…"   link a stage to a Kaiten card: the card is read
+//   aiplan card link <plan>/<key> <id|Kaiten link> [--move] --why "…"   link a stage to a Kaiten card: the card is read
 //                                                       from Kaiten with YOUR key (PLAN_KAITEN_TOKEN / KAITEN_TOKEN — the service
 //                                                       has no key, it accepts a ready snapshot) and created (C-<n>) with the link.
 //                                                       The stage already has another card — refusal, --move — move it
 //                                                       (in the journal — a removal and a new link). The right — as for editing a stage: the stage's
 //                                                       holder or the plan owner
-//   plan card unlink <plan>/<key> --why "…"         remove the stage's link to the card (a new journal entry; earlier ones do not change)
+//   aiplan card unlink <plan>/<key> --why "…"         remove the stage's link to the card (a new journal entry; earlier ones do not change)
 //                                                       On the first active link a back link to the plan is set on the card in Kaiten
 //                                                       ("plan: stages", PLAN_PUBLIC_URL), on removing the last one it is removed —
 //                                                       also with your key; a Kaiten refusal — a warning, the link in the plan stays,
 //                                                       retry — cards refresh
-//   plan card <C-n|id|Kaiten link> [--json]        a card: the snapshot, stages across visible plans and a summary of them (planned ·
+//   aiplan card <C-n|id|Kaiten link> [--json]        a card: the snapshot, stages across visible plans and a summary of them (planned ·
 //                                                       in progress · waits · finished); read in the local base and on the server
-//   plan cards [--open] [--plan P] [--json]          linked cards (--open — the summary is not finished): all visible plans of both places
+//   aiplan cards [--open] [--plan P] [--json]          linked cards (--open — the summary is not finished): all visible plans of both places
 //                                                       or one plan (--plan)
-//   plan cards refresh [--limit N]                   re-read linked cards from Kaiten with YOUR key into both places (a snapshot —
+//   aiplan cards refresh [--limit N]                   re-read linked cards from Kaiten with YOUR key into both places (a snapshot —
 //                                                       when fields change; budget — no more than N=50 cards per place per call)
 //                                                       and retry failed back links; the service has no timer —
 //                                                       an agent re-reads, later Kaiten will send a webhook itself
-//   plan wait <key> --why "…"                         waits for something external (a queue, another person, a deadline) — not a decision
-//   plan mr <key> <repo!N>
-//   plan done <key> --effect "…" [--mr repo!N] [--at D]   the effect is required
-//   plan shift <key> <+N|-N> --why "…"                duration ±N working days
-//   plan hitch <key> "<what got in the way>" [--cost 0.5d] [--at D]   hitch: a stage event, does not change status; the cost — working days, fractional
-//   plan fix <plan>/<key> <n> --annul|--restore|--at "YYYY-MM-DD[ HH:MM]" --why "…"   a fix of a stage event: n — the number in the history
-//                                                       (plan show <plan>/<key> prints with numbers, they are stable); annul — do not count the status
+//   aiplan wait <key> --why "…"                         waits for something external (a queue, another person, a deadline) — not a decision
+//   aiplan mr <key> <repo!N>
+//   aiplan done <key> --effect "…" [--mr repo!N] [--at D]   the effect is required
+//   aiplan shift <key> <+N|-N> --why "…"                duration ±N working days
+//   aiplan hitch <key> "<what got in the way>" [--cost 0.5d] [--at D]   hitch: a stage event, does not change status; the cost — working days, fractional
+//   aiplan fix <plan>/<key> <n> --annul|--restore|--at "YYYY-MM-DD[ HH:MM]" --why "…"   a fix of a stage event: n — the number in the history
+//                                                       (aiplan show <plan>/<key> prints with numbers, they are stable); annul — do not count the status
 //                                                       by the event, restore — bring it back, at — another time, without breaking the neighbours' order; --why is required
-//   plan log "<what was done>" [--item P/K | --plan P [--unplanned --why "…" [--from S]]] [--mr repo!N,…] [--who P] [--at D]
+//   aiplan log "<what was done>" [--item P/K | --plan P [--unplanned --why "…" [--from S]]] [--mr repo!N,…] [--who P] [--at D]
 //                                                       --item — also with --now "…" [--by D] [--held "…"]: the stage's "remaining" in the same step
 //                                                       in a program plan — only against a stage (--item) or unplanned without a stage (--unplanned --why);
 //                                                       --plan without them — only an "outside programs" plan (init --inbox; owner)
 //                                                       log entry: a record closed at once (L-<n>), without dates and dependencies; the plan — explicitly (outside programs — owner)
-//   plan log [--since D] [--plan P]                    log entries
-//   plan feed [--plan P] [--who K] [--via human|agent|ui|cli|legacy] [--ev E|log|park|unpark|ask|answer|reanswer|unask|reopen|redirect|now|pilot|check|accept|rollback|extend] [--kind event|log|park|question|now|pilot] [--since D] [--limit N] [--before C]
+//   aiplan log [--since D] [--plan P]                    log entries
+//   aiplan feed [--plan P] [--who K] [--via human|agent|ui|cli|legacy] [--ev E|log|park|unpark|ask|answer|reanswer|unask|reopen|redirect|now|pilot|check|accept|rollback|extend] [--kind event|log|park|question|now|pilot] [--since D] [--limit N] [--before C]
 //                                                       feed: events, log entries and "parked" (⏸ parked / ▶ unparked) by write time, newest on top —
 //                                                       who (an agent — "agent X · owner"), through what, what; kind: event — events, log — log entries, park — parked/unparked
-//   plan apply <plan.json> [--why "…"] [--yes]         rebuild the plan's structure whole (tracks, stages, milestone): without --yes — only the difference;
+//   aiplan apply <plan.json> [--why "…"] [--yes]         rebuild the plan's structure whole (tracks, stages, milestone): without --yes — only the difference;
 //                                                       a stage missing from the file: with events — dropped (drop), without — erased
-//   plan rebaseline --why "…"                          fix the current forecast as the new baseline (after an agreed rebuild)
-//   plan check                                         checks of the plan and the journal
-//   plan slip                                          the forecast against the baseline
-//   plan report [--since D] [--plan P]                 milestones (closed stages with an effect) and log entries — markdown for a report; without --plan — all plans
-//   plan report --day [D] | --week [D] [--plan P] [--json] the report of a day (in the plan time zone, today by default) or of the Mon–Sun week that contains D: done ·
+//   aiplan rebaseline --why "…"                          fix the current forecast as the new baseline (after an agreed rebuild)
+//   aiplan check                                         checks of the plan and the journal
+//   aiplan slip                                          the forecast against the baseline
+//   aiplan report [--since D] [--plan P]                 milestones (closed stages with an effect) and log entries — markdown for a report; without --plan — all plans
+//   aiplan report --day [D] | --week [D] [--plan P] [--json] the report of a day (in the plan time zone, today by default) or of the Mon–Sun week that contains D: done ·
 //                                                       in progress (what moved) · unplanned · hitches with their cost · time (estimate against actual) ·
 //                                                       waits for a decision; log entries — as a folded line under their stage, without a stage — at the end
-//   plan build [--out file.html]                       the Gantt as one file (ui/*.js), by default in the current directory: <plan>.gantt.html
-//   plan serve [--port 7400]                           a local page of all plans (127.0.0.1): a feed of sections and "Hanging",
+//   aiplan build [--out file.html]                       the Gantt as one file (ui/*.js), by default in the current directory: <plan>.gantt.html
+//   aiplan serve [--port 7400]                           a local page of all plans (127.0.0.1): a feed of sections and "Hanging",
 //                                                       /all — all plans as one Gantt with people's load, /p/<plan>, /hanging, /done — done, /feed — the feed,
 //                                                       /questions — questions: the tabs "Open" (?state=open) and "Answered and dropped"
 //                                                       (?state=done); answering, changing the answer, reopening from the window — only with the page token,
 //                                                       /pilots — pilots: the tabs "Open" (?state=open) and "Closed" (?state=closed), without writes,
 //                                                       /s/<uuid> — a permanent link (plan, stage, entry, question, pilot) → the current address
-//   plan sql "<SQL>"                                   SQL over the base (read-only) + a temporary table state (the fold:
+//   aiplan sql "<SQL>"                                   SQL over the base (read-only) + a temporary table state (the fold:
 //                                                       status, start, end, base_start, base_end, slack, critical, effect)
-//   plan import <plan.json> [--events f.jsonl] --plan <name> [--shared]   move a plan from JSON: takes all journals of the file (events,
+//   aiplan import <plan.json> [--events f.jsonl] --plan <name> [--shared]   move a plan from JSON: takes all journals of the file (events,
 //                                                       log entries, baseline snapshots, closes, parks, questions, "remaining", pilots, fixes);
 //                                                       --events — events also from jsonl (both inputs add up, a repeated uid — refusal);
 //                                                       --shared — to the server; the client reads the files
-//   plan export [--structure]                          the whole plan with all journals — JSON to stdout (a move: the input of plan import);
+//   aiplan export [--structure]                          the whole plan with all journals — JSON to stdout (a move: the input of aiplan import);
 //                                                       --structure — only the structure (the input for apply)
-//   plan migrate [--dry-run]                           the Postgres schema version (the base — PLAN_PG_URL): apply the missing
+//   aiplan migrate [--dry-run]                           the Postgres schema version (the base — PLAN_PG_URL): apply the missing
 //                                                       migrations src/migrations in plan_schema; --dry-run — only the list of what will be applied
-//   plan migrate-identity --map key=<id>[:<email>][,…] [--owner <key>] [--merge from=to[,…]]   move to the shared service (only the local
+//   aiplan migrate-identity --map key=<id>[:<email>][,…] [--owner <key>] [--merge from=to[,…]]   move to the shared service (only the local
 //                                                       base, without PLAN_ACTOR): accounts of the gateway for people; --owner — the owner of your plans without
 //                                                       an owner; --merge — stages of assignee from → to, from — an agent with owner to
 import { readFileSync, writeFileSync, writeSync } from "node:fs";
@@ -232,7 +232,7 @@ for (const st of [process.stdout, process.stderr]) st._handle?.setBlocking?.(tru
 
 // node writes stdout/stderr into a pipe asynchronously: the start goes into the kernel buffer (8 KiB), the tail stays in the stream's
 // queue — and process.exit() throws the queue away, and neither needDrain nor the stream state says so. The regression takes
-// output through a pipe ($(...) and `plan | node`): on a loaded machine large outputs (plan help, goals --json)
+// output through a pipe ($(...) and `plan | node`): on a loaded machine large outputs (aiplan help, goals --json)
 // were cut at the buffer's capacity — broken JSON and help without its tail. For non-tty we make output synchronous, as it already
 // is for a tty and a file: writeSync hands the buffer to the kernel whole. We wait for the reader as long as needed — it sets the pace (on
 // an overloaded machine node read report --json ~>600 KiB slower than five seconds for the whole output, and a budget
@@ -281,12 +281,12 @@ let cmd = pos.shift() ?? (flags.help || flags.h ? "help" : undefined);
 // Inside the CLI the goals command is called outcome (as in the core and the tables); outside there is no such name
 // goal states (since 2026-11-21): close stays in the list so that the refusal comes from the core with the hint reach | cancel
 const GOAL_SUBS = ["add", "set", "reach", "cancel", "pause", "resume", "reopen", "close", "link", "unlink", "skip", "unskip"];
-if (cmd === "outcome" || cmd === "outcomes") { console.error(`plan: goals — plan ${cmd === "outcome" ? "goal" : "goals"} …`); process.exit(2); }
+if (cmd === "outcome" || cmd === "outcomes") { console.error(`aiplan: goals — aiplan ${cmd === "outcome" ? "goal" : "goals"} …`); process.exit(2); }
 if (cmd === "goal") {
-    if (!GOAL_SUBS.includes(pos[0])) { console.error(`plan: goal is for goals: plan goal ${GOAL_SUBS.join("|")} …; the plan's milestone — plan milestone <stage>`); process.exit(2); }
+    if (!GOAL_SUBS.includes(pos[0])) { console.error(`aiplan: goal is for goals: aiplan goal ${GOAL_SUBS.join("|")} …; the plan's milestone — aiplan milestone <stage>`); process.exit(2); }
     cmd = "outcome";
 } else if (cmd === "goals") cmd = "outcomes";
-function die(m) { console.error(`plan: ${m}`); process.exit(2); }
+function die(m) { console.error(`aiplan: ${m}`); process.exit(2); }
 // repeated flags (--threshold, --metric — like ask --option): all values in the given order; an empty flag — refusal; f — parsing by the core (PlanError → "plan: …", code 2)
 const repeated = (name, f, usage) => argv.flatMap((x, n) => {
     if (x !== `--${name}`) return [];
@@ -298,7 +298,7 @@ if (!cmd || cmd === "help" || cmd === "-h") {
     console.log(txt.slice(1, txt.findIndex((l, i) => i >= 1 && !l.startsWith("//"))).map((l) => l.slice(3)).join("\n"));
     process.exit(0);
 }
-// plan migrate — the Postgres schema version: the base — PLAN_PG_URL; does not open the local base (PLAN_DB)
+// aiplan migrate — the Postgres schema version: the base — PLAN_PG_URL; does not open the local base (PLAN_DB)
 if (cmd === "migrate") {
     const USAGE = "migrate [--dry-run] (the base — PLAN_PG_URL)";
     if (pos.length) die(USAGE);
@@ -496,10 +496,10 @@ const said = (place, r) => { console.log(`recorded [${PLACE[place].tag}]: ${r.at
 const sayCard = (place, r) => { console.log(`recorded [${PLACE[place].tag}]: ${r.at} ${r.plan}/${r.key} · card C-${r.card.n}${r.card.title ? ` «${r.card.title}»` : ""}${r.created ? " (card created)" : ""}${r.noop ? " · already linked" : ""}${r.moved ? ` · moved from C-${r.moved.from}` : ""}${r.snapChanged ? " · snapshot updated" : ""}`); backlinkWarn(r); };
 const sayUnlink = (place, r) => { console.log(`recorded [${PLACE[place].tag}]: ${r.at} ${r.plan}/${r.key} · link to C-${r.was}${r.title ? ` «${r.title}»` : ""} removed`); backlinkWarn(r); };
 // the back link in Kaiten: the link in the plan is recorded and stays when Kaiten refuses — a warning
-// to stderr (a local step, where we set it right away), retry — `plan cards refresh`
+// to stderr (a local step, where we set it right away), retry — `aiplan cards refresh`
 const backlinkWarn = (r) => {
-    if (r?.backlink?.state === "failed") console.error(`plan: ⚠️ link in Kaiten not set: ${r.backlink.error}`);
-    if (r?.backlinkFrom?.state === "failed") console.error(`plan: ⚠️ link in Kaiten not removed from the old card: ${r.backlinkFrom.error}`);
+    if (r?.backlink?.state === "failed") console.error(`aiplan: ⚠️ link in Kaiten not set: ${r.backlink.error}`);
+    if (r?.backlinkFrom?.state === "failed") console.error(`aiplan: ⚠️ link in Kaiten not removed from the old card: ${r.backlinkFrom.error}`);
 };
 // the back link executor for a server plan: the service decided the action (backlink/backlinkFrom in the response of
 // link/unlink, f.backlink in the refresh list), the CLI does it in Kaiten with ITS OWN key and reports the outcome with POST
@@ -516,7 +516,7 @@ async function runBacklink(bl) {
         res = { state: "failed", ...(bl.link_id != null ? { link_id: String(bl.link_id) } : {}), error: kErrText(e) };
     }
     try { await remote.request("POST", `/api/cards/${encodeURIComponent(bl.card)}/backlink`, res); }
-    catch (e) { console.error(`plan: ⚠️ the back link outcome was not written to the plan (${res.state}): ${kErrText(e)}`); }
+    catch (e) { console.error(`aiplan: ⚠️ the back link outcome was not written to the plan (${res.state}): ${kErrText(e)}`); }
     if (res.state !== "failed") return { retried: 1, set: res.state === "set" ? 1 : 0, removed: res.state === "removed" ? 1 : 0, errors: [] };
     return { retried: 1, set: 0, removed: 0, errors: [{ error: res.error, remove: bl.action === "remove" }] };
 }
@@ -526,7 +526,7 @@ async function sendBacklinks(r) {
         const q = await runBacklink(bl);
         acc.retried += q.retried; acc.set += q.set; acc.removed += q.removed; acc.errors.push(...q.errors);
     }
-    for (const e of acc.errors) console.error(`plan: ⚠️ ${e.remove ? "link in Kaiten not removed" : "link in Kaiten not set"}: ${e.error}`);
+    for (const e of acc.errors) console.error(`aiplan: ⚠️ ${e.remove ? "link in Kaiten not removed" : "link in Kaiten not set"}: ${e.error}`);
     return acc;
 }
 // the server half of cards refresh: the service returns candidates (cards of visible plans) and the retry actions for failed;
@@ -549,7 +549,7 @@ async function refreshRemote(limit, acc) {
 // the stage's agent: --take --why "…" (or --take "…") — take another's stage; for wait and pilot-close --why is also the event's reason
 const takeOf = () => (flags.take === undefined ? {} : { take: flags.take !== true ? String(flags.take) : flags.why != null && flags.why !== true ? String(flags.why) : die('--take --why "why this agent takes the stage"') });
 // after a write: a silent agent (the write passed) and a reassignment
-const agentSaid = (r) => { if (r?.agent_note) console.error(`plan: ⚠️ ${r.agent_note}`); if (r?.took) console.log(r.took.from ? `stage taken from agent ${r.took.from} — now agent ${r.took.to}` : `stage assigned to agent ${r.took.to}`); };
+const agentSaid = (r) => { if (r?.agent_note) console.error(`aiplan: ⚠️ ${r.agent_note}`); if (r?.took) console.log(r.took.from ? `stage taken from agent ${r.took.from} — now agent ${r.took.to}` : `stage assigned to agent ${r.took.to}`); };
 const AGENT_FROM = { item: "stage", track: "track", plan: "plan", start: "last start" };
 const agentTag = (a) => (a ? ` · agent ${a.key}${a.silent_since ? ` (silent since ${a.silent_since.slice(0, 10)})` : ""}` : "");
 // --agent <name>|- (remove) → the field value: a name or null; no flag — undefined
@@ -559,15 +559,15 @@ const agentFlag = (c) => (flags.agent === undefined ? undefined : flags.agent ==
 // timeout; the server did not answer / is not configured — local, one warning per cache window (the ambiguity is not checked). Not found
 // locally — only a live request: refusal, not a fallback
 const ROUTE_CHECK_MS = 2000;
-// Mirror (plan mirror): a read (READ_CMDS) — refresh from the server, then the local copy; a write — to the server (route: a mirror ≠ "exists
+// Mirror (aiplan mirror): a read (READ_CMDS) — refresh from the server, then the local copy; a write — to the server (route: a mirror ≠ "exists
 // locally"), after it — a refresh. A removed mirror counts for the route as no row. Access lost (the server answered 403/404) — the copy
 // only for an explicit ls/show, any other read — refusal
 let mirrorWrite = null;
 const LOST_READ = new Set(["ls", "show"]);
 function lostRead(row, cmd) {
-    const how = `to restore or check access again: plan mirror ${row.name}`;
+    const how = `to restore or check access again: aiplan mirror ${row.name}`;
     if (!LOST_READ.has(cmd)) throw new PlanError("not_found", `${cmd}: access to mirror ${row.name} lost (${atTz(row.mirror_lost_at)}) — the copy is read only by plan ls/show --plan ${row.name}; ${how}`);
-    console.error(`plan: ⚠️ mirror as of ${atTz(row.mirror_at)}, access lost ${atTz(row.mirror_lost_at)} — ${how}`);
+    console.error(`aiplan: ⚠️ mirror as of ${atTz(row.mirror_at)}, access lost ${atTz(row.mirror_lost_at)} — ${how}`);
     return "local";
 }
 async function placeOf(name, cmd) {
@@ -584,10 +584,10 @@ async function placeOf(name, cmd) {
         return "remote";
     }
     if (row?.published_to === core.MIRROR_REMOVED) {
-        if (!URL_) throw new PlanError("not_found", `no plan ${name} (the mirror is removed; to bring it back — plan mirror ${name} with PLAN_URL)`);
+        if (!URL_) throw new PlanError("not_found", `no plan ${name} (the mirror is removed; to bring it back — aiplan mirror ${name} with PLAN_URL)`);
         row = null;
     }
-    if (row?.publish_pending && !core.READ_CMDS.has(cmd)) throw new PlanError("conflict", `plan ${name} is being published to ${row.publish_pending} (the outcome is not confirmed) — writes to the local copy are closed; retry: plan publish ${name} or abandon: plan publish ${name} --abandon --why "…"`);
+    if (row?.publish_pending && !core.READ_CMDS.has(cmd)) throw new PlanError("conflict", `plan ${name} is being published to ${row.publish_pending} (the outcome is not confirmed) — writes to the local copy are closed; retry: aiplan publish ${name} or abandon: aiplan publish ${name} --abandon --why "…"`);
     if (!URL_) {
         // the core refuses reopen of a copy (always, with a server and without)
         if (row?.published_to && !core.READ_CMDS.has(cmd) && cmd !== "reopen") throw new PlanError("conflict", `plan ${name} is published to ${row.published_to} — writes go there: set PLAN_URL (env or ~/.config/aiplan/env)`);
@@ -601,14 +601,14 @@ async function placeOf(name, cmd) {
         return names ? remote.routeOf(row, names, name) : "local";
     }
     const r = remote.routeOf(row, await remote.remoteNames(), name);
-    if (!r) throw new PlanError("not_found", `no plan ${name} (locally: ${row?.published_to ? `the copy is published to ${row.published_to}${row.published_to !== URL_ ? ` — not to the current PLAN_URL` : ""}` : "none"} — ${LOCAL ? core.dbLabel(DB_PATH) : "no local base (PLAN_DB)"}; on the server: none — ${URL_}) · plan plans`);
+    if (!r) throw new PlanError("not_found", `no plan ${name} (locally: ${row?.published_to ? `the copy is published to ${row.published_to}${row.published_to !== URL_ ? ` — not to the current PLAN_URL` : ""}` : "none"} — ${LOCAL ? core.dbLabel(DB_PATH) : "no local base (PLAN_DB)"}; on the server: none — ${URL_}) · aiplan plans`);
     return r;
 }
 // a plan address → { name: the current name, place }. The address is a name, a uuid or an old name (rename). The order: own plans and mirrors → own
 // aliases → the server's name directory (what was seen in its responses) → the server's live /api/resolve. Found not by the current name —
 // a line to stderr with the current address. The directory knows the plan, and the server is unreachable (or PLAN_URL is not set) — "on the server, the server
 // is unreachable", not "no such plan"; key — a stage of this plan for the same text ("stage plan/key — on the server…")
-const moved = (from, to) => console.error(`plan: ${from} — now ${to} (old address)`);
+const moved = (from, to) => console.error(`aiplan: ${from} — now ${to} (old address)`);
 const offline = (e) => e instanceof PlanError && !!e.offline;
 async function locate(addr, cmd, { key } = {}) {
     const r = LOCAL ? core.resolvePlan(s, ctx, addr) : null;
@@ -671,11 +671,11 @@ async function tryRefresh(name, ms, tag = "") {
 }
 // before a read: the "unreachable" window is open (by anyone) or the refresh failed — the copy, the line "mirror as of …" to stderr once per window
 async function refreshForRead(row) {
-    if (row.mirror_of !== URL_) { console.error(`plan: ⚠️ mirror as of ${atTz(row.mirror_at)}: source ${row.mirror_of}, PLAN_URL ${URL_ ? "is different" : "is not set"} — not refreshed`); return; }
+    if (row.mirror_of !== URL_) { console.error(`aiplan: ⚠️ mirror as of ${atTz(row.mirror_at)}: source ${row.mirror_of}, PLAN_URL ${URL_ ? "is different" : "is not set"} — not refreshed`); return; }
     const down = remote.cachedNames()?.down;
-    if (down) { if (remote.oncePerWindow("mirror")) console.error(`plan: ⚠️ mirror as of ${atTz(row.mirror_at)} — ${down}; not refreshed for the next minute`); return; }
+    if (down) { if (remote.oncePerWindow("mirror")) console.error(`aiplan: ⚠️ mirror as of ${atTz(row.mirror_at)} — ${down}; not refreshed for the next minute`); return; }
     const { ok, lost } = await tryRefresh(row.name, MIRROR_READ_MS);
-    if (!ok) { remote.markDown(lost.message); remote.oncePerWindow("mirror"); console.error(`plan: ⚠️ mirror as of ${atTz(row.mirror_at)} — ${lost.message}; not refreshed for the next minute`); }
+    if (!ok) { remote.markDown(lost.message); remote.oncePerWindow("mirror"); console.error(`aiplan: ⚠️ mirror as of ${atTz(row.mirror_at)} — ${lost.message}; not refreshed for the next minute`); }
 }
 // the place's executor; a write to a mirrored plan (to the server) — with a mirror refresh after success
 function exec(place) {
@@ -684,7 +684,7 @@ function exec(place) {
     return Object.fromEntries(Object.entries(x).map(([op, f]) => [op, async (...a) => {
         const r = await f(...a);
         const { ok, lost } = await tryRefresh(n, MIRROR_READ_MS);
-        if (!ok) console.error(`plan: ⚠️ mirror ${n} not refreshed after the write (${lost.message})`);
+        if (!ok) console.error(`aiplan: ⚠️ mirror ${n} not refreshed after the write (${lost.message})`);
         return r;
     }]));
 }
@@ -693,7 +693,7 @@ async function liveNames(ms, fallback) {
     try { return await remote.remoteNames({ timeout: ms }); } catch (e) {
         if (!(e instanceof PlanError && (e.offline || e.code === "forbidden"))) throw e;
         remote.markDown(e.message);
-        console.error(`plan: ⚠️ server not checked (${e.message}) — ${fallback}; not checked for the next minute`);
+        console.error(`aiplan: ⚠️ server not checked (${e.message}) — ${fallback}; not checked for the next minute`);
         return null;
     }
 }
@@ -705,7 +705,7 @@ async function remotePart(fn) {
     try { await fn(); return true; } catch (e) {
         if (!(e instanceof PlanError && e.offline)) throw e;
         remote.markDown(e.message);
-        console.error(`plan: ⚠️ server part skipped (${e.message}); not requested for the next minute`);
+        console.error(`aiplan: ⚠️ server part skipped (${e.message}); not requested for the next minute`);
         return false;
     }
 }
@@ -729,7 +729,7 @@ async function bothPlaces(print) {
 
 try { await main(); } catch (e) {
     if (!(e instanceof PlanError)) throw e;
-    console.error(`plan: ${e.message}`);
+    console.error(`aiplan: ${e.message}`);
     process.exit(e.code === "forbidden" || e.authz ? 3 : 2);
 }
 
@@ -778,10 +778,10 @@ if (cmd === "init") {
     // ambiguity is caught at creation: a name taken in the other place is not created
     if (place === "local" && !LOCAL) die(NO_LOCAL);
     const row = LOCAL ? core.planRow(s, name) : null;
-    if (place === "remote" && row && !row.published_to) throw new PlanError("conflict", `plan ${name} already exists locally — to move it to the server: plan publish ${name}`);
+    if (place === "remote" && row && !row.published_to) throw new PlanError("conflict", `plan ${name} already exists locally — to move it to the server: aiplan publish ${name}`);
     if (place === "local" && URL_) {
         const c = remote.cachedNames();
-        if (c?.down) console.error(`plan: ⚠️ name ${name} not checked on the server (${c.down})`);
+        if (c?.down) console.error(`aiplan: ⚠️ name ${name} not checked on the server (${c.down})`);
         const names = c?.down ? null : c?.names ?? await liveNames(ROUTE_CHECK_MS, `plan ${name} is created locally without checking the name on the server`);
         if (names?.includes(name)) throw new PlanError("conflict", `plan ${name} already exists on the server — a local one with the same name would make the name ambiguous`);
     }
@@ -809,7 +809,7 @@ if (cmd === "import") {
     if (!file || !flags.plan) die("import <plan.json> [--events f.jsonl] --plan <name> [--shared]");
     const src = JSON.parse(readFileSync(file, "utf8"));
     delete src.source_uid; // only publish sets the plan's uid — it is not taken from the file (otherwise it could be used to claim another's plan)
-    // events, log entries, baseline snapshots and closes from the dump (plan export) — the plan's journals, moved together with it;
+    // events, log entries, baseline snapshots and closes from the dump (aiplan export) — the plan's journals, moved together with it;
     // an old file without these keys — events only through --events, nothing else (as before)
     const fileEvs = Array.isArray(src.events) ? src.events : [];
     delete src.events;
@@ -819,7 +819,7 @@ if (cmd === "import") {
     delete src.baselines;
     const closes = Array.isArray(src.closes) ? src.closes : [];
     delete src.closes;
-    const parks = Array.isArray(src.parks) ? src.parks : []; // the parked journal from the dump (plan export) — moved together with the plan
+    const parks = Array.isArray(src.parks) ? src.parks : []; // the parked journal from the dump (aiplan export) — moved together with the plan
     delete src.parks;
     // questions from the dump — also a journal of the plan
     const questions = Array.isArray(src.questions) ? src.questions : [], question_events = Array.isArray(src.question_events) ? src.question_events : [];
@@ -845,7 +845,7 @@ if (cmd === "import") {
         if (evSeen.has(e.uid)) die(`event ${e.at ?? "?"} ${e.key ?? "?"} ${e.ev ?? "?"}: uid ${e.uid} occurs twice in the file and --events — import cancelled`);
         evSeen.add(e.uid);
     }
-    if (flags.shared && LOCAL && core.planRow(s, flags.plan) && !core.planRow(s, flags.plan).published_to) throw new PlanError("conflict", `plan ${flags.plan} already exists locally — to move it to the server: plan publish ${flags.plan}`);
+    if (flags.shared && LOCAL && core.planRow(s, flags.plan) && !core.planRow(s, flags.plan).published_to) throw new PlanError("conflict", `plan ${flags.plan} already exists locally — to move it to the server: aiplan publish ${flags.plan}`);
     const r = await (flags.shared ? R : L).importPlan({ name: flags.plan, plan: src, events: evs.map(withVia(TRANSFER.events)), logs: logs.map(withVia(TRANSFER.logs)), baselines: baselines.map(TRANSFER.baselines), closes: closes.map(TRANSFER.closes), ...(parks.length ? { parks } : {}), ...(questions.length ? { questions, question_events } : {}), ...(nows.length ? { nows } : {}), ...(pilots.length ? { pilots, pilot_events, pilot_marks } : {}), ...(fixes.length ? { event_fixes: fixes } : {}), ...(cards.length ? { cards } : {}), ...(clinks.length ? { item_cards: clinks } : {}) });
     if (flags.shared) remote.rememberName(flags.plan);
     console.log(`imported ${flags.plan}${flags.shared ? " [server]" : ""}: stages ${r.items}, events ${r.events}${r.logs ? `, log entries ${r.logs}` : ""}`);
@@ -866,13 +866,13 @@ if (cmd === "publish") {
         if (!flags.why || flags.why === true) die(`publish ${name} --abandon --why "<why the publishing is abandoned>"`);
         core.setPublishPending(s, name, null);
         core.addLog(s, ctx, name, { text: `publish to ${row.publish_pending} abandoned: ${flags.why}` }, { internal: true });
-        console.error(`plan: ⚠️ if plan ${name} was created on the server after all, the name becomes ambiguous — then plan publish ${name} again (it compares) or rename the local one`);
+        console.error(`aiplan: ⚠️ if plan ${name} was created on the server after all, the name becomes ambiguous — then aiplan publish ${name} again (it compares) or rename the local one`);
         console.log(`publishing of ${name} removed — the local copy is writable again`);
         process.exit(0);
     }
     if (!URL_) throw new PlanError("bad_request", "publish: no server set — PLAN_URL (env or ~/.config/aiplan/env)");
-    if (row.publish_pending && row.publish_pending !== URL_) throw new PlanError("conflict", `publish: publishing of ${name} started on ${row.publish_pending} — set that PLAN_URL and retry, or plan publish ${name} --abandon --why "…"`);
-    if (core.listPlans(s, ctx, { all: true }).find((p) => p.name === name)?.closed) throw new PlanError("conflict", `publish: plan ${name} is closed — first plan reopen ${name} --why "…"`);
+    if (row.publish_pending && row.publish_pending !== URL_) throw new PlanError("conflict", `publish: publishing of ${name} started on ${row.publish_pending} — set that PLAN_URL and retry, or aiplan publish ${name} --abandon --why "…"`);
+    if (core.listPlans(s, ctx, { all: true }).find((p) => p.name === name)?.closed) throw new PlanError("conflict", `publish: plan ${name} is closed — first aiplan reopen ${name} --why "…"`);
     const x = core.exportPlan(s, ctx, name, { logs: true });
     const pick = PICK;
     // the uids of the plan, tracks and stages — the same on the server (a repeated publish recognizes the plan by uid, not by name)
@@ -911,7 +911,7 @@ if (cmd === "publish") {
             throw new PlanError(e.code, `publish: ${e.message}`, e.authz ? { authz: true } : {});
         }
         if (e.detail) printDiff(e.detail, console.error);
-        throw new PlanError(e.code, `publish: ${e.network ? `the server's response was lost (${e.message}) — the plan may have been created` : e.message}; publishing is not finished — retry: plan publish ${name} (or plan publish ${name} --abandon --why "…")`, e.authz ? { authz: true } : {});
+        throw new PlanError(e.code, `publish: ${e.network ? `the server's response was lost (${e.message}) — the plan may have been created` : e.message}; publishing is not finished — retry: aiplan publish ${name} (or aiplan publish ${name} --abandon --why "…")`, e.authz ? { authz: true } : {});
     }
     remote.rememberName(name);
     core.markPublished(s, ctx, name, URL_);
@@ -920,19 +920,19 @@ if (cmd === "publish") {
 }
 
 if (cmd === "mirror") {
-    // a read mirror: plan mirror — the list; plan mirror <plan> — create (or bring back a removed one, refreshing by uid); --rm — remove
+    // a read mirror: aiplan mirror — the list; aiplan mirror <plan> — create (or bring back a removed one, refreshing by uid); --rm — remove
     if (flags.rm) {
         const name = flags.rm === true ? pos[0] : String(flags.rm);
         if (!name) die("mirror --rm <plan>");
         core.removeMirror(s, name);
-        console.log(`mirror ${name} removed — it left the lists, the journal rows stay in the base; to bring it back — plan mirror ${name}`);
+        console.log(`mirror ${name} removed — it left the lists, the journal rows stay in the base; to bring it back — aiplan mirror ${name}`);
         process.exit(0);
     }
     const name = pos[0];
     if (!name) {
         const all = core.mirrorList(s);
         for (const r of all) console.log(`${r.name.padEnd(16)} mirror as of ${atTz(r.mirror_at)}${r.mirror_lost_at ? ` · access lost ${atTz(r.mirror_lost_at)}` : ""} · ${r.title} · ${r.mirror_of}${r.mirror_of !== URL_ ? " (not the current PLAN_URL — not refreshed)" : ""}`);
-        if (!all.length) console.log("no mirrors — to create one: plan mirror <plan>");
+        if (!all.length) console.log("no mirrors — to create one: aiplan mirror <plan>");
         process.exit(0);
     }
     if (!URL_) throw new PlanError("bad_request", "mirror: no server set — PLAN_URL (env or ~/.config/aiplan/env)");
@@ -970,7 +970,7 @@ if (cmd === "draft") {
         }
         // a server draft: the source — from the server's list of plans (draft_of)
         const row = (await remote.request(...REST.listPlans({ all: true }))).find((p) => p.name === d);
-        if (!row?.draft_of) throw new PlanError("invalid", `${d} is not a draft (plan draft <plan> — to create one)`);
+        if (!row?.draft_of) throw new PlanError("invalid", `${d} is not a draft (aiplan draft <plan> — to create one)`);
         const base = `${pp(row.draft_of)}/drafts/${enc(d)}`;
         if (sub === "drop") { await remote.request("DELETE", base); console.log(`draft ${d} thrown away [server]`); process.exit(0); }
         const r = await (sub === "diff" || !flags.yes ? remote.request("GET", `${base}/diff`) : remote.request("POST", `${base}/apply`, noNull({ why }))).catch(dried);
@@ -983,13 +983,13 @@ if (cmd === "draft") {
     const { name: src, place: where } = await locate(pos[0], flags.local ? "export" : "draft");
     const as = flags.as && flags.as !== true ? String(flags.as) : undefined;
     if (flags.local) {
-        if (where !== "remote" && !core.planRow(s, src)?.mirror_of) throw new PlanError("invalid", `draft --local: plan ${src} is local — its draft is local anyway: plan draft ${src}`);
+        if (where !== "remote" && !core.planRow(s, src)?.mirror_of) throw new PlanError("invalid", `draft --local: plan ${src} is local — its draft is local anyway: aiplan draft ${src}`);
         if ((await remote.request(...REST.listPlans({ all: true }))).find((p) => p.name === src)?.draft_of) throw new PlanError("invalid", `${src} is a draft: a draft of a draft is not created`);
         const x = await remote.request(...REST.exportPlan(src));
         const people = await remote.request(...REST.people());
         const { events, logs, baselines, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, ...plan } = x;
         const r = core.createDraft(s, ctx, src, { as, source: { plan, events, logs, baselines, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, people } });
-        if (remote.cachedNames()?.names?.includes(r.name)) console.error(`plan: ⚠️ the name ${r.name} also exists on the server — routing will refuse until it is renamed`);
+        if (remote.cachedNames()?.names?.includes(r.name)) console.error(`aiplan: ⚠️ the name ${r.name} also exists on the server — routing will refuse until it is renamed`);
         console.log(`draft ${r.name} of plan ${src} [local] (the source is the server): stages ${r.items}, events ${r.events}`);
         process.exit(0);
     }
@@ -1036,7 +1036,7 @@ if (cmd === "access") {
         if (flags.why == null || flags.why === true) die(`access ${sub}: --why "…" — why we turn it on or off`);
         const r = await (sub === "on" ? X.accessEnable : X.accessDisable)({ why: String(flags.why) });
         console.log(r.unchanged ? `mode already ${r.on ? "on" : "off"} [${tag}]` : `recorded [${tag}]: access mode ${r.on ? "on — by list" : "off — the gateway lets in"}`);
-        if (r.on && !r.granted) console.log("⚠️ the access list is empty — only admin is let in (plan access add <id>… --why \"…\")");
+        if (r.on && !r.granted) console.log("⚠️ the access list is empty — only admin is let in (aiplan access add <id>… --why \"…\")");
         process.exit(0);
     }
     if (sub !== "add" && sub !== "rm") die(USAGE);
@@ -1128,7 +1128,7 @@ async function questionAddr(addr, what) {
         if (x?.kind === "question") return { plan: x.plan, ref: x.uid };
         throw new PlanError("not_found", `no question ${addr}${x ? ` (this is a ${x.kind})` : ""}`);
     }
-    return die(`${what}: a question address — <plan>/Q-<n> or a uuid (plan questions — the list)`);
+    return die(`${what}: a question address — <plan>/Q-<n> or a uuid (aiplan questions — the list)`);
 }
 // via chat (an answer from a chat through the bridge) — the label "· via chat"
 const qWho = (r) => (!r?.via || r.via === "legacy" ? "before the move" : r.actor?.kind === "agent" ? `agent ${r.actor.name}` : `${r.actor?.name ?? "base owner"}${r.via === "chat" ? " · via chat" : ""}`);
@@ -1248,7 +1248,7 @@ function answerParts() {
     return out;
 }
 if (cmd === "ask") {
-    // plan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner] [--at D]
+    // aiplan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner] [--at D]
     const USAGE = 'ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner]';
     const addr = pos[0], text = pos.slice(1).join(" ");
     const parts = askParts();
@@ -1309,7 +1309,7 @@ if (cmd === "questions" || (cmd === "show" && /^.+\/Q-[1-9]\d{0,8}$/.test(pos[0]
         if (flags.json) console.log(JSON.stringify(qv, null, 2)); else printQuestion(qv);
         process.exit(0);
     }
-    // plan questions [--plan P] [--open|--answered|--dropped|--all] [--who K] [--to K|owner] [--mine] [--json]
+    // aiplan questions [--plan P] [--open|--answered|--dropped|--all] [--who K] [--to K|owner] [--mine] [--json]
     const st = flags.all ? "all" : flags.answered ? "answered" : flags.dropped ? "dropped" : "open";
     for (const f of ["who", "to"]) if (flags[f] === true) die(`questions --${f} <person key>`);
     const o = { state: st, who: flags.who ? String(flags.who) : undefined, to: flags.to ? String(flags.to) : undefined, mine: !!flags.mine };
@@ -1349,7 +1349,7 @@ async function pilotAddr(addr, what) {
         if (x?.kind === "pilot") return { plan: x.plan, ref: x.uid };
         throw new PlanError("not_found", `no pilot ${addr}${x ? ` (this is ${x.kind})` : ""}`);
     }
-    return die(`${what}: pilot address is <plan>/P-<n> or uuid (plan pilots lists them)`);
+    return die(`${what}: pilot address is <plan>/P-<n> or uuid (aiplan pilots lists them)`);
 }
 const P_STATE = { open: "open", accepted: "accepted", rolled_back: "rolled back", extended: "extended" };
 const P_END = { accept: "accepted", rollback: "rolled back", extend: "extended" };
@@ -1424,7 +1424,7 @@ if (cmd === "pilot") {
     agentSaid(r);
     process.exit(0);
 }
-// plan check without a pilot address is a check of the plan; a uuid is a pilot, and only with a result text
+// aiplan check without a pilot address is a check of the plan; a uuid is a pilot, and only with a result text
 if ((cmd === "check" && pos[0] && (/^.+\/P-[1-9]\d{0,8}$/.test(pos[0]) || (core.UUID_RE.test(pos[0]) && pos.length > 1))) || cmd === "pilot-close") {
     const USAGE = cmd === "check" ? 'check <plan>/P-<n> "<result in one line>" [--next "YYYY-MM-DD[ HH:MM]"] [--covered k[/n]] [--metric name=number]…'
         : 'pilot-close <plan>/P-<n> --accept|--rollback --why "…" | --extend "<title of the next one>" [--where "…"] [--next "…"] [--why "…"] [--target N --unit "…"] [--threshold …]';
@@ -1460,7 +1460,7 @@ if ((cmd === "check" && pos[0] && (/^.+\/P-[1-9]\d{0,8}$/.test(pos[0]) || (core.
     const r = await X.closePilot(name, ref, { outcome, why: flags.why != null ? String(flags.why) : undefined, ...(outcome === "extend" ? { title: String(flags.extend), where: flags.where != null ? String(flags.where) : undefined, next: flags.next != null ? String(flags.next) : undefined, target: flags.target != null ? Number(flags.target) : undefined, unit: flags.unit != null ? String(flags.unit) : undefined } : {}), ...(thresholds.length ? { thresholds } : {}), at: flags.at, ...takeOf() });
     agentSaid(r);
     console.log(`recorded [${PLACE[place].tag}]: ${r.id} ${P_STATE[r.state]}${r.extended ? ` → ${r.extended.id} · check ${pNext(r.extended.next)}` : ""}`);
-    if (r.lastOpen) console.log(`${name}/${r.key} has no open pilots left; to close the stage: plan done ${name}/${r.key} --effect "<measured effect>"`);
+    if (r.lastOpen) console.log(`${name}/${r.key} has no open pilots left; to close the stage: aiplan done ${name}/${r.key} --effect "<measured effect>"`);
     process.exit(0);
 }
 // status operations of a pilot: pause, resume, move, amend, reopen; journaled in pilot_marks
@@ -1507,7 +1507,7 @@ if (cmd === "pilots" || (cmd === "show" && /^.+\/P-[1-9]\d{0,8}$/.test(pos[0] ??
         printPilot(await executor(place).pilotOne(name, ref));
         process.exit(0);
     }
-    // plan pilots [--plan P] [--all]
+    // aiplan pilots [--plan P] [--all]
     const st = flags.all ? "all" : "open";
     let n = 0;
     const print = async (X, place, hide) => {
@@ -1572,10 +1572,10 @@ if (cmd === "outcome" || cmd === "measure" || cmd === "outcomes" || (cmd === "sh
     }
     const sub = cmd === "outcome" ? pos[0] : undefined;
     if (cmd === "outcome" && !["add", "set", "reach", "cancel", "pause", "resume", "reopen", "close", "link", "unlink", "skip", "unskip"].includes(sub))
-        die('goal add|set|reach|cancel|pause|resume|reopen|link|unlink|skip|unskip (plan help)');
-    const refOf = (what) => { if (!core.OUTCOME_RE.test(pos[1] ?? "")) die(`${what}: goal address is G-<n> (plan goals lists them)`); return pos[1]; };
+        die('goal add|set|reach|cancel|pause|resume|reopen|link|unlink|skip|unskip (aiplan help)');
+    const refOf = (what) => { if (!core.OUTCOME_RE.test(pos[1] ?? "")) die(`${what}: goal address is G-<n> (aiplan goals lists them)`); return pos[1]; };
     if (cmd === "outcome" && sub === "add") {
-        // goal units: --units makes the goal a list of units: no base/target/better numbers, measured with plan measure … --items
+        // goal units: --units makes the goal a list of units: no base/target/better numbers, measured with aiplan measure … --items
         const units = flags.units !== undefined;
         if (units && flags.units !== true && flags.units !== "true") die('goal add --units: a flag without a value');
         const USAGE = units
@@ -1586,7 +1586,7 @@ if (cmd === "outcome" || cmd === "measure" || cmd === "outcomes" || (cmd === "sh
         for (const f of units ? ["metric", "unit", "base-at", "due", "every", "why"] : ["metric", "unit", "base", "base-at", "target", "better", "due", "every", "why"]) if (flags[f] === true) die(USAGE);
         if (units) {
             for (const f of ["metric"]) if (flags[f] == null) die(`${USAGE} (no --${f})`);
-            if (flags.base != null || flags.target != null || flags.better != null) die("goal add --units: base and target are the whole list, --base/--target/--better are not needed (to measure: plan measure G-<n> --items <file.json|->)");
+            if (flags.base != null || flags.target != null || flags.better != null) die("goal add --units: base and target are the whole list, --base/--target/--better are not needed (to measure: aiplan measure G-<n> --items <file.json|->)");
         } else {
             for (const f of ["metric", "base", "target", "better"]) if (flags[f] == null) die(`${USAGE} (no --${f})`);
             if (flags.better !== "less" && flags.better !== "more") die("goal --better: less | more");
@@ -1656,7 +1656,7 @@ if (cmd === "outcome" || cmd === "measure" || cmd === "outcomes" || (cmd === "sh
     if (cmd === "measure") {
         // goal units: --items <file.json|-> is the unit list of a list goal instead of a number (meaning and refusals: the core)
         const USAGE = 'measure G-<n> <number>[/N] | --items <file.json|-> [--at "YYYY-MM-DD[ HH:MM]"] --source "…"';
-        if (!core.OUTCOME_RE.test(pos[0] ?? "")) die("measure: goal address is G-<n> (plan goals lists them)");
+        if (!core.OUTCOME_RE.test(pos[0] ?? "")) die("measure: goal address is G-<n> (aiplan goals lists them)");
         if (flags.source == null || flags.source === true || flags.at === true) die(USAGE);
         if (flags.items !== undefined) {
             if (flags.items === true || pos[1] != null) die(USAGE);
@@ -1726,7 +1726,7 @@ if (cmd === "card" || cmd === "cards") {
         const acc = { candidates: 0, checked: 0, changed: 0, errors: [], retried: 0, set: 0, removed: 0, retryErrors: [] };
         if (URL_) {
             try { await refreshRemote(limit, acc); }
-            catch (e) { if (offline(e)) console.error(`plan: ⚠️ ${e.message} — rereading only the local base`); else throw e; }
+            catch (e) { if (offline(e)) console.error(`aiplan: ⚠️ ${e.message} — rereading only the local base`); else throw e; }
         }
         // the local half only with a local base (without one, only the server half)
         if (LOCAL) {
@@ -1736,9 +1736,9 @@ if (cmd === "card" || cmd === "cards") {
             acc.retried += q.retried; acc.set += q.set; acc.removed += q.removed; acc.retryErrors.push(...q.errors.map((x) => ({ error: x.error })));
         }
         console.log(`reread ${acc.checked} cards (candidates ${acc.candidates}), snapshots written ${acc.changed}`);
-        for (const e of acc.errors) console.error(`plan: ⚠️ ${e.id} (Kaiten ${e.ext_id}): ${e.error}`);
+        for (const e of acc.errors) console.error(`aiplan: ⚠️ ${e.id} (Kaiten ${e.ext_id}): ${e.error}`);
         if (acc.retried) console.log(`backlinks: retried ${acc.retried}, set ${acc.set}, removed ${acc.removed}${acc.retryErrors.length ? `, errors ${acc.retryErrors.length}` : ""}`);
-        for (const e of acc.retryErrors) console.error(`plan: ⚠️ ${e.remove ? "backlink in Kaiten not removed" : "backlink not set"}: ${e.error}`);
+        for (const e of acc.retryErrors) console.error(`aiplan: ⚠️ ${e.remove ? "backlink in Kaiten not removed" : "backlink not set"}: ${e.error}`);
         process.exit(0);
     }
     const jsonOut = (out) => { console.log(JSON.stringify(out.length === 1 ? out[0].v : out.map((x) => ({ place: x.tag, ...x.v })), null, 2)); process.exit(0); };
@@ -1750,7 +1750,7 @@ if (cmd === "card" || cmd === "cards") {
         console.log(`stages (${x.stages.length}):`);
         for (const st of x.stages) console.log(`  ${st.id}${st.title ? ` — ${st.title}` : ""}${st.dropped ? " · dropped" : st.statusLabel ? ` · ${st.statusLabel}` : ""} · linked ${atTz(st.at)} (${qWho(st.by)})`);
         console.log(`rollup: ${ROLL[x.roll] ?? x.roll ?? "—"}`);
-        if (x.ext_link?.state === "failed") console.log(`link in Kaiten not set: ${x.ext_link.error ?? "?"} (${atTz(x.ext_link.at)}; to retry: plan cards refresh)`);
+        if (x.ext_link?.state === "failed") console.log(`link in Kaiten not set: ${x.ext_link.error ?? "?"} (${atTz(x.ext_link.at)}; to retry: aiplan cards refresh)`);
         else if (x.ext_link) console.log(`backlink: ${x.ext_link.state} (${atTz(x.ext_link.at)})`);
     }
     const USAGE = 'card link <plan>/<key> <id|Kaiten link> [--move] --why "…" · card unlink <plan>/<key> --why "…" · card <C-n|id|Kaiten link> [--json] · cards refresh [--limit N]';
@@ -1768,12 +1768,12 @@ if (cmd === "card" || cmd === "cards") {
             try { out.push({ tag: PLACE.remote.tag, v: await read("remote") }); }
             catch (e) {
                 if (miss(e)) { if (cmd === "cards") throw e; } // an empty cards is not "no such card": read locally
-                else if (offline(e)) console.error(`plan: ⚠️ ${e.message} — showing the local base`);
+                else if (offline(e)) console.error(`aiplan: ⚠️ ${e.message} — showing the local base`);
                 else throw e;
             }
         }
         if (LOCAL) try { out.push({ tag: PLACE.local.tag, v: await read("local") }); } catch (e) { if (miss(e) && (out.length || cmd === "card")) { /* not in the local base: the server one is shown; for card with nothing anywhere: the common message below */ } else throw e; }
-        if (!out.length) die(cmd === "card" ? `card ${ref} is neither on the server nor local; it appears when a stage is linked to it (plan card link …)` : "no linked cards");
+        if (!out.length) die(cmd === "card" ? `card ${ref} is neither on the server nor local; it appears when a stage is linked to it (aiplan card link …)` : "no linked cards");
     }
     if (flags.json) jsonOut(out);
     if (cmd === "card") for (const { tag, v } of out) printCard(v, tag);
@@ -1812,7 +1812,7 @@ if (cmd === "feed") {
         if (!v.rows.length) console.log("no writes");
         // further pages: the same filters (except --before); --limit only when given explicitly
         const keep = ["plan", "who", "via", "ev", "kind", "since", "limit"].filter((f) => flags[f] != null && flags[f] !== true).map((f) => ` --${f} ${/^[\w.~:/!@+-]+$/.test(String(flags[f])) ? flags[f] : `'${String(flags[f]).replaceAll("'", "'\\''")}'`}`).join("");
-        if (v.next) console.log(`… more: plan feed${keep} --before ${v.next}`);
+        if (v.next) console.log(`… more: aiplan feed${keep} --before ${v.next}`);
     };
     if (flags.plan) { const { name, place } = await locate(flags.plan, "export"); flags.plan = name; await print(executor(place), place); } else await bothPlaces(print);
     process.exit(0);
@@ -1830,7 +1830,7 @@ if (cmd === "find") {
         for (const r of v.rows.filter((x) => !hide?.has(x.plan))) { n++; console.log(findLine(r)); if (r.snippet) console.log(`    ${r.snippet}`); }
     };
     if (flags.plan) { const { name, place } = await locate(String(flags.plan), "export"); flags.plan = name; await print(executor(place), place); } else await bothPlaces(print);
-    if (!n) { console.error(`plan: not found: ${text}${flags.all ? "" : " (among open plans; closed ones too: --all)"}`); process.exit(1); }
+    if (!n) { console.error(`aiplan: not found: ${text}${flags.all ? "" : " (among open plans; closed ones too: --all)"}`); process.exit(1); }
     process.exit(0);
 }
 if (cmd === "report" && (flags.day || flags.week)) {
@@ -1849,9 +1849,9 @@ if (cmd === "report" && (flags.day || flags.week)) {
     // the source of an unplanned stage as a link: MR repo!N, Kaiten, URL; a stage plan/key as code; otherwise as text
     const src = (x) => (!x ? "" : /^[\w-]+![0-9]+$/.test(x) ? mdMr(x) : KAITEN.test(x) ? mdKaiten(x) : /^https?:\/\/\S+$/.test(x) ? `<${x}>` : /^[\w.~-]+\/[\w.~-]+$/.test(x) ? `\`${x}\`` : one(x));
     const mrs = (xs) => (xs?.length ? xs.map(mdMr).join(", ") : "—");
-    // a folded line: the first entries and "… N more"; all of them: plan log --since
+    // a folded line: the first entries and "… N more"; all of them: aiplan log --since
     const LOG_SHOW = 6, LOOSE_SHOW = 12;
-    const more = (xs, n) => (xs.length > n ? ` · … ${xs.length - n} more (plan log --since ${from})` : "");
+    const more = (xs, n) => (xs.length > n ? ` · … ${xs.length - n} more (aiplan log --since ${from})` : "");
     const logLine = (lg, pre = "  - log entries") => `${pre} ${lg.length}: ${lg.slice(0, LOG_SHOW).map((l) => `${l.id} ${cut(one(l.text), 90)}${l.mr.length ? ` (${l.mr.join(", ")})` : ""}`).join(" · ")}${more(lg, LOG_SHOW)}`;
     const evLine = (es) => es.map((e) => `${EVL[e.ev] ?? e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days} work d` : ""} ${dm(e.at)}`).join(", ");
     const print = async (X, place, hide) => {
@@ -1894,7 +1894,7 @@ if (cmd === "report" && (flags.day || flags.week)) {
         // created after the baseline and not marked: a hint, not a conclusion
         if (v.unmarked.length) {
             console.log("\n### Unmarked\n");
-            for (const r of v.unmarked) console.log(`- \`${r.id}\` ${r.title} — created ${dm(r.created)} after the baseline — planned? (\`plan set ${r.id} --planned\` or \`--unplanned --why …\`)`);
+            for (const r of v.unmarked) console.log(`- \`${r.id}\` ${r.title} — created ${dm(r.created)} after the baseline — planned? (\`aiplan set ${r.id} --planned\` or \`--unplanned --why …\`)`);
         }
         console.log(`\n### Hitches${v.hitches.length ? ` — ≈ ${fmtCost(cost)}${v.hitchUnpriced ? ` (unpriced: ${v.hitches.filter((h) => h.cost == null).length})` : ""}` : ""}\n`);
         for (const h of v.hitches) console.log(`- ${dm(h.at)} \`${h.id}\` ${one(h.why)} — ${h.cost != null ? fmtCost(h.cost) : "cost not estimated"}`);
@@ -1902,7 +1902,7 @@ if (cmd === "report" && (flags.day || flags.week)) {
         console.log("\n### Time\n");
         const tm = [...v.time].sort((a, b) => (b.over ? 1 : 0) - (a.over ? 1 : 0));
         if (tm.length) {
-            if (tm.some((r) => r.baseBy === "date")) console.log("baseline «by date»: the structure is counted from the plan's baseline date, there is no snapshot (plan rebaseline)\n");
+            if (tm.some((r) => r.baseBy === "date")) console.log("baseline «by date»: the structure is counted from the plan's baseline date, there is no snapshot (aiplan rebaseline)\n");
             console.log("| stage | estimate | actual | baseline → end | slipped |\n| --- | --- | --- | --- | --- |");
             for (const r of tm) {
                 const baseCol = r.unplanned ? "none (unplanned)" : r.baseEnd ? `${dm(r.baseEnd)}${r.baseBy === "date" ? " (by date)" : ""}` : "—";
@@ -1992,7 +1992,7 @@ if (cmd === "hanging") {
     // a server without the agent filter (old version: the parameter is not supported): request without it, with a warning
     const remoteHanging = async (o) => { try { return await remote.request(...REST.hangingView(o), undefined, { timeout: HANGING_MS }); }
         catch (e) { if (!(e instanceof PlanError && e.code === "bad_request" && /parameter (agent|for)/.test(e.message))) throw e;
-            console.error("plan: ⚠️ the server does not filter «Hanging» by agent (old version); showing everything"); return remote.request(...REST.hangingView({ mine: o.mine }), undefined, { timeout: HANGING_MS }); } };
+            console.error("aiplan: ⚠️ the server does not filter «Hanging» by agent (old version); showing everything"); return remote.request(...REST.hangingView({ mine: o.mine }), undefined, { timeout: HANGING_MS }); } };
     if (URL_) try { await remotePart(async () => { const v = await remoteHanging({ mine: !!flags.mine, ...AG });
         observe(v.rows.flatMap((r) => [seenPlan(r.plan, r.planUid), seenItem(r.planUid, r.key, r.uid)]));
         parts.push({ place: "remote", rows: pick(v.rows), hidden: v.hidden }); }); } catch (e) { lost = e; }
@@ -2025,9 +2025,9 @@ if (cmd === "hanging") {
     process.exit(0);
 }
 // backing up the base is not plan's job: the base is Postgres, the backup is pg_dump (for the service: a backup timer on the host); the old
-// plan backup (a snapshot of the SQLite file) refuses with a hint, so a timer left over from it fails loudly instead of staying silent
+// aiplan backup (a snapshot of the SQLite file) refuses with a hint, so a timer left over from it fails loudly instead of staying silent
 if (cmd === "backup") {
-    die("backup: back up the Postgres base with pg_dump, not plan backup");
+    die("backup: back up the Postgres base with pg_dump, not aiplan backup");
 }
 if (cmd === "serve") {
     // Local page of all plans: 127.0.0.1 only; data is read from the base on every request, the page polls its own /api/…
@@ -2063,7 +2063,7 @@ if (cmd === "serve") {
         const write = async (req, res, url) => {
             const m = url.pathname.match(/^\/api\/plans\/([^/]+)\/questions\/([^/]+)\/(answer|drop|redirect|reopen)$/);
             if (!m) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
-            if (!writeOk(req)) { res.writeHead(403, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "forbidden", message: "writes only from the page of this plan serve" } })); return; }
+            if (!writeOk(req)) { res.writeHead(403, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "forbidden", message: "writes only from the page of this aiplan serve" } })); return; }
             try {
                 const dec = (x) => { try { return decodeURIComponent(x); } catch { throw new PlanError("bad_request", "path: broken percent-encoding"); } };
                 const n = dec(m[1]), ref = dec(m[2]), uctx = { actor: ctx.actor, via: "ui" };
@@ -2073,7 +2073,7 @@ if (cmd === "serve") {
                 const r = { answer: core.answerQuestion, drop: core.dropQuestion, redirect: core.redirectQuestion, reopen: core.reopenQuestion }[m[3]](s, uctx, name, ref, b);
                 res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r));
             } catch (e) {
-                if (!(e instanceof PlanError)) { console.error(`plan serve: ${e?.stack ?? e}`); res.writeHead(500, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "internal", message: "internal error" } })); return; }
+                if (!(e instanceof PlanError)) { console.error(`aiplan serve: ${e?.stack ?? e}`); res.writeHead(500, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "internal", message: "internal error" } })); return; }
                 res.writeHead(CODE[e.code] ?? 400, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: e.code, message: e.message } }));
             }
         };
@@ -2165,7 +2165,7 @@ if (cmd === "serve") {
                     // each mirror separately: a failure of one does not stop the rest (tryRefresh does not throw)
                     for (const m of core.mirrorList(s, URL_, { lost: false })) {
                         const { ok, lost } = await tryRefresh(m.name, MIRROR_READ_MS, " serve");
-                        if (!ok) { remote.markDown(lost.message); console.error(`plan serve: ⚠️ mirrors not refreshed (${lost.message}); no refresh for the next minute`); break; }
+                        if (!ok) { remote.markDown(lost.message); console.error(`aiplan serve: ⚠️ mirrors not refreshed (${lost.message}); no refresh for the next minute`); break; }
                     }
                 } finally { busy = false; }
             };
@@ -2211,9 +2211,9 @@ if (cmd === "close" || cmd === "reopen") {
 }
 
 // a stage id is <plan>/<key> (hash/t1a): that is how a stage is named in conversation, in the link /p/<plan>#<key> and in commands
-// instead of --plan: plan show hash/t1a
+// instead of --plan: aiplan show hash/t1a
 const ITEM_CMDS = new Set(["show", "start", "review", "wait", "mr", "deployed", "done", "shift", "hitch", "set", "drop", "rm", "describe", "milestone", "now", "fix"]);
-// a uuid instead of an address: plan show <uuid> is a plan, stage, track, journal record or person (local first, then the server); stage commands take
+// a uuid instead of an address: aiplan show <uuid> is a plan, stage, track, journal record or person (local first, then the server); stage commands take
 // the stage by its uid
 if (ITEM_CMDS.has(cmd) && core.UUID_RE.test(pos[0] ?? "")) {
     const uid = pos[0];
@@ -2236,7 +2236,7 @@ if (ITEM_CMDS.has(cmd) && core.UUID_RE.test(pos[0] ?? "")) {
         else { console.log(`record of ${{ event: "an event", log: "a log entry", close: "a close" }[x.kind]} ${x.key ? at(x.key) : x.plan}${x.removed ? " (stage removed)" : ""} · uid ${x.uid}`); console.log(JSON.stringify(x.record, null, 2)); }
         process.exit(0);
     }
-    if (x.kind !== "item" || x.removed) die(`${uid} is not a stage (${x.kind === "item" ? "stage removed" : x.kind}): plan show ${uid}`);
+    if (x.kind !== "item" || x.removed) die(`${uid} is not a stage (${x.kind === "item" ? "stage removed" : x.kind}): aiplan show ${uid}`);
     if (flags.plan && flags.plan !== x.plan) die(`${uid}: a stage of plan ${x.plan}, but --plan ${flags.plan}`);
     flags.plan = x.plan; pos[0] = x.key;
 }
@@ -2260,11 +2260,11 @@ const anyNames = async () => {
     const there = c?.down ? null : c?.names ?? await liveNames(ROUTE_CHECK_MS, "the default plan is taken from the local ones");
     return [...new Set([...local, ...(there ?? [])])];
 };
-// plan show <plan name>: a plan, not a stage; a hint in stderr and exit code 2 (it used to fall to the default plan and go silently empty in a pipe)
+// aiplan show <plan name>: a plan, not a stage; a hint in stderr and exit code 2 (it used to fall to the default plan and go silently empty in a pipe)
 const isPlanName = async (x) => names.includes(x) || (!!URL_ && (await anyNames()).includes(x));
 if (cmd === "show" && pos[0] && !flags.plan && !process.env.PLAN_NAME && await isPlanName(pos[0]))
-    throw new PlanError("bad_request", `show ${pos[0]}: ${pos[0]} is a plan, not a stage · stages: plan ls --plan ${pos[0]} · a stage: plan show ${pos[0]}/<key> · search: plan find <text> --plan ${pos[0]}`);
-const { name: NAME, place } = await locate(flags.plan ?? process.env.PLAN_NAME ?? await (async () => { const all = await anyNames(); return all.length === 1 ? all[0] : die(all.length ? `which plan? --plan (${all.join(", ")})` : LOCAL ? "the base has no plans: plan init" : "the server has no visible plans: plan init --shared"); })(), cmd, ITEM_CMDS.has(cmd) && pos[0] ? { key: pos[0] } : {});
+    throw new PlanError("bad_request", `show ${pos[0]}: ${pos[0]} is a plan, not a stage · stages: aiplan ls --plan ${pos[0]} · a stage: aiplan show ${pos[0]}/<key> · search: aiplan find <text> --plan ${pos[0]}`);
+const { name: NAME, place } = await locate(flags.plan ?? process.env.PLAN_NAME ?? await (async () => { const all = await anyNames(); return all.length === 1 ? all[0] : die(all.length ? `which plan? --plan (${all.join(", ")})` : LOCAL ? "the base has no plans: aiplan init" : "the server has no visible plans: aiplan init --shared"); })(), cmd, ITEM_CMDS.has(cmd) && pos[0] ? { key: pos[0] } : {});
 const X = exec(place), LOG_SUFFIX = PLACE[place].suffix;
 // commands that need the local base itself (sql, serve, migrate-identity, publish: authz.REMOTE_DENY): a server plan is refused.
 // build of a server plan is done by the client: the view comes from the server, the page is made locally
@@ -2347,7 +2347,7 @@ switch (cmd) {
     case "rm": await X.removeItem(NAME, pos[0]); console.log(`erased ${pos[0]}`); break;
     case "milestone": await X.patchPlan(NAME, { milestone: pos[0] }); console.log(`milestone: ${pos[0]}`); break;
     case "area": {
-        if (!pos.length) die('area "<area>" — area of the program (the «Areas» section); to remove: plan area -');
+        if (!pos.length) die('area "<area>" — area of the program (the «Areas» section); to remove: aiplan area -');
         const a = pos.join(" ");
         const r = await X.patchPlan(NAME, { area: a === "-" ? null : a });
         console.log(r.area ? `area of plan ${NAME}: ${r.area}` : `area of plan ${NAME} removed`);
@@ -2376,7 +2376,7 @@ switch (cmd) {
             cardArg = { snap: await kaiten.fetchCard(cref), why: cwhy };
         }
         const r = await X.addItem(NAME, item);
-        console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: plan describe (what, why, done when, where)" : ""}`);
+        console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
         if (cardArg) { const cr = await X.cardLink(NAME, key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
         break;
     }
@@ -2385,7 +2385,7 @@ switch (cmd) {
         if (place === "remote") observe([seenPlan(NAME, v.uid), ...v.rows.map((r) => seenItem(v.uid, r.key, r.uid))]);
         const c = v.closed;
         if (c) console.log(`plan ${NAME} closed ${c.at}: ${c.why}${c.forced ? ` (with open ones: ${c.forced.join(", ")})` : ""}`);
-        if (v.parked) console.log(`plan ${NAME} parked since ${v.parked.at}${v.parked.why ? `: ${v.parked.why}` : ""} · ≈ ${v.estimate ?? 0} work d if started · to return: plan unpark ${NAME}`);
+        if (v.parked) console.log(`plan ${NAME} parked since ${v.parked.at}${v.parked.why ? `: ${v.parked.why}` : ""} · ≈ ${v.estimate ?? 0} work d if started · to return: aiplan unpark ${NAME}`);
         for (const t of v.tracks) {
             const own = v.rows.filter((r) => r.track === t.key && (!flags.track || flags.track === t.key) && (!flags.waiting || r.waitingOwner));
             if (!own.length) continue;
@@ -2398,16 +2398,16 @@ switch (cmd) {
         break;
     }
     case "show": {
-        if (!pos[0]) die(`show: what to show? A stage key (${NAME}/<key>), a track key (${NAME}:<track>) or a uuid; the plan's stages: plan ls --plan ${NAME}, plans: plan plans`);
+        if (!pos[0]) die(`show: what to show? A stage key (${NAME}/<key>), a track key (${NAME}:<track>) or a uuid; the plan's stages: aiplan ls --plan ${NAME}, plans: aiplan plans`);
         let v;
         try { v = await X.itemView(NAME, pos[0]); } catch (e) {
             // no such key: try a key prefix (live and closed stages of the plan; erased ones are not included)
             // a key prefix has only key characters (otherwise the server has nothing to search, and its form refusal would confuse)
             if (!notFound(/^no stage /)(e) || !/^[\w.~-]{1,64}$/.test(pos[0])) throw e;
             const c = (await X.findView({ prefix: pos[0], plan: NAME, all: true })).rows;
-            if (!c.length) throw new PlanError("not_found", `no stage ${NAME}/${pos[0]}: no such key and no keys starting with «${pos[0]}»${names.includes(pos[0]) ? ` (${pos[0]} is a plan: plan ls --plan ${pos[0]})` : ""} · stages: plan ls --plan ${NAME} · by text: plan find ${pos[0]}`);
-            if (c.length > 1) { console.error(`plan: ${NAME}/${pos[0]} is not a key; stages whose key starts like this: ${c.length}, be more specific:`); for (const r of c) console.error(`  ${findLine(r)}`); process.exit(2); }
-            console.error(`plan: ${NAME}/${pos[0]}: by key prefix: ${NAME}/${c[0].key}`);
+            if (!c.length) throw new PlanError("not_found", `no stage ${NAME}/${pos[0]}: no such key and no keys starting with «${pos[0]}»${names.includes(pos[0]) ? ` (${pos[0]} is a plan: aiplan ls --plan ${pos[0]})` : ""} · stages: aiplan ls --plan ${NAME} · by text: aiplan find ${pos[0]}`);
+            if (c.length > 1) { console.error(`aiplan: ${NAME}/${pos[0]} is not a key; stages whose key starts like this: ${c.length}, be more specific:`); for (const r of c) console.error(`  ${findLine(r)}`); process.exit(2); }
+            console.error(`aiplan: ${NAME}/${pos[0]}: by key prefix: ${NAME}/${c[0].key}`);
             v = await X.itemView(NAME, c[0].key);
         }
         if (place === "remote" && v.item) observe([seenPlan(NAME, v.planUid), seenItem(v.planUid, v.item.key, v.item.uid)]);
@@ -2430,7 +2430,7 @@ switch (cmd) {
         break;
     }
     case "now": {
-        // plan now <key> "<what is remaining>" [--by D] [--held "…"]; "-" removes it
+        // aiplan now <key> "<what is remaining>" [--by D] [--held "…"]; "-" removes it
         const USAGE = 'now <plan>/<key> "<what is remaining>" [--by YYYY-MM-DD] [--held "<what holds it>"] · to remove: now <plan>/<key> -';
         const text = pos.slice(1).join(" ");
         if (!pos[0] || !text) die(USAGE);
@@ -2443,8 +2443,8 @@ switch (cmd) {
     }
     case "wait": if (flags.why && String(flags.why).length < core.WHY_MIN) console.error("⚠️ too short: what we wait for, from whom, when to expect it, what happens if it does not come"); await ev(pos[0], { ev: "wait", why: flags.why }); break;
     case "review": {
-        // compatible: a question to this stage (text in --why); options, recommendation, cost of waiting, addressee: plan ask
-        if (flags.why && String(flags.why).length < core.WHY_MIN) console.error("⚠️ too short: question · options · recommendation · cost of waiting (more: plan ask … --option --rec --cost)");
+        // compatible: a question to this stage (text in --why); options, recommendation, cost of waiting, addressee: aiplan ask
+        if (flags.why && String(flags.why).length < core.WHY_MIN) console.error("⚠️ too short: question · options · recommendation · cost of waiting (more: aiplan ask … --option --rec --cost)");
         const r = await X.addEvent(NAME, pos[0], { ev: "review", why: flags.why, at: flags.at });
         if (r.question) console.log(`recorded [${PLACE[place].tag}]: ${r.question} → ${NAME}/${r.key} · addressee ${r.to ?? "plan owner"}`);
         else said(place, r); // a server from before questions: as an event
@@ -2454,7 +2454,7 @@ switch (cmd) {
     case "done": await ev(pos[0], { ev: "done", effect: flags.effect, mr: flags.mr }); break;
     case "shift": await ev(pos[0], { ev: "shift", days: pos[1], why: flags.why }); break;
     case "hitch": {
-        // plan hitch <key> "<what got in the way>" [--cost 0.5d]: text positional (or --why), cost in working days
+        // aiplan hitch <key> "<what got in the way>" [--cost 0.5d]: text positional (or --why), cost in working days
         const why = pos.slice(1).join(" ") || (flags.why && flags.why !== true ? String(flags.why) : "");
         if (!pos[0] || !why) die('hitch <key> "<what got in the way>" [--cost 0.5d] [--at D]');
         let cost;
@@ -2463,14 +2463,14 @@ switch (cmd) {
         break;
     }
     case "fix": {
-        // a fix of a stage event: exactly one of --annul|--restore|--at, n is the number from plan show
-        const USAGE = 'fix <plan>/<key> <n> --annul|--restore|--at "YYYY-MM-DD[ HH:MM]" --why "…"   (event numbers: plan show)';
+        // a fix of a stage event: exactly one of --annul|--restore|--at, n is the number from aiplan show
+        const USAGE = 'fix <plan>/<key> <n> --annul|--restore|--at "YYYY-MM-DD[ HH:MM]" --why "…"   (event numbers: aiplan show)';
         const modes = ["annul", "restore", "at"].filter((m) => flags[m] !== undefined);
         if (modes.length !== 1 || !pos[0] || !pos[1] || !Number(pos[1]) || !flags.why || flags.why === true) die(USAGE);
         if (modes[0] === "at" && (flags.at === true || !String(flags.at).trim())) die(USAGE);
         const v = await X.itemView(NAME, pos[0]);
         const e = (v.events ?? []).find((x) => x.n === Number(pos[1]));
-        if (!e) die(`no event ${pos[1]} on stage ${NAME}/${v.key} (numbering: plan show ${NAME}/${v.key})`);
+        if (!e) die(`no event ${pos[1]} on stage ${NAME}/${v.key} (numbering: aiplan show ${NAME}/${v.key})`);
         const m = modes[0];
         const r = await X.fixEvent(NAME, v.key, e.uid, { ev: m, ...(m === "at" ? { at: String(flags.at).trim() } : {}), why: String(flags.why) });
         console.log(`recorded [${PLACE[place].tag}]: ${NAME}/${v.key} event ${pos[1]} ${e.ev} — ${m === "annul" ? "annulled" : m === "restore" ? "restored" : `time ${r.at_new}`}`);

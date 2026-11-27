@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
 import { authorize, visible, isAdmin } from "./authz.mjs";
-// the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + plan migrate
+// the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + aiplan migrate
 import { openPgSync } from "./pgsync.mjs";
 import { checkSchema } from "./migrate.mjs";
 import { PLAN_TZ, todayTz, nowTzMinute, tzDay, tzMs } from "./tz.mjs";
@@ -35,7 +35,7 @@ export class PlanError extends Error {
 const fail = (code, message, opts) => { throw new PlanError(code, message, opts); };
 
 // ── storage ─────────────────────────────────────────────────────────────────────────────────────────────
-// the base schema is migrations/*.sql (plan migrate); the core neither creates nor upgrades it, on open it only runs checkSchema
+// the base schema is migrations/*.sql (aiplan migrate); the core neither creates nor upgrades it, on open it only runs checkSchema
 // questions: a question and its continuation (answer, withdrawal, redirect) are journals, append-only
 const QUESTION_TABLES = ["questions", "question_events"];
 // "remaining" of a stage (item_now) and pilots inside a stage (pilots, pilot_events): journals, append-only
@@ -247,8 +247,8 @@ const carry = (to, from) => { if (from?.waitsX) hide(to, "waitsX", from.waitsX);
 function crossHint(s, ctx, addr) {
     const [pa] = splitAddr(addr);
     const n = lookupName(s, pa);
-    if (n && n.kind === "plan" && n.place !== "local") return ` — plan ${pa} is on ${n.place}: the target is in the same base as the plan; a local plan depends on a server plan through a mirror (plan mirror ${pa})`;
-    return ctx?.actor ? " — the target is a stage of the same base (a server plan does not depend on a local stage)" : " — the target is a stage of the same base (a stage on the server is reached through a mirror: plan mirror <plan>)";
+    if (n && n.kind === "plan" && n.place !== "local") return ` — plan ${pa} is on ${n.place}: the target is in the same base as the plan; a local plan depends on a server plan through a mirror (aiplan mirror ${pa})`;
+    return ctx?.actor ? " — the target is a stage of the same base (a server plan does not depend on a local stage)" : " — the target is a stage of the same base (a stage on the server is reached through a mirror: aiplan mirror <plan>)";
 }
 // writing "waits" (add, set, apply): cross-plan targets of the stages items of plan name (the plan row row; for a new one { visibility, owner_user_id }).
 // prev is the plan's current stages by uid (with waitsX/waitsNA): a link that already exists stays without checks (including an unreachable one: it
@@ -359,7 +359,7 @@ function crossCycle(s, ctx, name, items) { const c = crossCycleFind(s, ctx, name
 // cross-plan targets of a stage for the view of reader ctx: reachable ones are addresses in waits (as they are), unreachable ones are { key, why }: if the target's plan is visible
 // to the reader, the key (the last address) and the reason; if not, without key and reason (a private plan's name does not leak); if the target is not in this base
 // (a mirror without the target plan, publish before the target plan), the address from the transfer
-const NA_WHY = { removed: "the stage was removed", private: "the plan is private — readers of this plan cannot see it", lost: "a mirror without access", unmirrored: "the target plan's mirror was removed", moved: "the plan was moved from this base", absent: "the target plan is not in this base (mirror: plan mirror <plan>)" };
+const NA_WHY = { removed: "the stage was removed", private: "the plan is private — readers of this plan cannot see it", lost: "a mirror without access", unmirrored: "the target plan's mirror was removed", moved: "the plan was moved from this base", absent: "the target plan is not in this base (mirror: aiplan mirror <plan>)" };
 function crossOut(s, ctx, i) {
     if (!i.waitsNA?.length) return undefined;
     return i.waitsNA.map((x) => {
@@ -456,14 +456,14 @@ function assemblePlan(db, name, G) {
     });
     // the plan's agent is a directory key by uid (the same answer as a single query kind='agent'); people are read in one set of rows
     const pa = p.agent_uid ? (smemo(db, `pagent|${p.agent_uid}`, () => { const r = pplMap(db).get(p.agent_uid); return r?.kind === "agent" ? r.key ?? null : null; }) ?? p.agent) : p.agent;
-    // plan milestone: milestone, if empty then goal (the former name); both view fields are one value, plan.goal inside the core is read as the milestone
+    // aiplan milestone: milestone, if empty then goal (the former name); both view fields are one value, plan.goal inside the core is read as the milestone
     const mv = p.milestone ?? p.goal;
     return { name, uid: p.uid, ...(pa ? { agent: pa } : {}), ...(p.inbox ? { inbox: true } : {}), title: p.title, note: p.note ?? undefined, milestone: mv ?? undefined, goal: mv ?? undefined, baseline: p.baseline ?? undefined, tracks: tracks.map((t) => ({ ...t, color: t.color ?? "#64748b" })), items };
 }
 function loadPlan(db, name) {
     return smemo(db, `pl|${name}`, () => {
         const G = planGroups(db, [name]);
-        if (!G.prow.has(name)) fail("not_found", `no plan ${name} (plan plans · plan init)`);
+        if (!G.prow.has(name)) fail("not_found", `no plan ${name} (aiplan plans · aiplan init)`);
         return assemblePlan(db, name, G);
     });
 }
@@ -1109,7 +1109,7 @@ function questionTo(s, addr) {
     if (addr === OWNER_TO || addr === "owner") return { uid: null, key: OWNER_TO };
     const k = typeof addr === "string" && addr ? resolvePerson(s, addr) : null;
     const p = k ? s.db.prepare("select uid, key, kind from people where key = ?").get(k) : null;
-    if (!p) fail("not_found", `no person ${String(addr).slice(0, 64)} (plan people; the plan owner is --to owner)`);
+    if (!p) fail("not_found", `no person ${String(addr).slice(0, 64)} (aiplan people; the plan owner is --to owner)`);
     if (p.kind !== "human") fail("invalid", `addressee ${p.key} is an agent: a question is addressed to a person (the agent's owner is ${s.db.prepare("select owner_key from people where key = ?").get(p.key)?.owner_key ?? "their person"})`);
     return { uid: p.uid, key: p.key };
 }
@@ -1141,7 +1141,7 @@ function needQuestion(s, name, ref) {
     const m = QUESTION_RE.exec(r) ?? (/^[1-9]\d{0,8}$/.test(r) ? [r, r] : null);
     const all = questionsOf(s.db, [planUid(s.db, name)]);
     const q = m ? all.find((x) => x.n === Number(m[1])) : UUID_RE.test(r) ? all.find((x) => x.uid === r.toLowerCase()) : null;
-    if (!q) fail("not_found", `no question ${name}/${r.slice(0, 40)} (plan questions --plan ${name})`);
+    if (!q) fail("not_found", `no question ${name}/${r.slice(0, 40)} (aiplan questions --plan ${name})`);
     return q;
 }
 const STATE_LABEL = { open: "open", answered: "answered", dropped: "dropped" };
@@ -1417,7 +1417,7 @@ function setNowTx(s, ctx, name, key, { text = null, by = null, held = null, at =
     if (by != null && !isDate(by)) fail("invalid", "now --by: date YYYY-MM-DD (in the plan time zone)");
     npText("now --held", held, { need: false });
     const i = plan.items.find((x) => x.uid && x.key === k), x = fold(plan, events).get(k);
-    if (text != null && (x.dropped || x.status === "done")) fail("conflict", `now: ${id} is ${x.dropped ? "dropped" : "done"} — «remaining» is set on an open stage (to withdraw: plan now ${id} -)`);
+    if (text != null && (x.dropped || x.status === "done")) fail("conflict", `now: ${id} is ${x.dropped ? "dropped" : "done"} — «remaining» is set on an open stage (to withdraw: aiplan now ${id} -)`);
     const cur = nowsOf(s.db, plan.uid).get(i.uid)?.cur ?? null;
     if (text == null && !cur) fail("conflict", `now: ${id} has no «remaining» set — nothing to withdraw`);
     if (text != null && cur && cur.text === text && (cur.by ?? null) === (by ?? null) && (cur.held ?? null) === (held ?? null)) fail("invalid", `now: ${id} has the same «remaining» — nothing to change`);
@@ -1723,7 +1723,7 @@ function needPilot(s, name, ref) {
     const m = PILOT_RE.exec(r) ?? (/^[1-9]\d{0,8}$/.test(r) ? [r, r] : null);
     const all = pilotsOf(s.db, [planUid(s.db, name)]);
     const p = m ? all.find((x) => x.n === Number(m[1])) : UUID_RE.test(r) ? all.find((x) => x.uid === r.toLowerCase()) : null;
-    if (!p) fail("not_found", `no pilot ${name}/${r.slice(0, 40)} (plan pilots --plan ${name})`);
+    if (!p) fail("not_found", `no pilot ${name}/${r.slice(0, 40)} (aiplan pilots --plan ${name})`);
     return p;
 }
 function insertPilot(db, plan, p, who, { recordedAt = new Date().toISOString(), ignore = false } = {}) {
@@ -1899,7 +1899,7 @@ function pausePilotTx(s, ctx, name, ref, { why, at = null, take = null } = {}) {
     const { plan } = openPlan(s, ctx, "pilot-pause", name);
     const p = needPilot(s, name, ref);
     if (p.state !== "open") fail("conflict", `${p.id} is ${PILOT_LABEL[p.state]} (${p.end.at}) — only an open pilot can be paused`);
-    if (p.paused) fail("conflict", `${p.id} is already paused (${p.paused.since}) — plan pilot-resume ${p.id} --next "…" [--why "…"]`);
+    if (p.paused) fail("conflict", `${p.id} is already paused (${p.paused.since}) — aiplan pilot-resume ${p.id} --next "…" [--why "…"]`);
     pilotText("pilot-pause --why", why);
     const day = npAt("pilot-pause", at), uid = randomUUID(), g = pilotGuard(s, ctx, plan, p, take);
     insertPMark(s.db, name, { uid, pilot_uid: p.uid, ev: "pause", why, at: day }, authorOf(ctx));
@@ -1909,7 +1909,7 @@ function resumePilotTx(s, ctx, name, ref, { next, why = null, at = null, take = 
     const { plan } = openPlan(s, ctx, "pilot-resume", name);
     const p = needPilot(s, name, ref);
     if (p.state !== "open") fail("conflict", `${p.id} is ${PILOT_LABEL[p.state]} (${p.end.at}) — only an open pilot can be paused`);
-    if (!p.paused) fail("conflict", `${p.id} is not paused (plan pilot-pause ${p.id} --why "…")`);
+    if (!p.paused) fail("conflict", `${p.id} is not paused (aiplan pilot-pause ${p.id} --why "…")`);
     pilotNext("pilot-resume --next", next, { need: true }); pilotText("pilot-resume --why", why, { need: false });
     const day = npAt("pilot-resume", at), uid = randomUUID(), g = pilotGuard(s, ctx, plan, p, take);
     insertPMark(s.db, name, { uid, pilot_uid: p.uid, ev: "resume", why, next, at: day }, authorOf(ctx));
@@ -1919,7 +1919,7 @@ function nextPilotTx(s, ctx, name, ref, { next, why, at = null, take = null } = 
     const { plan } = openPlan(s, ctx, "pilot-next", name);
     const p = needPilot(s, name, ref);
     if (p.state !== "open") fail("conflict", `${p.id} is ${PILOT_LABEL[p.state]} (${p.end.at}) — checks of a closed pilot are not moved`);
-    if (p.paused) fail("conflict", `${p.id} is paused (${p.paused.since}) — a move needs a pilot that is not paused (first plan pilot-resume ${p.id} --next "…")`);
+    if (p.paused) fail("conflict", `${p.id} is paused (${p.paused.since}) — a move needs a pilot that is not paused (first aiplan pilot-resume ${p.id} --next "…")`);
     pilotNext("pilot-next --next", next, { need: true }); pilotText("pilot-next --why", why);
     const day = npAt("pilot-next", at), uid = randomUUID(), g = pilotGuard(s, ctx, plan, p, take);
     insertPMark(s.db, name, { uid, pilot_uid: p.uid, ev: "next", why, next, at: day }, authorOf(ctx));
@@ -1953,7 +1953,7 @@ function reopenPilotTx(s, ctx, name, ref, { why, next = null, at = null, take = 
     const nx = next ?? p.lastNext ?? p.firstNext;
     if (nx == null) fail("invalid", "pilot-reopen: the reopened pilot has no next check — set --next \"YYYY-MM-DD[ HH:MM]\"");
     const k = p.item.live ? need(plan, p.item.key) : null, x = k ? fold(plan, events).get(k) : null;
-    if (!x || x.dropped || x.status === "done") fail("conflict", `pilot-reopen: stage ${p.item.key} is ${!x ? "removed" : x.dropped ? "dropped" : "done"} — it cannot be reopened (first plan reopen for the stage)`);
+    if (!x || x.dropped || x.status === "done") fail("conflict", `pilot-reopen: stage ${p.item.key} is ${!x ? "removed" : x.dropped ? "dropped" : "done"} — it cannot be reopened (first aiplan reopen for the stage)`);
     const day = npAt("pilot-reopen", at), g = pilotGuard(s, ctx, plan, p, take);
     const np = openPilot(s, ctx, name, plan, k, { title: p.title, where: p.where, next: nx, criterion: p.criterion, at: day, from: p.uid, target: p.target, unit: p.unit, thresholds: p.thresholds ?? null });
     const uid = randomUUID();
@@ -2168,14 +2168,14 @@ function schedule(C, plan, state, today, ext = null) {
 export const NOTE_MIN = 120, WHY_MIN = 60;
 function contextGaps(plan, st) {
     const out = [];
-    if (!plan.note || plan.note.length < NOTE_MIN) out.push(`plan ${plan.name}: no description (plan about "…")`);
+    if (!plan.note || plan.note.length < NOTE_MIN) out.push(`plan ${plan.name}: no description (aiplan about "…")`);
     for (const i of plan.items) {
         const s = st.get(i.key);
         if (!s || s.dropped || s.status === "done") continue;
         if (!i.note || i.note.length < NOTE_MIN) out.push(`${i.key}: no context (describe: what, why, done when, where)`);
         // a question comes with options, a recommendation and the cost of waiting; waiting for something external comes with its reason
         const thin = s.waitingOwner ? (s.questions ?? []).some((q) => [q.text, ...q.options, q.rec, q.cost].filter(Boolean).join(" ").length < WHY_MIN) : s.waitingExternal && (s.why ?? "").length < WHY_MIN;
-        if (thin) out.push(`${i.key}: a question without context (${s.waitingOwner ? "plan ask: question · --option · --rec · --cost (cost of waiting)" : "wait --why: what we wait for · from whom · when · what if it does not come"})`);
+        if (thin) out.push(`${i.key}: a question without context (${s.waitingOwner ? "aiplan ask: question · --option · --rec · --cost (cost of waiting)" : "wait --why: what we wait for · from whom · when · what if it does not come"})`);
         if (typeof i.unplanned === "string" && i.unplanned.length < WHY_MIN) out.push(`${i.key}: unplanned without context (set --unplanned --why: where it came from · who/what caused it · why it cannot wait)`);
     }
     return out;
@@ -2210,7 +2210,7 @@ function check(s, plan, events) {
         else if (!(i.dur >= 1)) errs.push(`${i.key}: the duration must be ≥ 1 working day`);
         // a cross-plan target (<plan>/<key>) is checked by the write (crossWrite / crossTransfer) against the base: here only our own plan
         for (const w of i.waits ?? []) if (!isCross(w) && !plan.items.some((x) => x.key === w)) errs.push(`${i.key}: waits for a non-existent ${w}`);
-        if (i.who && !s.people.has(i.who)) errs.push(`${i.key}: no assignee ${i.who} (plan person)`);
+        if (i.who && !s.people.has(i.who)) errs.push(`${i.key}: no assignee ${i.who} (aiplan person)`);
     }
     if (plan.goal && !keys.has(plan.goal)) errs.push(`milestone ${plan.goal}: no such stage`);
     for (const e of events) if (!keys.has(e.key)) errs.push(`event ${e.at} ${e.ev}: no stage ${e.key}`);
@@ -2405,7 +2405,7 @@ function agentGuard(s, ctx, plan, key, take) {
     return fail("conflict", `${plan.name}/${key} is a stage of agent ${other.key} (assigned ${where}): to take it: --take --why "…"`);
 }
 // "take" a stage (after the event is written, in the same transaction): the STAGE's assignment goes to the writing agent; if the stage had another agent, the reason goes to the journal
-// (a log entry of the stage: seen in the feed and in plan show)
+// (a log entry of the stage: seen in the feed and in aiplan show)
 function agentTake(s, ctx, name, g, at) {
     if (!g?.take) return null;
     const me = ctx.agent, row = s.db.prepare("select key, uid from people where key = ? and kind = 'agent'").get(me) ?? agentRef(s, { ...ctx, actor: null }, me);
@@ -2413,7 +2413,7 @@ function agentTake(s, ctx, name, g, at) {
     if (g.take.from) insertLog(s.db, name, { at: at ?? todayTz(), item: g.take.key, item_uid: g.take.item_uid, text: `${TAKE_TEXT}${g.take.from}: ${g.take.why}` }, authorOf(ctx));
     return { from: g.take.from, to: row.key };
 }
-// the start of a "took the stage" log entry's text: plan show uses it to show assignment changes among the stage's events
+// the start of a "took the stage" log entry's text: aiplan show uses it to show assignment changes among the stage's events
 export const TAKE_TEXT = "took the stage from agent ";
 const agentOut = (g, t) => ({ ...(g?.note ? { agent_note: g.note } : {}), ...(t ? { took: t } : {}) });
 const actorKey = (ctx) => (ctx.actor ? `u:${ctx.actor.id}` : "local"); // the slot key, as in memo: the view depends on the account
@@ -2449,9 +2449,9 @@ function warmClosed(db, names) {
     }
     for (const n of miss) if (!seen.has(n)) c.set(`cl|${n}`, null);
 }
-const CLOSED_HINT = (s, n) => `plan ${n} is closed (${closedOf(s, n).at}): writing to it only after plan reopen ${n} --why "…"`;
+const CLOSED_HINT = (s, n) => `plan ${n} is closed (${closedOf(s, n).at}): writing to it only after aiplan reopen ${n} --why "…"`;
 // visible plans (in order of creation)
-// a removed mirror (published_to = MIRROR_REMOVED) is outside the lists: its journal rows stay (triggers), and a repeated plan mirror brings it back
+// a removed mirror (published_to = MIRROR_REMOVED) is outside the lists: its journal rows stay (triggers), and a repeated aiplan mirror brings it back
 export const MIRROR_REMOVED = "mirror-removed";
 // a mirror whose access is lost is also outside the views (only plans/mirror with a mark and an explicit ls/show)
 export const planNames = (s, ctx) => smemo(s.db, `pn|${actorKey(ctx)}`, () => s.db.prepare("select name, owner_user_id, visibility from plans where published_to is distinct from ? and mirror_lost_at is null order by created_at").all(MIRROR_REMOVED).filter((p) => visible(ctx.actor, p)).map((r) => r.name));
@@ -2496,7 +2496,7 @@ function addAlias(db, kind, scope, slug, uid, place = "local") {
     db.prepare("insert into names (kind, slug, scope, uid, place, current, seen_at) values (?, ?, ?, ?, ?, 0, ?)").run(kind, slug, scope ?? "", uid, place, nowIso());
 }
 // former address → uid: our own (local) before the server's names (a mirror has the server's names: a copy has none of its own)
-// ⚠️ An empty address is cut off HERE, at the boundary: a command without a key (`plan show --plan P`) brought `undefined`, and
+// ⚠️ An empty address is cut off HERE, at the boundary: a command without a key (`aiplan show --plan P`) brought `undefined`, and
 // the database driver failed on binding the parameter: a stack trace instead of a hint, and so for any command with an address, not only `show`.
 const aliasUid = (db, kind, scope, slug) => (typeof slug !== "string" || !slug ? null : db.prepare(`select uid from names where kind = ? and scope = ? and slug = ? and current = 0 and until is null order by place = 'local' desc, seen_at desc, seq desc limit 1`).get(kind, scope ?? "", slug)?.uid ?? null);
 // ── the server's name directory: name ↔ uid ↔ place of everything met in its answers (plans, ls, hanging, feed, show, mirror), without
@@ -2679,7 +2679,7 @@ export function renamePlan(s, ctx, name, to) {
     return withoutFk(s.db, () => tx(s.db, () => {
         openPlan(s, ctx, "rename", name);
         const r = planRow(s, name);
-        // a draft: the new name is also a draft's (with ~, in its account's space, not in uuid form), like --as of plan draft
+        // a draft: the new name is also a draft's (with ~, in its account's space, not in uuid form), like --as of aiplan draft
         if (r.draft_of) { planName(to); notUuid("plan name", to); if (!to.includes("~")) fail("invalid", `rename: ${name} is a draft, the name is <plan>~<key> (${DRAFT_ONLY})`); if (to !== name) draftAs(s, ctx, r.draft_of, to); }
         else newPlanName(to);
         if (to === name) fail("invalid", `rename: the plan is already called ${name}`);
@@ -2741,7 +2741,7 @@ function rekeyTrackTx(s, ctx, name, key, to) {
 function rekeyPersonTx(s, ctx, key, to) {
     const k = resolvePerson(s, key);
     allow(s, ctx, "person", null, { personKey: k ?? key });
-    if (!k) fail("not_found", `no person ${key} (plan people)`);
+    if (!k) fail("not_found", `no person ${key} (aiplan people)`);
     const row = s.db.prepare("select uid, kind from people where key = ?").get(k);
     if (row.kind !== "human") fail("invalid", `rekey: ${k} is an agent; an agent's key is <owner>.<name> and changes together with the owner`);
     newKey("person --rekey", to);
@@ -2789,7 +2789,7 @@ function migrateIdentityTx(s, ctx, { map = [], merge = [], owner = null } = {}) 
     if (!map.length && !merge.length && !owner) fail("bad_request", "migrate-identity: --map, --merge and/or --owner is needed");
     const person = (k, what) => {
         const r = s.db.prepare("select key, uid, kind, account_id, email from people where key = ?").get(k);
-        if (!r) fail("not_found", `migrate-identity: no person ${k} (${what}; plan people)`);
+        if (!r) fail("not_found", `migrate-identity: no person ${k} (${what}; aiplan people)`);
         if (r.kind !== "human") fail("invalid", `migrate-identity: ${k} is an agent, not a person (${what})`);
         return r;
     };
@@ -2857,7 +2857,7 @@ function planName(name) {
 }
 // ~ in a name is only for drafts: <plan>~<key> is the account's space (createDraft); init / import / publish do not create such a name.
 // An already existing plan with ~ (a base from before this rule) keeps working: only creation is forbidden
-const DRAFT_ONLY = "~ in a name is only for drafts (plan draft)";
+const DRAFT_ONLY = "~ in a name is only for drafts (aiplan draft)";
 function newPlanName(name) { planName(name); if (name.includes("~")) fail("invalid", `plan name ${name}: ${DRAFT_ONLY}`); return notUuid("plan name", name); }
 const noPlan = (s, name) => { if (s.db.prepare("select 1 from plans where name = ?").get(name)) fail("conflict", `plan ${name} already exists`); };
 // a program's area: one line, up to AREA_MAX characters after trimming spaces
@@ -2914,10 +2914,10 @@ function structureShape(src, { tracksRequired }) {
 }
 // links of the structure in the input (apply, import, publish, mirror, draft). A stage carries the keys of its links (track, who, waits) and, additively, their uids
 // (track_uid, who_uid, waits_uid is { target: uid }: editing waits by hand, to add, remove or reorder, does not break it). A link (key k, uid u) goes to entity E with uid u if E is in the input (a stage,
-// a track; without tracks in the input, the plan's tracks) or in this base (a person) and k is its address: E's key in the input, E's key in the plan now, or its
+// a track; without tracks in the input, the plan's tracks) or in this base (a person) and k is its address: E's key in the input, E's key in the aiplan now, or its
 // former key (an alias). So a link follows a target renamed in the input (a key swap a ↔ b too) or in the base after export; a link key
 // fixed by hand (k is not E's address) beats a stale uid. Without a uid, by key, as before. The result is a structure with keys
-// (without *_uid): the write records the link by uid itself (track, assignee, targets by the keys of this plan after the write). cur is the plan now (apply)
+// (without *_uid): the write records the link by uid itself (track, assignee, targets by the keys of this plan after the write). cur is the aiplan now (apply)
 function resolveRefs(s, src, cur = null) {
     const refs = src.items.some((i) => i.track_uid || i.who_uid || i.waits_uid) || (src.removed ?? []).some((r) => r.track_uid);
     if (!refs) return src;
@@ -3487,7 +3487,7 @@ function hangingRows(s, ctx, { mine = false } = {}) {
             if (x.waitingOwner) owner();
             else if (x.waitingExternal) row("external", last, x.why);
             // observing with open pilots gives their rows (below), not "deployed, not closed"; the last pilot accepted: close with an effect
-            else if (x.status === "observe") { if (!x.pilots?.length) row("observe", [x.deployed, x.observeSince].filter(Boolean).sort().at(-1), x.pilotAccepted ? `pilot ${x.pilotAccepted.id} accepted: close with an effect (plan done ${name}/${i.key} --effect "…")` : "deployed: close with an effect"); }
+            else if (x.status === "observe") { if (!x.pilots?.length) row("observe", [x.deployed, x.observeSince].filter(Boolean).sort().at(-1), x.pilotAccepted ? `pilot ${x.pilotAccepted.id} accepted: close with an effect (aiplan done ${name}/${i.key} --effect "…")` : "deployed: close with an effect"); }
             else if (nw?.overdue) row("late", nw.by, `remaining by ${nw.by}: overdue by ${nw.overdue} days, no records after it`, { overdue: nw.overdue });
             // a cut: the stage ends earlier than its open inputs (plan-cut-lint): one late row per stage, the inputs in cut
             else if (cuts?.length) row("late", iso(r.end), `cut: waits for ${cuts[0].id} (forecast ${dm(cuts[0].end)}), but itself ends ${dm(iso(r.end))}${cuts.length > 1 ? ` and ${cuts.length - 1} more` : ""}`, { cut: cuts });
@@ -3530,7 +3530,7 @@ function loadAllRows(s, ctx, names) {
     return out;
 }
 // the page's list of plans (the side panel): all visible ones except published drafts; owner: the plan is mine (locally there is no actor, so
-// all are mine; a mirror is not mine), draft_of: a draft of which plan, mirror: a mirror of a server plan (plan mirror), closed: the close date; hanging: over open ones;
+// all are mine; a mirror is not mine), draft_of: a draft of which plan, mirror: a mirror of a server plan (aiplan mirror), closed: the close date; hanging: over open ones;
 // who: per assignee of an open plan [in progress, waits for a decision, stale]
 const plansIndex = (s, ctx) => memo(s, ctx, "plans", () => plansIndexRows(s, ctx, hanging(s, ctx)));
 function plansIndexRows(s, ctx, h) {
@@ -3684,7 +3684,7 @@ function rows0(s, ctx, name) {
         ...(rs.nows.get(i.uid)?.cur ? { now: nowView(A, rs.nows.get(i.uid).cur) } : {}), ...(rs.cuts.get(i.uid)?.length ? { cut: rs.cuts.get(i.uid) } : {}), ...agentField(AG(i)), ...rolloutField(i, rwv.get(i.uid)) })),
         ...(pk.plan ? { parked: { at: pk.plan.at, why: pk.plan.why } } : {}), ...(estimate ? { estimate } : {}), uid: plan.uid };
 }
-// stage search (plan find, plan show by key prefix): q is a case-insensitive substring (Cyrillic too: case is lowered in JS,
+// stage search (aiplan find, aiplan show by key prefix): q is a case-insensitive substring (Cyrillic too: case is lowered in JS,
 // not in the database: SQLite's lower() lowers only ASCII) in the key, title, stage description and in the key / title of its track; prefix:
 // stages whose key starts with prefix (exact case, like an address). Plans: plan is one (right as for ls, invisible is not_found);
 // without it: open visible ones (as in "Hanging"), with all also closed ones; drafts and published copies only by explicit plan. Stages: open ones,
@@ -4010,7 +4010,7 @@ function feedView0(s, ctx, { plan, actor, via, ev, kind, before, since, limit = 
     else if (actor != null) {
         person = s.db.prepare("select key, kind, account_id from people where key = ?").get(resolvePerson(s, String(actor)) ?? String(actor))
             ?? (s.db.prepare(`select 1 from (${JOURNAL}) z where actor_agent = ? limit 1`).get(String(actor)) ? { key: String(actor), kind: "agent" } : null);
-        if (!person) fail("not_found", `no person ${String(actor).slice(0, 64)} (plan people)`);
+        if (!person) fail("not_found", `no person ${String(actor).slice(0, 64)} (aiplan people)`);
     }
     const where = [inPlans], args = [...names];
     if (ev) { where.push("ev = ?"); args.push(ev); }
@@ -4084,7 +4084,7 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     if (structure) return { title: plan.title, note: plan.note, milestone: plan.milestone ?? plan.goal, goal: plan.goal ?? plan.milestone, ...(plan.agent ? { agent: plan.agent } : {}), tracks: plan.tracks, items: withRefs(s.db, plan, live(plan, fold(plan, events)).items) };
     // moving a whole plan: the whole event journal (removed stages too, they are in removed), addresses are current, uids are its own
     const removed = removedOf(s.db, name);
-    // parks: the "parked" journal: with logs always, otherwise only when non-empty (a plan export without it does not change)
+    // parks: the "parked" journal: with logs always, otherwise only when non-empty (a aiplan export without it does not change)
     const parks = exportParks(s.db, name);
     // questions like parks: with logs always, otherwise only when non-empty
     const qx = exportQuestions(s.db, name), qs = logs || qx.questions.length ? qx : {};
@@ -4184,7 +4184,7 @@ export const people = (s, ctx) => peopleList(s);
 // reading the calendar needs no rights: days off are in every view anyway
 export function offList(s, ctx, { who } = {}) {
     if (who) {
-        if (!s.people.has(who)) fail("not_found", `no assignee ${who} (plan people)`);
+        if (!s.people.has(who)) fail("not_found", `no assignee ${who} (aiplan people)`);
         // cast(... as text): a parameter in the select list needs a type: SQLite does not care, PG refuses without the cast
         // "could not determine data type of parameter" (42P18); the form is the same for both engines
         return { common: [], personal: s.db.prepare("select cast(? as text) person, day, why from people_off where person_uid = ? or (person_uid is null and person = ?) order by day").all(who, personUid(s.db, who), who) };
@@ -4243,7 +4243,7 @@ export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [
     uniqueUids({ events: evs, logs, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, item_cards: clinks });
     noPlan(s, name);
     if (keepPlanUid && src.uid && !freeUid(s.db, "plans", src.uid)) fail("conflict", `plan ${src.uid} already exists in this base under another name`);
-    for (const l of logs) if (l.who && !s.people.has(l.who)) fail("invalid", `log entry ${l.at}: no assignee ${l.who} (plan person)`);
+    for (const l of logs) if (l.who && !s.people.has(l.who)) fail("invalid", `log entry ${l.at}: no assignee ${l.who} (aiplan person)`);
     const inc = incomingItems(src);
     const errs = [...check(s, src, liveOnly(inc, evs)), ...ct.errs];
     if (errs.length) fail("invalid", `not imported:\n  ${errs.join("\n  ")}`);
@@ -4405,7 +4405,7 @@ function upsertPlanTx(s, ctx, { name, plan: src, events: evs = [], logs = [], ba
             const newFixes = fresh("event_fixes", fixes, ["event_uid", "ev", "at_new", "why", "at"]);
             const have = new Set(s.db.prepare("select at, why, data from baselines where plan_uid = ?").all(pu).map((b) => JSON.stringify([b.at, b.why, b.data])));
             const newBase = baselines.filter((b) => !have.has(JSON.stringify([b.at, b.why, b.data])));
-            for (const l of newLogs) if (l.who && !s.people.has(l.who)) fail("invalid", `log entry ${l.at}: no assignee ${l.who} (plan person)`);
+            for (const l of newLogs) if (l.who && !s.people.has(l.who)) fail("invalid", `log entry ${l.at}: no assignee ${l.who} (aiplan person)`);
             for (const l of newLogs) if (l.item && !itemRef(s.db, at, l.item_uid, l.item)) fail("invalid", `log entry ${l.at}: no stage ${l.item}`);
             const errs = check(s, loadPlan(s.db, at), [...loadEvents(s.db, at), ...liveOnly(incomingItems(src), newEvs)]);
             if (errs.length) fail("invalid", `not reconciled:\n  ${errs.join("\n  ")}`);
@@ -4438,7 +4438,7 @@ function upsertPlanTx(s, ctx, { name, plan: src, events: evs = [], logs = [], ba
             // pilots: ones matching by uid in this plan already exist (repeat), in another plan refused; new ones are appended
             for (const x of [...pilots.map((q) => ["pilots", q]), ...pilot_events.map((e) => ["pilot_events", e]), ...pilot_marks.map((e) => ["pilot_marks", e])]) { const ex = s.db.prepare(`select plan_uid from ${x[0]} where uid = ?`).get(x[1].uid); if (ex && ex.plan_uid !== pu) fail("conflict", `uid ${x[1].uid} is taken by another record`); }
             const pAdded = putPilots(s, at, { pilots, pilot_events, pilot_marks }, (r) => uploadAuthor(ctx, r), { item: (u, k) => itemRef(s.db, at, u, k) });
-            // the area is not structure: a repeated publish carries it as is (to clear it on the server: plan area -)
+            // the area is not structure: a repeated publish carries it as is (to clear it on the server: aiplan area -)
             if (src.area != null) s.db.prepare("update plans set area = ? where name = ?").run(src.area.trim(), at);
             if (src.inbox != null) s.db.prepare("update plans set inbox = ? where name = ?").run(src.inbox ? 1 : null, at);
             added = newEvs.length + newLogs.length + newCloses.length + newParks.length + qAdded + newNows.length + pAdded + newFixes.length + newClinks;
@@ -4476,7 +4476,7 @@ function patchPlanTx(s, ctx, name, fields = {}) {
 }
 function closeOrReopen(s, ctx, cmd, name, { why, force = false, at } = {}) {
     if (!name || !why || why === true) fail("invalid", `${cmd} <name> --why "…"${cmd === "close" ? " [--force]" : ""}`);
-    if (!planNames(s, ctx).includes(name)) fail("not_found", `no plan ${name} (plan plans --all)`);
+    if (!planNames(s, ctx).includes(name)) fail("not_found", `no plan ${name} (aiplan plans --all)`);
     allow(s, ctx, cmd, name);
     notMirror(s, name, cmd);
     // a published copy is a trace of the move: the plan lives on the server, reopening the copy would create a second one with the same name
@@ -4493,15 +4493,15 @@ function closeOrReopen(s, ctx, cmd, name, { why, force = false, at } = {}) {
         // an open question in a closed plan cannot be answered (a closed plan is read only): answer or withdraw it first; --force closes anyway
         const oq = planRow(s, name)?.draft_of ? [] : questionsOf(s.db, [planUid(s.db, name)]).filter((q) => q.state === "open");
         const op = planRow(s, name)?.draft_of ? [] : pilotsOf(s.db, [planUid(s.db, name)]).filter((x) => x.state === "open");
-        if (op.length && !force) fail("conflict", `plan ${name} not closed: open pilots:\n${op.map((x) => `  ${x.id}  ${x.item.key}  ${x.title.slice(0, 100)}`).join("\n")}\noutcome: plan pilot-close <pilot> --accept|--rollback --why "…"; to close anyway: --force`);
-        if (oq.length && !force) fail("conflict", `plan ${name} not closed: open questions:\n${oq.map((q) => `  ${q.id}  waits for ${q.to.owner ? "the plan owner" : q.to.key}  ${q.text.split("\n")[0].slice(0, 100)}`).join("\n")}\nanswer (plan answer) or withdraw (plan drop-question --why); to close anyway: --force`);
+        if (op.length && !force) fail("conflict", `plan ${name} not closed: open pilots:\n${op.map((x) => `  ${x.id}  ${x.item.key}  ${x.title.slice(0, 100)}`).join("\n")}\noutcome: aiplan pilot-close <pilot> --accept|--rollback --why "…"; to close anyway: --force`);
+        if (oq.length && !force) fail("conflict", `plan ${name} not closed: open questions:\n${oq.map((q) => `  ${q.id}  waits for ${q.to.owner ? "the plan owner" : q.to.key}  ${q.text.split("\n")[0].slice(0, 100)}`).join("\n")}\nanswer (aiplan answer) or withdraw (aiplan drop-question --why); to close anyway: --force`);
     } else if (!c) fail("conflict", `plan ${name} is not closed`);
     insertClose(s.db, name, { at: at ?? todayTz(), ev: cmd, why: String(why), forced }, authorOf(ctx));
     return { name, closed: cmd === "close", forced };
 }
 export const closePlan = (s, ctx, name, opts) => tx(s.db, () => closeOrReopen(s, ctx, "close", name, opts));
 export const setPublishPending = (s, name, url) => s.db.prepare("update plans set publish_pending = ? where name = ?").run(url ?? null, name);
-// the plan moved to the server (plan publish): the local copy is closed (--force, with a mark) and marked with the address: the route does not take it
+// the plan moved to the server (aiplan publish): the local copy is closed (--force, with a mark) and marked with the address: the route does not take it
 export function markPublished(s, ctx, name, url) {
     return tx(s.db, () => {
         const r = closeOrReopen(s, ctx, "close", name, { why: "published on the server", force: true });
@@ -4521,7 +4521,7 @@ function createDraftTx(s, ctx, src, { as, source = null } = {}) {
     planName(src);
     let x;
     if (source) {
-        if (!isObj(source) || !isObj(source.plan)) fail("invalid", "draft: the source must be a plan export with the journal");
+        if (!isObj(source) || !isObj(source.plan)) fail("invalid", "draft: the source must be a aiplan export with the journal");
         x = source;
     } else {
         openPlan(s, ctx, "draft", src);
@@ -4575,7 +4575,7 @@ function draftAs(s, ctx, src, as) {
     const mine = ctx.actor ? `${src}~${ctx.actor.key}` : null;
     if (mine && as.includes("~") && as !== mine && !as.startsWith(`${mine}~`)) fail("forbidden", `name ${as}: <plan>~<key> is the space of the account with this key; yours is ${mine} or ${mine}~<anything>`, { authz: true });
     const r = planRow(s, as);
-    if (r) { if (ownDraft(s, ctx, r) && !closedOf(s, as)) fail("conflict", `draft ${as} is already open: plan draft diff|apply|drop ${as}; another name: --as <name>`); nameTaken(as); }
+    if (r) { if (ownDraft(s, ctx, r) && !closedOf(s, as)) fail("conflict", `draft ${as} is already open: aiplan draft diff|apply|drop ${as}; another name: --as <name>`); nameTaken(as); }
     return as;
 }
 // a free default draft name: base; taken by your own closed draft, base~2, base~3… (~ never occurs in an account key, so it never matches a foreign
@@ -4587,7 +4587,7 @@ function draftName(s, ctx, base) {
         const r = planRow(s, name);
         if (!r) return planName(name);
         if (!ownDraft(s, ctx, r)) nameTaken(name);
-        if (!closedOf(s, name)) fail("conflict", `draft ${name} is already open: plan draft diff|apply|drop ${name}; another name: --as <name>`);
+        if (!closedOf(s, name)) fail("conflict", `draft ${name} is already open: aiplan draft diff|apply|drop ${name}; another name: --as <name>`);
     }
 }
 // a draft and its source: not a draft is invalid; a source on the server (draft_src) is server: true, the client does diff and apply over REST
@@ -4596,7 +4596,7 @@ function draftName(s, ctx, base) {
 export function draftOf(s, ctx, d, cmd = "export") {
     const { plan } = openPlan(s, ctx, cmd, d);
     const r = planRow(s, d);
-    if (!r.draft_of) fail("invalid", `${d} is not a draft (plan draft <plan> creates one)`);
+    if (!r.draft_of) fail("invalid", `${d} is not a draft (aiplan draft <plan> creates one)`);
     const st = exportPlan(s, ctx, d, { structure: true });
     const of = (t) => new Map(s.db.prepare(`select uid, draft_of_uid o from ${t} where plan = ?`).all(d).map((x) => [x.uid, x.o]));
     const src = (t, m) => { const { uid, ...rest } = t; return m.get(uid) ? { ...rest, uid: m.get(uid) } : rest; };
@@ -4610,7 +4610,7 @@ export function draftOf(s, ctx, d, cmd = "export") {
     const here = r.draft_src !== "server" && r.draft_of_uid ? s.db.prepare("select name from plans where uid = ?").get(r.draft_of_uid)?.name : null;
     return { name: d, src: here ?? r.draft_of, srcUid: r.draft_of_uid ?? null, server: r.draft_src === "server", structure, title: plan.title };
 }
-const notHere = (x) => { if (x.server) fail("bad_request", `draft ${x.name}: source ${x.src} is on the server: diff and apply go through the client (plan draft)`); };
+const notHere = (x) => { if (x.server) fail("bad_request", `draft ${x.name}: source ${x.src} is on the server: diff and apply go through the client (aiplan draft)`); };
 // the draft's difference with the current source: a dry run of applyStructure
 export function draftDiff(s, ctx, d) {
     const x = draftOf(s, ctx, d);
@@ -4635,7 +4635,7 @@ export function closeDraft(s, ctx, d, why) {
     return closeOrReopen(s, ctx, "close", d, { why, force: true });
 }
 export const dropDraft = (s, ctx, d) => ({ ...closeDraft(s, ctx, d, "discarded"), src: planRow(s, d).draft_of });
-// ── mirror: a read-only local copy of a server plan (plan mirror) ──────────────────────────────────
+// ── mirror: a read-only local copy of a server plan (aiplan mirror) ──────────────────────────────────
 // A plans row with mirror_of = the server address; the CLI routes writes to the plan to the server, the core rejects them (notMirror). Loading more is
 // the answer of GET /api/plans/<p>/sync?after=<cursor> in one transaction (a transaction with the writer lock: parallel reads wait instead of failing on lock
 // escalation): the structure is replaced whole (the source has already checked it, so check is not called here, only the answer's form), journals
@@ -4775,7 +4775,7 @@ export async function createMirror(s, name0, url, fetchSync, actor = null) {
     if (row?.mirror_of && row.mirror_of !== url) fail("conflict", `${name} is a mirror of ${row.mirror_of}, but PLAN_URL is different`);
     const { x, reset } = await fetchFrom(fetchSync, mirrorCursor(row));
     // the address is a former name or uuid: the copy goes under the server's current name (the copy has no names of its own)
-    if (!row && isObj(x?.plan) && typeof x.plan.name === "string" && x.plan.name !== name && PLAN_NAME_RE.test(x.plan.name)) { name = x.plan.name; row = mirrorPrecheck(s, name); if (row) fail("conflict", `${name0} on the server is ${name}: row ${name} already exists in the local base (a removed mirror: plan mirror ${name})`); }
+    if (!row && isObj(x?.plan) && typeof x.plan.name === "string" && x.plan.name !== name && PLAN_NAME_RE.test(x.plan.name)) { name = x.plan.name; row = mirrorPrecheck(s, name); if (row) fail("conflict", `${name0} on the server is ${name}: row ${name} already exists in the local base (a removed mirror: aiplan mirror ${name})`); }
     const r = applyNow(s, name, x, reset, () => {
         mirrorPrecheck(s, name); // a neighbour may have created the row between the request and the write
         const who = actor ? JSON.stringify({ id: actor.id == null ? null : String(actor.id), key: actor.key }) : null;
@@ -4799,7 +4799,7 @@ export async function createMirror(s, name0, url, fetchSync, actor = null) {
 // Other refusals go out
 export async function refreshMirror(s, name, fetchSync, info = {}) {
     const row = planRow(s, name);
-    if (!row?.mirror_of) fail("not_found", `${name} is not a mirror (plan mirror)`);
+    if (!row?.mirror_of) fail("not_found", `${name} is not a mirror (aiplan mirror)`);
     let got;
     try { got = await fetchFrom(fetchSync, mirrorCursor(row)); } catch (e) {
         if (e instanceof PlanError && e.offline) return false;
@@ -4829,7 +4829,7 @@ export const markMirrorLost = (s, name) => s.db.prepare("update plans set mirror
 // remove a mirror: journal rows are not deleted (triggers): the plan leaves the lists (published_to = MIRROR_REMOVED), the cursor stays
 export function removeMirror(s, name) {
     const row = planRow(s, name);
-    if (!row?.mirror_of) fail("not_found", `${name} is not a mirror (plan mirror lists them)`);
+    if (!row?.mirror_of) fail("not_found", `${name} is not a mirror (aiplan mirror lists them)`);
     s.db.prepare("update plans set mirror_of = null, published_to = ? where name = ?").run(MIRROR_REMOVED, name);
     return { name };
 }
@@ -4879,7 +4879,7 @@ function applyStructureTx(s, ctx, name, { structure: src, why, dry = true } = {}
     const toDrop = gone.filter((k) => withEv.has(k)), toRm = gone.filter((k) => !withEv.has(k));
     // dropping a stage with an open pilot is refused (as drop): the pilot would stay open on a dropped stage, invisible in "Hanging"
     const pk0 = pilotsByKey(s.db, name), pOpen = toDrop.filter((k) => pk0.get(k)?.open.length);
-    if (pOpen.length) fail("conflict", `apply: dropping stages with an open pilot: ${pOpen.map((k) => `${name}/${k} (${pk0.get(k).open.map((x) => x.id).join(", ")})`).join(", ")}: set the outcome first (plan pilot-close … --rollback --why "…")`);
+    if (pOpen.length) fail("conflict", `apply: dropping stages with an open pilot: ${pOpen.map((k) => `${name}/${k} (${pk0.get(k).open.map((x) => x.id).join(", ")})`).join(", ")}: set the outcome first (aiplan pilot-close … --rollback --why "…")`);
     const added = items.filter((i) => !i.uid).map((i) => i.key);
     const renamed = items.filter((i) => i.uid && byUid.get(i.uid).key !== i.key).map((i) => ({ from: byUid.get(i.uid).key, to: i.key }));
     const renamedTracks = tracks.filter((t) => t.uid && tByUid.has(t.uid) && tByUid.get(t.uid).key !== t.key).map((t) => ({ from: tByUid.get(t.uid).key, to: t.key }));
@@ -5130,7 +5130,7 @@ export function eventShape(plan, e) {
         case "done": if (!effect) fail("invalid", "done: --effect is required (the measured effect)"); return { key, ev, effect, ...(mr ? { mr } : {}) };
         // hitch: what got in the way (required) and the cost in working days (optional); does not change the stage status
         case "hitch":
-            if (!why) fail("invalid", 'hitch: text is required: what got in the way (plan hitch <key> "…" [--cost 0.5d])');
+            if (!why) fail("invalid", 'hitch: text is required: what got in the way (aiplan hitch <key> "…" [--cost 0.5d])');
             if (cost != null && !costOk(cost)) fail("invalid", `hitch: --cost is working days, > 0 and ≤ ${HITCH_COST_MAX} (0.5d, 1, 1.5)`);
             return { key, ev, why, ...(cost != null ? { cost } : {}) };
         case "shift": {
@@ -5156,7 +5156,7 @@ function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, ta
     if (ev === "shift" && plan.items.find((i) => i.key === e.key)?.dur === null) fail("invalid", "shift: a stage without an estimate has nothing to shift: its measure is the fact; to set an estimate: set --dur N");
     // a stage with an open pilot is not closed: the pilot's outcome comes first (accepted → done with an effect)
     // dropping too: the pilot would stay open on a dropped stage, invisible in "Hanging"
-    if (ev === "done" || ev === "drop") { const op = pilotsByKey(s.db, name).get(e.key)?.open ?? []; if (op.length) fail("conflict", `${ev}: ${name}/${e.key} has an open pilot ${op.map((x) => x.id).join(", ")}: set the outcome first: plan pilot-close ${op[0].id} --${ev === "done" ? "accept" : "rollback"} --why "…"`); }
+    if (ev === "done" || ev === "drop") { const op = pilotsByKey(s.db, name).get(e.key)?.open ?? []; if (op.length) fail("conflict", `${ev}: ${name}/${e.key} has an open pilot ${op.map((x) => x.id).join(", ")}: set the outcome first: aiplan pilot-close ${op[0].id} --${ev === "done" ? "accept" : "rollback"} --why "…"`); }
     if (take != null && !AGENT_EVENTS.has(ev)) fail("invalid", `${ev}: --take is only for ${[...AGENT_EVENTS].join(", ")}, now and pilots`);
     const rec = { at: at ?? todayTz(), ...e };
     const errs = check(s, plan, [...events, rec]);
@@ -5358,7 +5358,7 @@ function unparkTx(s, ctx, name, { key = null, why } = {}) {
     if (why != null && !isStr(why)) fail("invalid", `unpark ${id} [--why "…"]`);
     const pk = parksOf(s, name);
     if (key == null && !pk.plan) fail("conflict", `plan ${name} is not parked`);
-    if (key != null && pk.plan) fail("conflict", `plan ${name} is parked as a whole: to bring the plan back: plan unpark ${name}`);
+    if (key != null && pk.plan) fail("conflict", `plan ${name} is parked as a whole: to bring the plan back: aiplan unpark ${name}`);
     if (key != null && !pk.items.has(key)) fail("conflict", `${id} is not parked${unscheduledUids(s, plan, events).has(plan.items.find((i) => i.key === key).uid) ? " itself: parked by the chain: bring back what it waits for" : ""}`);
     const before = unscheduledUids(s, plan, events), at = todayTz();
     insertPark(s.db, name, { key, item_uid: key == null ? null : plan.items.find((i) => i.key === key).uid, at, ev: "unpark", why: why ?? null }, authorOf(ctx));
@@ -5411,7 +5411,7 @@ function qWrite(s, ctx, cmd, name, ref) {
     allow(s, ctx, cmd, name, questionRights(q));
     if (!Q_CAN[cmd].includes(q.state)) {
         if (cmd === "reopen-question") fail("conflict", `${q.id} is already open`);
-        if (cmd === "answer") fail("conflict", `${q.id} is dropped (${q.end.at}) — an answer to a dropped question is not written: reopen it first (plan reopen-question ${q.id} --why "…")`);
+        if (cmd === "answer") fail("conflict", `${q.id} is dropped (${q.end.at}) — an answer to a dropped question is not written: reopen it first (aiplan reopen-question ${q.id} --why "…")`);
         fail("conflict", `${q.id} is already ${STATE_LABEL[q.state]} (${q.end.at})`);
     }
     return q;
@@ -5560,7 +5560,7 @@ function insertPersonRow(s, key, name, color) {
 // days off from..to (inclusive): shared or, with who, a person's
 function setOffTx(s, ctx, { from, to = from, who, why = null } = {}) {
     allow(s, ctx, "off", null, { offWho: who });
-    if (who && !s.people.has(who)) fail("not_found", `no assignee ${who} (plan people)`);
+    if (who && !s.people.has(who)) fail("not_found", `no assignee ${who} (aiplan people)`);
     if (!isDate(from) || !isDate(to) || to < from) fail("invalid", `off <YYYY-MM-DD> [<YYYY-MM-DD>]${who ? " --who P" : ""} [--why …]`);
     // a person's day is by the person's uid (the key is a derived address)
     const ins = who ? s.db.prepare("insert into people_off (person, day, why, person_uid) select key, ?, ?, uid from people where key = ? on conflict (person, day) do update set why = excluded.why, person_uid = excluded.person_uid")
@@ -5577,7 +5577,7 @@ function setOffTx(s, ctx, { from, to = from, who, why = null } = {}) {
 }
 function removeOffTx(s, ctx, { day, who } = {}) {
     allow(s, ctx, "off", null, { offWho: who });
-    if (who && !s.people.has(who)) fail("not_found", `no assignee ${who} (plan people)`);
+    if (who && !s.people.has(who)) fail("not_found", `no assignee ${who} (aiplan people)`);
     if (!isDate(day)) fail("invalid", "off --rm <YYYY-MM-DD>");
     const n = who ? s.db.prepare("delete from people_off where (person_uid = ? or (person_uid is null and person = ?)) and day = ?").run(personUid(s.db, who), who, day).changes : s.db.prepare("delete from days_off where day = ?").run(day).changes;
     (who ? s.poff.get(who) : s.off)?.delete(day);
@@ -5774,7 +5774,7 @@ function needOutcome(s, ref) {
     const r = String(ref ?? "");
     const m = OUTCOME_RE.exec(r) ?? (/^[1-9]\d{0,6}$/.test(r) ? [r, r] : null);
     const o = m ? s.db.prepare("select * from outcomes where n = ?").get(Number(m[1])) : UUID_RE.test(r) ? s.db.prepare("select * from outcomes where uid = ?").get(r.toLowerCase()) : null;
-    if (!o) fail("not_found", `no goal ${r.slice(0, 40)} (plan outcomes)`);
+    if (!o) fail("not_found", `no goal ${r.slice(0, 40)} (aiplan outcomes)`);
     return o;
 }
 // a goal's journals are pure readers, through the readScope cache (the outFolded folds themselves are rebuilt: readers change them)
@@ -5856,7 +5856,7 @@ function outFolded(s, o) { return oFold(o, outcomeMks(s.db, o.uid), outcomePts(s
 // refuses with a hint about reopen (amend/link/unlink/measure/skip go through this)
 function outWritable(s, o) {
     const f = outFolded(s, o);
-    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — writes only after plan goal reopen G-${o.n} --why "…"`);
+    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — writes only after aiplan goal reopen G-${o.n} --why "…"`);
     return f;
 }
 // goal units: fold of the skip journal, the last event per key (skip puts it into skipMap, unskip removes it);
@@ -6059,7 +6059,7 @@ function outcomeAddTx(s, ctx, { title, why = null, metric, unit = null, base, ba
     pilotMetricName(metric, "outcome --metric");
     npText("outcome --unit", unit, { need: false, max: PILOT_UNIT_MAX });
     if (units) {
-        if (base != null || base_total != null || target != null || target_total != null) fail("invalid", "outcome --units: the base and the goal are the whole list, --base/--target are not needed (plan measure G-<n> --items <file|->)");
+        if (base != null || base_total != null || target != null || target_total != null) fail("invalid", "outcome --units: the base and the goal are the whole list, --base/--target are not needed (aiplan measure G-<n> --items <file|->)");
         if (better != null) fail("invalid", "outcome --units: --better is not needed — the measure grows up to the whole list");
     } else {
         outNum(base, "outcome --base"); outNum(target, "outcome --target");
@@ -6123,13 +6123,13 @@ function outcomeReachTx(s, ctx, ref, { why = null } = {}) {
     const o = needOutcome(s, ref);
     allow(s, ctx, "outcome-reach", null, { outcomeOwner: o.owner_user_id });
     const f = outFolded(s, o);
-    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — goal reach only for a set or paused goal (plan goal reopen G-${o.n} --why "…")`);
+    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — goal reach only for a set or paused goal (aiplan goal reopen G-${o.n} --why "…")`);
     npText("goal reach --why", why, { need: false });
     const pts = outcomePts(s.db, o.uid), u = f.units ? outUnits(s, o, f, pts) : null;
     if (!outAtGoal(o, f, pts, u)) {
         const comp = outcomeComputed(o, f, pts, todayTz(), u);
         const cur = `${comp.cur}${comp.cur_total != null ? `/${comp.cur_total}` : ""}${f.unit ? ` ${f.unit}` : ""}`;
-        fail("conflict", `G-${o.n}: now ${String(comp.pct)} % (${cur}), the goal is not reached (plan measure G-${o.n} …)`);
+        fail("conflict", `G-${o.n}: now ${String(comp.pct)} % (${cur}), the goal is not reached (aiplan measure G-${o.n} …)`);
     }
     const at = nowTzMinute(), uid = randomUUID();
     insertOStateMark(s.db, { uid, outcome_uid: o.uid, ev: "reach", why, at }, authorOf(ctx));
@@ -6139,7 +6139,7 @@ function outcomeCancelTx(s, ctx, ref, { why } = {}) {
     const o = needOutcome(s, ref);
     allow(s, ctx, "outcome-cancel", null, { outcomeOwner: o.owner_user_id });
     const f = outFolded(s, o);
-    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — goal cancel only for a set or paused goal (plan goal reopen G-${o.n} --why "…")`);
+    if (!outActive(f.state)) fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — goal cancel only for a set or paused goal (aiplan goal reopen G-${o.n} --why "…")`);
     npText("goal cancel --why", why);
     const at = nowTzMinute(), uid = randomUUID();
     insertOStateMark(s.db, { uid, outcome_uid: o.uid, ev: "cancel", why, at }, authorOf(ctx));
@@ -6149,7 +6149,7 @@ function outcomePauseTx(s, ctx, ref, { why } = {}) {
     const o = needOutcome(s, ref);
     allow(s, ctx, "outcome-pause", null, { outcomeOwner: o.owner_user_id });
     const f = outFolded(s, o);
-    if (f.state === "paused") fail("conflict", `G-${o.n} is already paused (${f.since?.at?.slice(0, 10) ?? "?"}) — plan goal resume G-${o.n}`);
+    if (f.state === "paused") fail("conflict", `G-${o.n} is already paused (${f.since?.at?.slice(0, 10) ?? "?"}) — aiplan goal resume G-${o.n}`);
     if (f.state !== "set") fail("conflict", `G-${o.n} ${OUT_STATE[f.state]} — goal pause only for a set goal`);
     npText("goal pause --why", why);
     const at = nowTzMinute(), uid = randomUUID();
@@ -6162,7 +6162,7 @@ function outcomeResumeTx(s, ctx, ref, { due = null, why = null } = {}) {
     allow(s, ctx, "outcome-resume", null, { outcomeOwner: o.owner_user_id });
     const f = outFolded(s, o);
     if (f.state !== "paused")
-        fail("conflict", f.state === "set" ? `G-${o.n} is set — goal resume only for a paused goal` : `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — plan goal reopen G-${o.n} --why "…"`);
+        fail("conflict", f.state === "set" ? `G-${o.n} is set — goal resume only for a paused goal` : `G-${o.n} ${OUT_STATE[f.state]} (${f.term?.at?.slice(0, 10) ?? "?"}) — aiplan goal reopen G-${o.n} --why "…"`);
     outDate(due, "goal resume --due");
     npText("goal resume --why", why, { need: false });
     const at = nowTzMinute(), uid = randomUUID();
@@ -6174,7 +6174,7 @@ function outcomeResumeTx(s, ctx, ref, { due = null, why = null } = {}) {
 function outcomeCloseTx(s, ctx, ref) {
     const o = needOutcome(s, ref);
     allow(s, ctx, "outcome-close", null, { outcomeOwner: o.owner_user_id });
-    fail("invalid", `there is no goal close any more: plan goal reach G-${o.n} if the goal is reached; plan goal cancel G-${o.n} --why "…" if the goal is no longer needed`);
+    fail("invalid", `there is no goal close any more: aiplan goal reach G-${o.n} if the goal is reached; aiplan goal cancel G-${o.n} --why "…" if the goal is no longer needed`);
 }
 // goal states: reopen takes reached and cancelled goals back to set (for a set or paused one, "nothing to reopen")
 function outcomeReopenTx(s, ctx, ref, { why } = {}) {
@@ -6191,7 +6191,7 @@ function outcomeReopenTx(s, ctx, ref, { why } = {}) {
 // A plan invisible to the actor is "no plan" (no leak); for the goal's owner the stage is linked anyway (hidden readers see it as hidden)
 function outStage(s, ctx, o, item, { forLink = true } = {}) {
     const str = String(item ?? ""), i = str.indexOf("/");
-    if (i < 1 || i === str.length - 1) fail("invalid", "the stage is <plan>/<key> (plan outcome link G-<n> <plan>/<key>)");
+    if (i < 1 || i === str.length - 1) fail("invalid", "the stage is <plan>/<key> (aiplan outcome link G-<n> <plan>/<key>)");
     const pname = str.slice(0, i), k = str.slice(i + 1);
     const isOwner = !o.owner_user_id || !ctx.actor || String(o.owner_user_id) === ctx.actor.id;
     const row = planRow(s, pname);
@@ -6253,7 +6253,7 @@ function outUnitsParse(s, ctx, items, what) {
         const prow = row ? planRow(s, pname) : null;
         if (row && (!ctx.actor || visible(ctx.actor, prow ?? { visibility: "shared" }))) uidOf.set(str, row.uid); else unknown.push(str);
     }
-    if (unknown.length) fail("invalid", `${what}: unknown stage — ${unknown.slice(0, 5).join(", ")}${unknown.length > 5 ? ` … and ${unknown.length - 5} more` : ""} (plan ls --plan <plan>)`);
+    if (unknown.length) fail("invalid", `${what}: unknown stage — ${unknown.slice(0, 5).join(", ")}${unknown.length > 5 ? ` … and ${unknown.length - 5} more` : ""} (aiplan ls --plan <plan>)`);
     for (const x of out) x.item_uid = x.item ? uidOf.get(x.item) : null;
     return out;
 }
@@ -6293,10 +6293,10 @@ function measureTx(s, ctx, ref, { value, total = null, at = null, source, pilot_
     allow(s, ctx, "measure");
     // goal units: a number for a list goal and a list for an ordinary goal are both errors with a hint at the right command (design "Measurement")
     if (f.units) {
-        if (items == null) fail("invalid", `goal G-${o.n} has a unit list: plan measure G-${o.n} --items <file.json|-> --source "…"`);
+        if (items == null) fail("invalid", `goal G-${o.n} has a unit list: aiplan measure G-${o.n} --items <file.json|-> --source "…"`);
         return measureUnitsTx(s, ctx, o, { items, at, source, pilot_event_uid });
     }
-    if (items != null) fail("invalid", `G-${o.n} is not a unit list: the measurement is a number (plan measure G-${o.n} <number>[/N] --source "…")`);
+    if (items != null) fail("invalid", `G-${o.n} is not a unit list: the measurement is a number (aiplan measure G-${o.n} <number>[/N] --source "…")`);
     outNum(value, "measure");
     if (o.kind === "ratio") { if (total == null) fail("invalid", "measure: the goal is in fractions — a measurement of the form k/N (for example 10/21)"); outTotal(total, "measure"); }
     else if (total != null) fail("invalid", "measure: the goal is in values — no denominator needed");
@@ -6327,8 +6327,8 @@ function outcomeSkipTx(s, ctx, ref, { key, why } = {}) {
     npText("goal skip --why", why);
     const k = outUnitKey(key);
     const u = outUnits(s, o, f, outcomePts(s.db, o.uid));
-    if (!u.lastKeys.has(k)) fail("invalid", `G-${o.n}: unit ${k} is not in the last list (plan measure G-${o.n} --items <file.json|-> …)`);
-    if (u.skipMap.has(k)) fail("conflict", `G-${o.n}: unit ${k} is already skipped (${u.skipMap.get(k).why ?? "no reason"}) — first plan goal unskip G-${o.n} ${k}`);
+    if (!u.lastKeys.has(k)) fail("invalid", `G-${o.n}: unit ${k} is not in the last list (aiplan measure G-${o.n} --items <file.json|-> …)`);
+    if (u.skipMap.has(k)) fail("conflict", `G-${o.n}: unit ${k} is already skipped (${u.skipMap.get(k).why ?? "no reason"}) — first aiplan goal unskip G-${o.n} ${k}`);
     const at = nowTzMinute(), uid = randomUUID(), who = authorOf(ctx);
     s.db.prepare(`insert into outcome_unit_marks (uid, outcome_uid, key, ev, why, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, 'skip', ?, ?, ?, ?, ?, ?)`)
         .run(uid, o.uid, k, why, at, new Date().toISOString(), who.actor, who.via, who.agent);
@@ -6600,7 +6600,7 @@ function cardLinkTx(s, ctx, name, key, { snap = null, why = null, move = false }
     let moved = null;
     if (last?.card_uid) {
         const other = s.db.prepare("select n, ext_id from cards where uid = ?").get(last.card_uid);
-        if (!move) fail("conflict", `stage ${name}/${k} is already linked to C-${other.n} (Kaiten ${other.ext_id}) — to move: plan card link ${name}/${k} <card> --move --why "…"`);
+        if (!move) fail("conflict", `stage ${name}/${k} is already linked to C-${other.n} (Kaiten ${other.ext_id}) — to move: aiplan card link ${name}/${k} <card> --move --why "…"`);
         insertCardLink(s.db, { item_uid: i.uid, card_uid: null, at, why }, authorOf(ctx));
         moved = { from: other.n, fromUid: last.card_uid };
     }
@@ -6736,7 +6736,7 @@ export const cardBacklinkRecord = locked((s, ctx, ref, { state, link_id = null, 
     recordCardLinkRow(s, { cardUid: c.uid, extLinkId: link_id, state, error });
     return { id: `C-${c.n}`, state };
 });
-// POST /api/cards/refresh: the list for an agent's "plan cards refresh" on a server plan: candidates for rereading
+// POST /api/cards/refresh: the list for an agent's "aiplan cards refresh" on a server plan: candidates for rereading
 // (cards of plans visible to the reader) + cards whose last result is failed and their back actions (a retry sets or removes)
 export function cardRefreshView(s, ctx, { limit = 50 } = {}) {
     const cands = cardRefreshCandidates(s, { limit }).filter((c) => cardRecorderOk(s, ctx, c.uid));
@@ -6813,7 +6813,7 @@ function cardStages(s, ctx, cardUid) {
     for (const r of rows) {
         const p = planRow(s, r.plan);
         if (!p || p.draft_of || p.published_to === MIRROR_REMOVED || !visible(ctx.actor, p)) continue;
-        // removedAt is the time of plan rm: a stage removed this way has no done/drop events, and "Hanging" counts the mismatch from the removal (cardHangRows)
+        // removedAt is the time of aiplan rm: a stage removed this way has no done/drop events, and "Hanging" counts the mismatch from the removal (cardHangRows)
         if (r.removed_at) { out.push({ plan: r.plan, key: r.key, id: `${r.plan}/${r.key}`, itemUid: r.item_uid, title: r.title, dropped: true, at: r.at, removedAt: r.removed_at, by: A.of(r) }); continue; }
         let st = foldOf.get(r.plan);
         if (!st) { const pl = loadPlan(s.db, r.plan); st = foldFull(s.db, pl, loadEvents(s.db, r.plan)); foldOf.set(r.plan, st); }
@@ -6829,7 +6829,7 @@ function cardStages(s, ctx, cardUid) {
 // as in cardStages (stages of other people's private plans do not reveal a mismatch); the snapshot is what Kaiten said at the last read.
 // The row carries plan/plans, the plans of the linked stages: the CLI merge ("local" + "server") hides the local mirror's copy
 // in the same place as the other rows (plan.mjs, hide by mirrorsHere); the "stages done" age counts from the stage's last done/drop,
-// for one removed by plan rm from removed_at (not from the snapshot's day: a fresh poll must not move a row that is already due)
+// for one removed by aiplan rm from removed_at (not from the snapshot's day: a fresh poll must not move a row that is already due)
 function cardHangRows(s, ctx) {
     const out = [];
     const { after, workBetween } = calendar(s);
@@ -6849,7 +6849,7 @@ function cardHangRows(s, ctx) {
         const row = (since, why, card) => out.push({ plan: plans[0] ?? null, planTitle: null, plans, key: null, title, who: null, kind: "card", since, why, note: null, mr: [], end: null, planUid: null, uid, card });
         if (sn?.state === "done" && open.length) row(sn.at?.slice(0, 10) ?? null, `done in Kaiten, a stage is open: ${list(open)}`, { id, state: "done", open: open.map((x) => x.id) });
         else if (!open.length && sn?.state !== "done") {
-            // a stage's "done" is its last done/drop (events_live: an annulled event does not count); a stage removed by plan rm
+            // a stage's "done" is its last done/drop (events_live: an annulled event does not count); a stage removed by aiplan rm
             // has no events, its time is removed_at; when there is neither, there is nothing to move the row by (skip)
             const lastDone = stages.map((x) => {
                 const ev = x.itemUid ? s.db.prepare(`select max(at) at from events_live where item_uid = ? and ev in ('done', 'drop')`).get(x.itemUid)?.at : null;
@@ -6864,7 +6864,7 @@ function cardHangRows(s, ctx) {
 }
 export function cardView(s, ctx, ref) {
     const c = cardByRef(s.db, ref);
-    if (!c) fail("not_found", `card ${String(ref).slice(0, 80)} is not in plan — a card appears when a stage is linked to it (plan card link <plan>/<stage> <card> --why "…")`);
+    if (!c) fail("not_found", `card ${String(ref).slice(0, 80)} is not in plan — a card appears when a stage is linked to it (aiplan card link <plan>/<stage> <card> --why "…")`);
     const stages = cardStages(s, ctx, c.uid), link = s.db.prepare("select * from card_links where card_uid = ? order by id desc limit 1").get(c.uid);
     return { kind: "card", n: c.n, id: `C-${c.n}`, uid: c.uid, source: c.source, ext_id: c.ext_id, url: c.url, created_at: c.created_at,
         snap: snapBrief(cardSnapOf(s.db, c.uid)), roll: cardRoll(stages), stages, ...(link ? { ext_link: { state: link.state, at: link.at, ...(link.error ? { error: link.error } : {}) } } : {}) };

@@ -396,7 +396,7 @@ function mermaidBlocks(box) {
         const src = code.textContent, hit = MMD.cache.get(src);
         // from the cache — at once, in the same turn: a redraw on poll does not change the panel height, and the scroll (mount) lands in place
         if (hit) mmdPut(holder, hit);
-        else if (!vendor()) holder.append(h("div", { class: "mmd-note" }, "the diagram is on the plan serve page; here is its source"));
+        else if (!vendor()) holder.append(h("div", { class: "mmd-note" }, "the diagram is on the aiplan serve page; here is its source"));
         else jobs.push({ holder, pre, src });
     }
     if (!jobs.length) return;
@@ -436,7 +436,7 @@ function panelCtx(view, opts = {}) {
 // ── fix of a stage event: the "fix" button and form in the panel ──
 // The button — only where the view gave can.fix (the event's author or the plan owner; on mirrors and closed plans the core gives false) and when
 // writing from the page is available (PLAN_WRITE; the build file has none). Form: what to do (annul · restore for an annulled one · another time
-// with a date) and a required reason; the write — POST to the fix route (the same as `plan fix`); 403/409 — the server's words as a line under
+// with a date) and a required reason; the write — POST to the fix route (the same as `aiplan fix`); 403/409 — the server's words as a line under
 // the form; success — remove the form, refresh the plan view (in screens — c.reread by reloading pv, in the Gantt — by poll: the docked panel
 // reopens with new data on redraw). What was typed, the open form, the error and the sending state live in a map by event uid:
 // the panel redraws on poll and on open — the form survives that. The reason text is never interpolated into markup — h().
