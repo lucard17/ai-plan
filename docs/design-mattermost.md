@@ -25,7 +25,7 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 | Theme | Mattermost theme → `--bg --text --accent --warn` (+ panel/line/muted/hi) | proof + D6 |
 | Settings | service URL, service key (secret); later the access list switch | proof |
 | People sync | Mattermost display name/email → `x-acting-*` on every request; system admin → `admin` | proof |
-| Bot answers | button presses on aiplan questions → `POST /api/questions/<id>/answer` **as the presser** (`x-acting-*` of the presser) | new |
+| Bot answers | button presses on aiplan questions → `POST /api/plans/<plan>/questions/<q>/answer` **as the presser** (`x-acting-*` of the presser) | new |
 | Slash command | `/plan` → see "Delivery" | new, option |
 
 Packaging: a released `ai-plan.tar.gz` (server binaries for linux-amd64/arm64 + webapp), built in CI. The service ships as an
@@ -47,6 +47,28 @@ Which side posts the question (decided: **A**):
 
 Decision: **(A)**. It reuses what works and keeps one way of asking. (B) can come with ai-most "version 2" when the edge itself
 is a plugin.
+
+### The button contract (A) *(to verify on the proof server)*
+
+ai-most posts the question; its answer sink `plan` (`integrations/aimost`) supplies the buttons. Each button is a Mattermost
+interactive message action:
+
+```json
+{ "id": "o1", "name": "Option 1",
+  "integration": { "url": "/plugins/ai-plan/actions/answer",
+                   "context": { "v": 1, "q": "<plan>/Q-<n>", "part": 1, "option": 1 } } }
+```
+
+- A plugin-relative action URL is served by Mattermost itself, so the plugin gets the presser as `Mattermost-User-Id`, and the
+  request body carries `user_id`, `post_id`, `channel_id` and `context`. No outside call and no secret in the post.
+- The plugin writes `POST /api/plans/<plan>/questions/Q-<n>/answer {part, option}` as the presser. A refusal (already answered, no rights)
+  comes back as an ephemeral text, and the post is not changed.
+- On success the plugin updates the post by **merging** into its props (they hold ai-most's own `<prefix>_ask`, `agent` and
+  others) the answer mark in ai-most's format: `<prefix>_answers = { "<part>": { "option": 1, "by": "<username>",
+  "user_id": "<id>", "at": <ms>, "done": "plan" } }`. `<prefix>` is a plugin setting (default `aimost`, ai-most's `names.P`).
+- ai-most already reads `<prefix>_answers` on its posts: it wakes the asking session with an answer event and counts the
+  question as answered. `"done": "plan"` tells it the answer is already in aiplan, so it does not call the sink again.
+- A free-text answer and "open in aiplan" are links to the panel (`/plan/questions?q=<plan>/Q-<n>`), not actions.
 
 ## Delivery of questions
 

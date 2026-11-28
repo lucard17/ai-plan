@@ -8,7 +8,9 @@ Goals. It is built to live **inside Mattermost**, next to [ai-most](https://gith
 Claude Code sessions and Mattermost.
 
 **Status:** being ported from the author's working version, which a team has used daily since November 2026. The code, the
-CLI, the shared service and the page are ported; the regression is being brought to green. See [docs/port-map.md](docs/port-map.md).
+CLI, the shared service and the page are ported, and the whole regression is green. The page inside Mattermost is proven
+(`poc/mm-embed`); the production plugin is next ([docs/design-mattermost.md](docs/design-mattermost.md)). See
+[docs/port-map.md](docs/port-map.md).
 
 ## How the pieces fit
 
