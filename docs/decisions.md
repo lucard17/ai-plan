@@ -144,6 +144,20 @@ The port keeps the image (two stages, the regression runs inside the build), `/h
 backup timer on the host. All of these become generic: a public base image `node:22-alpine`, no registry, no network names, an
 example compose with `plan` and `plan-db`. CI: GitHub Actions later; upstream's CI job is not ported.
 
+## D14. Colors are #hex only — 2026-11-28
+
+A track's or a person's color goes into the page's style attributes. The REST routes already accepted only `#hex`, but the
+local CLI, the import and a mirror wrote any string, so `red;background:url(…)` could restyle the page for every viewer or
+make it fetch an outside address (script cannot run: the CSP forbids it). The core now refuses a non-hex color on every write
+path, and a row written before the check is shown with the default color. This is a deviation from "port as is" for the
+safety of a public repo; upstream is told the same.
+
+## D15. Questions in Mattermost: ai-most posts, the plugin takes the answer — 2026-11-28
+
+The question post comes from the asking role's bot through ai-most (one way of asking). Its buttons call the aiplan plugin,
+which writes the answer as the person who pressed. Delivery in the first version: the DM and the `/plan` slash command. See
+[design-mattermost.md](design-mattermost.md).
+
 ## Open
 
 - The tracker key enforcer (`plan-key-title`, a Claude Code Stop hook that appends titles to bare keys) is a harness piece.

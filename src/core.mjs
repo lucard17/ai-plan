@@ -458,7 +458,7 @@ function assemblePlan(db, name, G) {
     const pa = p.agent_uid ? (smemo(db, `pagent|${p.agent_uid}`, () => { const r = pplMap(db).get(p.agent_uid); return r?.kind === "agent" ? r.key ?? null : null; }) ?? p.agent) : p.agent;
     // aiplan milestone: milestone, if empty then goal (the former name); both view fields are one value, plan.goal inside the core is read as the milestone
     const mv = p.milestone ?? p.goal;
-    return { name, uid: p.uid, ...(pa ? { agent: pa } : {}), ...(p.inbox ? { inbox: true } : {}), title: p.title, note: p.note ?? undefined, milestone: mv ?? undefined, goal: mv ?? undefined, baseline: p.baseline ?? undefined, tracks: tracks.map((t) => ({ ...t, color: t.color ?? "#64748b" })), items };
+    return { name, uid: p.uid, ...(pa ? { agent: pa } : {}), ...(p.inbox ? { inbox: true } : {}), title: p.title, note: p.note ?? undefined, milestone: mv ?? undefined, goal: mv ?? undefined, baseline: p.baseline ?? undefined, tracks: tracks.map((t) => ({ ...t, color: colorOr(t.color, "#64748b") })), items };
 }
 function loadPlan(db, name) {
     return smemo(db, `pl|${name}`, () => {
@@ -568,7 +568,7 @@ const linkAllWaits = (db, plan, items) => { for (const i of items) if (i.waits?.
 function insertTrack(db, plan, t, sort, { uid = t.uid, draftOf = null } = {}) {
     const u = freeUid(db, "tracks", uid) ? uid.toLowerCase() : randomUUID();
     releaseSlug(db, "track", planUid(db, plan), t.key);
-    db.prepare("insert into tracks (plan, key, title, color, sort, uid, draft_of_uid, agent, agent_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(plan, t.key, t.title, t.color ?? null, sort, u, draftOf, ...agentCols(db, t.agent, t.agent_uid));
+    db.prepare("insert into tracks (plan, key, title, color, sort, uid, draft_of_uid, agent, agent_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(plan, t.key, t.title, colorOr(t.color, null), sort, u, draftOf, ...agentCols(db, t.agent, t.agent_uid));
     return u;
 }
 // a removed stage from a transfer (publish, mirror, import): a marker row with key = uid, the last key is removed_key
@@ -2851,6 +2851,12 @@ export const VIAS = new Set(["ui", "cli", "agent", "chat", "legacy"]);
 const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const isStr = (x) => typeof x === "string" && x.length > 0;
 const optStr = (x) => x == null || typeof x === "string";
+// a color is #hex only: it goes into the page's style attributes, so anything else (red;background:url(…)) is refused on write
+// and replaced by the default on read (rows written before the check)
+const COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+const colorOk = (x) => x == null || (typeof x === "string" && COLOR_RE.test(x));
+const colorOr = (x, d) => (typeof x === "string" && COLOR_RE.test(x) ? x : d);
+function needColor(c) { if (!colorOk(c)) fail("invalid", `color ${String(c).slice(0, 40)}: #hex`); }
 function planName(name) {
     if (typeof name !== "string" || !PLAN_NAME_RE.test(name)) fail("invalid", `plan name ${JSON.stringify(name)?.slice(0, 80)}: Latin letters, digits, _ . ~ -, not starting with a dot, up to 64 characters`);
     return name;
@@ -2886,7 +2892,7 @@ function structureShape(src, { tracksRequired }) {
     if (src.agent != null && !agentKeyOk(src.agent)) bad("agent is an agent key");
     if (tracksRequired || src.tracks !== undefined) {
         if (!Array.isArray(src.tracks)) bad("tracks is an array");
-        for (const t of src.tracks) if (!isObj(t) || !isStr(t.key) || !isStr(t.title) || !optStr(t.color) || !optUid(t.uid) || (t.agent != null && !agentKeyOk(t.agent))) bad("a track is { key, title, color?, uid?, agent? }");
+        for (const t of src.tracks) if (!isObj(t) || !isStr(t.key) || !isStr(t.title) || !colorOk(t.color) || !optUid(t.uid) || (t.agent != null && !agentKeyOk(t.agent))) bad("a track is { key, title, color?, uid?, agent? }");
     }
     if (!Array.isArray(src.items)) bad("items is an array");
     for (const i of src.items) {
@@ -3323,7 +3329,7 @@ function crossNet(s) {
             const st = a.n.st.get(a.k), park = a.n.un(a.k);
             const r = !st.dropped && !park ? (() => { try { return a.n.calc(a.k); } catch (e) { if (CYCLE.test(e?.message ?? "")) return null; throw e; } })() : null;
             return { key: w, plan: splitAddr(w)[0], planTitle: a.n.title, title: i.title, status: st.status, uid: i.uid, ...(i.who ? { who: i.who } : {}),
-                color: a.n.tracks.get(i.track)?.color ?? "#64748b", ...(st.dropped ? { dropped: st.dropped } : {}), ...(r ? { start: iso(r.start), end: iso(r.end) } : {}),
+                color: colorOr(a.n.tracks.get(i.track)?.color, "#64748b"), ...(st.dropped ? { dropped: st.dropped } : {}), ...(r ? { start: iso(r.start), end: iso(r.end) } : {}),
                 ...(park ? { parked: { kind: park }, chain: (() => { const p = a.n.pos(a.k); return p.from + p.len; })() } : {}),
                 waitingOwner: st.waitingOwner, waitingExternal: st.waitingExternal };
         },
@@ -3380,7 +3386,7 @@ const journalAuthors = (s, table, plan) => smemo(s.db, `ja|${table}|${plan}`, ()
 // MR link template, e.g. https://gitlab.example.com/group/{repo}/-/merge_requests/{n}; not set — MRs are shown as repo!N without a link (D7)
 const MR_URL = String(process.env.PLAN_MR_URL ?? "").trim() || null;
 // the list comes from peopleRows (the same query per scope; the order is set there too): the row shape is as before, without service columns
-const peopleList = (s) => smemo(s.db, "pplv", () => peopleRows(s.db).map((p) => ({ key: p.key, name: p.name, color: p.color ?? "#94a3b8", kind: p.kind, owner_key: p.owner_key, off: [...(s.poff.get(p.key) ?? [])].sort() })));
+const peopleList = (s) => smemo(s.db, "pplv", () => peopleRows(s.db).map((p) => ({ key: p.key, name: p.name, color: colorOr(p.color, "#94a3b8"), kind: p.kind, owner_key: p.owner_key, off: [...(s.poff.get(p.key) ?? [])].sort() })));
 // batch preloading of what the views read (readScope): plans rows, structure, journals, closes, parked, baselines, "remaining", questions, pilots,
 // one "in (…)" query per group of misses; if everything is already cached, not a single query. Outside a scope it is a no-op
 // stage starts in a batch over a set of plans: st| is the same answer as the single query of agentsOfBuild (order by id: the last start wins)
@@ -4535,7 +4541,7 @@ function createDraftTx(s, ctx, src, { as, source = null } = {}) {
     const p = x.plan;
     // the source's entity uids go into the copy (importPlan draft: the copy gets fresh ones, the source is draft_of_uid)
     const plan = { title: p.title, note: p.note ?? undefined, milestone: p.milestone ?? p.goal ?? undefined, goal: p.goal ?? p.milestone ?? undefined, baseline: p.baseline ?? undefined, ...(p.inbox ? { inbox: true } : {}), ...(p.agent ? { agent: p.agent } : {}),
-        tracks: (p.tracks ?? []).map((t) => ({ key: t.key, title: t.title, color: t.color ?? null, ...(t.uid ? { uid: t.uid } : {}), ...(t.agent ? { agent: t.agent } : {}) })), items: p.items, ...(p.removed?.length ? { removed: p.removed } : {}) };
+        tracks: (p.tracks ?? []).map((t) => ({ key: t.key, title: t.title, color: colorOr(t.color, null), ...(t.uid ? { uid: t.uid } : {}), ...(t.agent ? { agent: t.agent } : {}) })), items: p.items, ...(p.removed?.length ? { removed: p.removed } : {}) };
     // uids are fresh: the draft's journal is an experiment, not a copy of the source's facts (mirror/repeat must not glue them)
     const fresh = (r) => { const { uid, id, plan: _p, recorded_at, ...rest } = r; return rest; };
     // events in their effective form (plan-event-fixes): the copy's uids are fresh, fixes cannot be bound to them, so annulled ones are not copied,
@@ -4549,7 +4555,7 @@ function createDraftTx(s, ctx, src, { as, source = null } = {}) {
     try {
         return tx(s.db, () => {
             if (source) for (const who of new Set([...plan.items.map((i) => i.who), ...(x.logs ?? []).map((l) => l.who)].filter(Boolean)))
-                if (!s.people.has(who)) { const pr = (x.people ?? []).find((q) => q.key === who && (q.kind ?? "human") === "human"); if (insertPersonRow(s, who, pr?.name ?? who, pr?.color ?? null)) added.push(who); }
+                if (!s.people.has(who)) { const pr = (x.people ?? []).find((q) => q.key === who && (q.kind ?? "human") === "human"); if (insertPersonRow(s, who, pr?.name ?? who, colorOr(pr?.color, null))) added.push(who); }
             for (const k of added) s.people.add(k);
             // authors of the copy's journal are the authors of the source's records (keepAuthors), uids are fresh
             const r = importPlan(s, ctx, { name, plan, events: liveEvents.map(fresh), logs: (x.logs ?? []).map(fresh), baselines: (x.baselines ?? []).map((b) => ({ at: b.at, why: b.why, data: b.data, keymap: b.keymap })),
@@ -4694,7 +4700,7 @@ function applyMirror(s, name, x, { reset = false } = {}) {
     const pu = planUid(db, name);
     if (p.uid && p.uid.toLowerCase() !== pu) fail("conflict", `mirror ${name}: the copy's uid does not match the server's (${p.uid}): the mirror was created before entity uids; create it again in a new local base`);
     const added = [];
-    for (const pr of x.people ?? []) if (isObj(pr) && isStr(pr.key) && !s.people.has(pr.key) && insertPersonRow(s, pr.key, isStr(pr.name) ? pr.name : pr.key, optStr(pr.color) ? pr.color ?? null : null)) added.push(pr.key);
+    for (const pr of x.people ?? []) if (isObj(pr) && isStr(pr.key) && !s.people.has(pr.key) && insertPersonRow(s, pr.key, isStr(pr.name) ? pr.name : pr.key, colorOr(pr.color, null))) added.push(pr.key);
     // goal and milestone are one milestone (a mirror of an old server carries only goal), written to both columns
     const mv = p.milestone ?? p.goal ?? null;
     db.prepare("update plans set title = ?, goal = ?, milestone = ?, note = ?, baseline = ?, inbox = ?, agent = ?, agent_uid = ? where name = ?").run(p.title, mv, mv, p.note ?? null, p.baseline ?? null, p.inbox ? 1 : null, ...agentCols(db, p.agent), name);
@@ -4949,7 +4955,7 @@ function writeStructure(db, name, tracks, items, { newUids = false, mergeMr = fa
     tracks.forEach((t, n) => {
         const u = t.uid?.toLowerCase();
         if (u && curT.has(u)) {
-            db.prepare("update tracks set key = ?, title = ?, color = ?, sort = ?, agent = ?, agent_uid = ? where uid = ?").run(t.key, t.title, t.color ?? null, n + 1, ...agentCols(db, t.agent, t.agent_uid), u); keptT.add(u);
+            db.prepare("update tracks set key = ?, title = ?, color = ?, sort = ?, agent = ?, agent_uid = ? where uid = ?").run(t.key, t.title, colorOr(t.color, null), n + 1, ...agentCols(db, t.agent, t.agent_uid), u); keptT.add(u);
             if (curT.get(u) !== t.key) { releaseSlug(db, "track", pu, t.key); addAlias(db, "track", pu, curT.get(u), u, place); }
         }
         else insertTrack(db, name, t, n + 1, newUids ? {} : { uid: null });
@@ -4979,6 +4985,7 @@ function writeStructure(db, name, tracks, items, { newUids = false, mergeMr = fa
 function upsertTrackTx(s, ctx, name, { key, title, color, agent } = {}, mode = "upsert") {
     const { plan } = openPlan(s, ctx, "track", name);
     if (!key || (!title && !color && agent === undefined)) fail("invalid", 'track <key> "<title>" [--color #hex] [--agent <name>|-] · track <key> --rm');
+    needColor(color);
     // editing by address (REST PATCH) also by a former key or uuid; upsert (CLI) with a former key creates a new track
     if (mode === "update") key = resolveTrack(s, plan, key) ?? key;
     const exists = plan.tracks.some((x) => x.key === key);
@@ -5540,6 +5547,7 @@ function addLogTx(s, ctx, name, { text, item = null, mr = null, who = null, at, 
 function upsertPersonTx(s, ctx, { key, name, color } = {}) {
     allow(s, ctx, "person", null, { personKey: key });
     if (!key || !name) fail("invalid", 'person <key> "<name>" [--color #hex]');
+    needColor(color);
     // the dot separates an agent's key (<owner>.<name>): a person with a dot would take someone's agent key; an agent is not an assignee
     if (String(key).includes(".")) fail("invalid", `person ${key}: a key without a dot (a dot is for agents: <owner>.<name>)`);
     notUuid("person", key);

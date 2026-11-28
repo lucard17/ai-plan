@@ -69,6 +69,19 @@ assert.equal(count("events"), n0, "a refusal does not write to the journal");
 assert.throws(() => addEvent(s, local, "p", "nope", { ev: "start" }), code("not_found"));
 assert.throws(() => addItem(s, local, "p", { key: "a", track: "A", title: "duplicate", dur: 1 }), code("conflict"));
 
+// a color goes into the page's style attributes: only #hex is written, and a row written before the check is shown with the default
+assert.throws(() => upsertTrack(s, local, "p", { key: "A", color: "red;background:url(https://x.invalid/)" }), code("invalid"), "track color not hex: refused");
+assert.throws(() => upsertPerson(s, local, { key: "cx", name: "C", color: "red}" }), code("invalid"), "person color not hex: refused");
+upsertTrack(s, local, "p", { key: "A", color: "#0f0" });
+assert.equal(planView(s, local, "p").tracks.find((t) => t.key === "A").color, "#0f0", "a hex color is kept");
+s.db.prepare("update tracks set color = ? where plan = 'p' and key = 'A'").run("red;background:url(https://x.invalid/)");
+reloadStore(s);
+assert.equal(planView(s, local, "p").tracks.find((t) => t.key === "A").color, "#64748b", "a non-hex color in the base: the default in the view");
+assert.equal(exportPlan(s, local, "p").tracks.find((t) => t.key === "A").color, "#64748b", "… and in the export");
+assert.throws(() => importPlan(s, local, { name: "pc", plan: { title: "C", tracks: [{ key: "A", title: "A", color: "x;y" }], items: [] } }), code("invalid"), "import: a non-hex color is refused");
+s.db.prepare("update tracks set color = null where plan = 'p' and key = 'A'").run();
+reloadStore(s);
+
 // the base address in output has no password (the serve start log goes to container logs; once a role password ended up there)
 assert.equal(dbLabel("postgres://plan:s3cr%40t-x@plan-pg:5432/plan"), "postgres://plan:***@plan-pg:5432/plan", "dbLabel: password masked");
 assert.equal(dbLabel("postgresql://u@h/db"), "postgresql://u@h/db", "dbLabel: without a password, as is");

@@ -1,6 +1,6 @@
 # Design draft: aiplan as a Mattermost plugin
 
-Status: **draft for the maintainer's decision**. The proof (`poc/mm-embed`) answered "can it live inside Mattermost" with yes.
+Status: **decided 2026-11-28** (who posts: A; delivery: DM + slash command). The proof (`poc/mm-embed`) answered "can it live inside Mattermost" with yes.
 This draft describes the production plugin. Facts marked *(to verify)* have not been checked on a server yet.
 
 ## Decided
@@ -39,16 +39,16 @@ Mattermost**. The plugin's own post action (`/plugins/ai-plan/actions/answer`) r
 and writes the answer to aiplan as that person. ai-most then only needs to know the question was answered (a reaction or a
 props update on its post), so the asking session is woken as today.
 
-Open question for the decision: which side posts the question?
+Which side posts the question (decided: **A**):
 - **(A) ai-most posts** (as now, from the asking session's bot). The buttons' action URL points to the aiplan plugin.
   Smallest change; ai-most must allow a sink to provide the button URL.
 - **(B) the aiplan plugin posts** (a bot of the plugin, `aiplan ask` triggers it). aiplan becomes independent of the ai-most
   bridge for questions; ai-most only routes the "answered" event to the session.
 
-Recommendation: **(A)** first: it reuses what works and keeps one way of asking. (B) can come with ai-most "version 2" when
-the edge itself is a plugin.
+Decision: **(A)**. It reuses what works and keeps one way of asking. (B) can come with ai-most "version 2" when the edge itself
+is a plugin.
 
-## Delivery of questions (to explore, the maintainer asked for options)
+## Delivery of questions
 
 | Option | How | Phone | Effort |
 | --- | --- | --- | --- |
@@ -57,8 +57,8 @@ the edge itself is a plugin.
 | Channel digest | a daily post "waiting for you" per person in a chosen channel | yes | small |
 | Mattermost AI agent | the Mattermost Agents plugin calls tools; aiplan as a tool (MCP server or plugin bridge) answers "what is waiting for me", "answer Q-3 with option 2" *(to verify: tool calling from the Agents plugin to an MCP server on this edition)* | yes | medium |
 
-Recommendation: DM + slash command first (both work on the phone, both small), the AI agent after verifying what the Agents
-plugin of the target Mattermost version can call.
+Decision: the first version has the DM from a bot and the slash command (both work on the phone, both small). The channel
+digest and the AI agent are not planned; the AI agent needs a check of what the Agents plugin of the target version can call.
 
 ## Not in scope of the plugin
 
