@@ -9,5 +9,5 @@ The upstream checkout is named in `.work/.upstream` (local, gitignored; read-onl
   (the product's login gateway, its accounts, its web app, its task-tracker cards are company-specific).
 - Nothing from the maintainer's other paid work.
 
-Remote: `github.com/lucard17/ai-plan` (public since 2026-11-28); push only on the maintainer's command.
+Remote: `github.com/lucard17/ai-plan` (public since 2026-11-28). Push to `main` after the full suite is green and the diff is checked for workspace paths and names (maintainer, 2026-11-28); releases and tags only on the maintainer's command.
 Working brief and state — `.work/` (gitignored): start with `.work/brief.md`, keep `.work/context.md` current.
