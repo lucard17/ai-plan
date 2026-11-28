@@ -94,11 +94,24 @@
     }
     const Icon = () => h("i", {className: "icon icon-chart-gantt icon-calendar-outline", style: {fontSize: 18}});
 
+    // Mattermost's own Settings button: a product page replaces the header's right side, so the page puts it back
+    // (WebappUtils.openUserSettings is the same action the Channels header button dispatches)
+    let mmStore = null;
+    function SettingsButton() {
+        const open = window.WebappUtils && window.WebappUtils.openUserSettings;
+        if (!open || !mmStore) return null;
+        return h("button", {className: "btn btn-icon btn-quaternary btn-sm", "aria-label": "Settings", title: "Settings",
+            style: {color: "rgba(var(--global-header-text-rgb), 0.64)", marginRight: 4},
+            onClick: () => mmStore.dispatch(open({isContentProductSettings: true}))},
+            h("i", {className: "icon icon-settings-outline", style: {fontSize: 18}}));
+    }
+
     class PluginClass {
         initialize(registry, store) {
+            mmStore = store;
             if (registry.registerProduct) {
                 registry.registerProduct({baseURL: BASE_URL, switcherIcon: "calendar-outline", switcherText: "Plan", switcherLinkURL: BASE_URL,
-                    mainComponent: FullPage, headerCentreComponent: () => null, headerRightComponent: () => null, showTeamSidebar: false, showAppBar: true});
+                    mainComponent: FullPage, headerCentreComponent: () => null, headerRightComponent: SettingsButton, showTeamSidebar: false, showAppBar: true});
             }
             registry.registerCustomRoute && registry.registerCustomRoute("/", FullPage);   // fallback: /plug/ai-plan/
             const rhs = registry.registerRightHandSidebarComponent({component: Rhs, title: "Plan"}) ||
