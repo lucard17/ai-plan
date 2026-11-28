@@ -34,6 +34,26 @@ type configuration struct {
 	PlanURL      string
 	ServiceKey   string
 	AnswerPrefix string // ai-most's props prefix (its names.P), default "aimost"
+	PlanAdmins   string // Mattermost usernames, comma-separated, that are aiplan admins (besides system admins)
+
+	adminIDs map[string]bool // PlanAdmins resolved to user ids when the configuration is loaded
+}
+
+// adminNames: the PlanAdmins usernames, trimmed, without "@", lower case.
+func (c configuration) adminNames() []string {
+	var out []string
+	for _, n := range strings.Split(c.PlanAdmins, ",") {
+		if n = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(n), "@")); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// isAdmin: a system admin, or a user whose id PlanAdmins resolved to. By id, not by name: a username a person gave up can be
+// taken by someone else, and must not carry the admin role with it.
+func (c configuration) isAdmin(u *model.User) bool {
+	return u.IsSystemAdmin() || c.adminIDs[u.Id]
 }
 
 func (c configuration) prefix() string {
@@ -54,14 +74,27 @@ const ticketTTL = 10 * time.Minute
 
 func (p *Plugin) OnActivate() error {
 	p.secret = make([]byte, 32)
-	_, err := rand.Read(p.secret)
-	return err
+	if _, err := rand.Read(p.secret); err != nil {
+		return err
+	}
+	if _, err := cliSecret(p.API); err != nil {
+		return err
+	}
+	return p.registerCommand()
 }
 
 func (p *Plugin) OnConfigurationChange() error {
 	var c configuration
 	if err := p.API.LoadPluginConfiguration(&c); err != nil {
 		return err
+	}
+	c.adminIDs = map[string]bool{}
+	for _, n := range c.adminNames() {
+		if u, appErr := p.API.GetUserByUsername(n); appErr == nil && u.DeleteAt == 0 && !u.IsBot {
+			c.adminIDs[u.Id] = true
+		} else {
+			p.API.LogWarn("ai-plan: PlanAdmins: no such active user", "username", n)
+		}
 	}
 	p.mu.Lock()
 	p.cfg = c
@@ -97,7 +130,7 @@ func (p *Plugin) verify(tok string) string {
 	return parts[1]
 }
 
-// who: the Mattermost-authenticated user, else the user of a valid ticket. Records how, for the proof page.
+// who: the Mattermost-authenticated user, else the user of a valid page ticket or CLI token. Records how.
 func (p *Plugin) who(r *http.Request) (string, string) {
 	if uid := r.Header.Get("Mattermost-User-Id"); uid != "" {
 		return uid, "mattermost"
@@ -105,6 +138,9 @@ func (p *Plugin) who(r *http.Request) (string, string) {
 	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		if uid := p.verify(b); uid != "" {
 			return uid, "ticket"
+		}
+		if uid := verifyCLI(p.API, b, time.Now()); uid != "" {
+			return uid, "cli"
 		}
 	}
 	return "", ""
@@ -132,7 +168,7 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		u, appErr := p.API.GetUser(uid)
-		if appErr != nil {
+		if appErr != nil || u.DeleteAt != 0 || u.IsBot {
 			http.Error(w, "", http.StatusUnauthorized)
 			return
 		}
@@ -183,14 +219,14 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("x-service-key", c.ServiceKey)
 		if u != nil {
-			setActing(h, u)
+			setActing(h, u, c)
 		}
 	}}
 	rp.ServeHTTP(w, r)
 }
 
-// setActing: the gateway's identity headers for a Mattermost user (system admin → admin).
-func setActing(h http.Header, u *model.User) {
+// setActing: the gateway's identity headers for a Mattermost user (system admin or PlanAdmins → admin).
+func setActing(h http.Header, u *model.User, c configuration) {
 	h.Set("x-acting-user-id", u.Id)
 	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
 	if name == "" {
@@ -202,10 +238,17 @@ func setActing(h http.Header, u *model.User) {
 		h.Set("x-acting-user-locale", u.Locale)
 	}
 	roles := []string{}
-	if u.IsSystemAdmin() {
+	if c.isAdmin(u) {
 		roles = append(roles, "admin")
 	}
 	h.Set("x-acting-roles", strings.Join(roles, ","))
+}
+
+// UserHasBeenDeactivated ends the person's CLI tokens: a reactivated account does not bring old tokens back.
+func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, u *model.User) {
+	if err := revokeCLI(p.API, u.Id); err != nil {
+		p.API.LogWarn("ai-plan: revoking CLI tokens of a deactivated user failed", "user", u.Id, "err", err.Error())
+	}
 }
 
 func main() { plugin.ClientMain(&Plugin{}) }

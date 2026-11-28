@@ -66,29 +66,29 @@ forged-identity checks.
 
 - Every Mattermost user who opens the page becomes a person in plan on first use. Their account id is the Mattermost user id,
   and their key is the part of the email before `@`.
-- Mattermost **system admins** get plan's `admin` role: the people directory, the calendar, the access list.
+- Mattermost **system admins** get plan's `admin` role (the people directory, the calendar, the access list), and so do the
+  usernames listed in the plugin setting *aiplan admins* (`PlanAdmins`, comma-separated), from their first visit.
 - To limit who may use plan: `aiplan access add <mattermost user id>… --why "…"`, then `aiplan access on --why "…"`. Run these as
   an admin, through the CLI or the page.
 
 ## 4. The CLI for people and agents
 
-Each person runs the CLI against the same service through Mattermost. The token is a Mattermost **personal access
-token**. Allow them in **System Console → Integrations → Integration Management → Enable Personal Access Tokens**
-(`ServiceSettings.EnableUserAccessTokens`). Then each person creates one under **Profile → Security**, or an admin runs
-`mmctl token generate <user> aiplan`. Mattermost resolves the token to the user, and the plugin passes the user on as
-`x-acting-*`. This path is tested on the proof stand: a log written by the CLI is recorded as that user with `via = cli`.
+Each person runs the CLI against the same service through Mattermost, with a **CLI token from the plugin**. In any channel,
+type `/plan token`: the reply is ephemeral (only you see it, it is not stored as a post) and holds `PLAN_URL` and `PLAN_TOKEN`.
+The token opens aiplan as you and nothing in Mattermost, lasts 90 days, and survives plugin restarts; `/plan token revoke` ends
+all of your tokens. Mattermost personal access tokens are not needed (they also work if the server allows them). Tested on the
+proof stand (`poc/mm-embed/cli-token-check.sh`): a log written by the CLI is recorded as that user with `via = cli`.
 
 ```bash
 mkdir -p ~/.config/aiplan && umask 077 && cat > ~/.config/aiplan/env <<EOF
 PLAN_URL=https://chat.example.com/plugins/ai-plan/plan
-PLAN_TOKEN=<a Mattermost personal access token>
+PLAN_TOKEN=<the token from /plan token>
 EOF
 aiplan plans
 ```
 
 Agents (Claude Code sessions) write as their owner's account, with `PLAN_VIA=agent` and their session name as the agent
-([agents.md](agents.md)). Agents as Mattermost bots of [ai-most](https://github.com/lucard17/ai-most) roles come with the production
-plugin.
+([agents.md](agents.md)): they use their owner's token. Bots get no token, and the plugin does not let bots in.
 
 ## Try it on a disposable stand
 

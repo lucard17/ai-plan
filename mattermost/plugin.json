@@ -1,21 +1,50 @@
 {
   "id": "ai-plan",
   "name": "ai-plan",
-  "description": "aiplan's Gantt chart and lists inside Mattermost; the plugin is aiplan's trusted gateway and takes answers to aiplan questions from chat buttons.",
+  "description": "aiplan's Gantt chart and lists inside Mattermost; the plugin is aiplan's trusted gateway, takes answers to aiplan questions from chat buttons, and gives CLI tokens (/plan token).",
   "homepage_url": "https://github.com/lucard17/ai-plan",
   "support_url": "https://github.com/lucard17/ai-plan/issues",
   "version": "0.1.0",
   "min_server_version": "10.0.0",
-  "server": {"executables": {"linux-amd64": "server/dist/plugin-linux-amd64", "linux-arm64": "server/dist/plugin-linux-arm64"}},
-  "webapp": {"bundle_path": "webapp/main.js"},
+  "server": {
+    "executables": {
+      "linux-amd64": "server/dist/plugin-linux-amd64",
+      "linux-arm64": "server/dist/plugin-linux-arm64"
+    }
+  },
+  "webapp": {
+    "bundle_path": "webapp/main.js"
+  },
   "settings_schema": {
     "settings": [
-      {"key": "PlanURL", "display_name": "aiplan service URL", "type": "text", "default": "http://plan:7400",
-       "help_text": "Base URL of the aiplan shared service, reachable from the Mattermost server only."},
-      {"key": "ServiceKey", "display_name": "aiplan service key", "type": "text", "secret": true,
-       "help_text": "PLAN_SERVICE_KEY of the aiplan service (32+ chars)."},
-      {"key": "AnswerPrefix", "display_name": "ai-most props prefix", "type": "text", "default": "aimost",
-       "help_text": "The props prefix of the ai-most bridge that posts aiplan questions (its names.P). The answer mark goes into <prefix>_answers."}
+      {
+        "key": "PlanURL",
+        "display_name": "aiplan service URL",
+        "type": "text",
+        "default": "http://plan:7400",
+        "help_text": "Base URL of the aiplan shared service, reachable from the Mattermost server only."
+      },
+      {
+        "key": "ServiceKey",
+        "display_name": "aiplan service key",
+        "type": "text",
+        "secret": true,
+        "help_text": "PLAN_SERVICE_KEY of the aiplan service (32+ chars)."
+      },
+      {
+        "key": "AnswerPrefix",
+        "display_name": "ai-most props prefix",
+        "type": "text",
+        "default": "aimost",
+        "help_text": "The props prefix of the ai-most bridge that posts aiplan questions (its names.P). The answer mark goes into <prefix>_answers."
+      },
+      {
+        "key": "PlanAdmins",
+        "display_name": "aiplan admins",
+        "type": "text",
+        "default": "",
+        "help_text": "Mattermost usernames, comma-separated, who are aiplan admins (people directory, calendar, access list). System admins always are."
+      }
     ]
   }
 }

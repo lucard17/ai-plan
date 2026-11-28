@@ -60,10 +60,10 @@ get 403 before any route runs. Admins are always let in.
 
 The CLI sends `Authorization: Bearer $PLAN_TOKEN` to `PLAN_URL`. Both come from the environment or from
 `~/.config/aiplan/env`. The gateway checks the token and resolves the person. With Mattermost as the gateway, the token is
-a Mattermost personal access token. For development and tests, direct key mode is available:
+a CLI token the plugin gives with `/plan token` (or a Mattermost personal access token). For development and tests, direct key mode is available:
 `PLAN_SERVICE_KEY` + `PLAN_REMOTE_ACTOR='{"id":"…","name":"…","roles":[…]}'`.
 
 ## Reference gateway: Mattermost
 
 A Mattermost server plugin is the reference gateway. `poc/mm-embed` proves the approach. It maps `Mattermost-User-Id` to
-`x-acting-*`, makes system admins `admin`, and serves the page inside Mattermost. See [install-mattermost.md](install-mattermost.md).
+`x-acting-*`, makes system admins and the `PlanAdmins` usernames `admin`, and serves the page inside Mattermost. See [install-mattermost.md](install-mattermost.md).

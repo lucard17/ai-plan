@@ -71,7 +71,7 @@ cache; test helpers — `test/lib/`), the core without the CLI — `node test/co
 | `PLAN_DB` / `--db` | CLI, service env | the base — Postgres only, `postgres://…` (a file path — refusal with a hint); not set — there is no local place: the CLI works with the server `PLAN_URL`, local base commands refuse with "no local base: set PLAN_DB=postgres://…" (code 2) |
 | `PLAN_NAME` | CLI | the default plan |
 | `PLAN_URL` | env, otherwise the line `PLAN_URL` in `~/.config/aiplan/env` (`${XDG_CONFIG_HOME:-~/.config}`; the file is not executed as shell; `PLAN_URL=` — no server) | the shared service (through the gateway). An answer not from the service (a gateway page, 502–504, not JSON) counts as an unreachable server: local commands and views work, one warning per window |
-| `PLAN_TOKEN` | env, otherwise the same config file | a bearer token the gateway accepts (with Mattermost as the gateway — a personal access token); no sign-in and no token cache |
+| `PLAN_TOKEN` | env, otherwise the same config file | a bearer token the gateway accepts (with Mattermost as the gateway — the token from `/plan token`, or a personal access token); no sign-in and no token cache |
 | `PLAN_SERVICE_KEY` + `PLAN_REMOTE_ACTOR` | env (development, tests) | the direct service key and identity (`x-service-key` + `x-acting-*`) |
 | `PLAN_TZ` | env (CLI and service) | the time zone of "today" and of the day boundary, an IANA name; default `UTC`; an unknown zone refuses at start |
 | `PLAN_LANG` | env (service, local serve) | the page language when the gateway sends no `x-acting-user-locale`: `ru` or `en` (default) |
