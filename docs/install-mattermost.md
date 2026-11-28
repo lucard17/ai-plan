@@ -58,6 +58,13 @@ mattermost/build.sh          # → mattermost/dist/ai-plan.tar.gz (server for li
   - *ai-most props prefix*: the prefix of the ai-most bridge that posts aiplan questions (default `aimost`).
 - Enable the plugin.
 
+Two server settings can get in the way:
+- `PluginSettings.EnableUploads = false` blocks the upload, `mmctl --local plugin add` included. Switch it on for the upload and
+  back off afterwards.
+- If the server's plugin states come from the environment (`MM_PLUGINSETTINGS_PLUGINSTATES`, as in some compose files),
+  `mmctl plugin enable` answers "Enabled" but nothing changes: the variable wins over the saved state. Add
+  `"ai-plan":{"Enable":true}` to that variable and recreate the Mattermost container.
+
 Check, as any user (in a browser, or with curl and that user's session cookie): `/plugins/ai-plan/whoami` must name you.
 `/plugins/ai-plan/plan/api/plans` without a login must answer 401. `poc/mm-embed/check.sh` runs these checks and the
 forged-identity checks.
