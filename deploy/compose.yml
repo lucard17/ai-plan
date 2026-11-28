@@ -3,6 +3,9 @@
 #   PLAN_PG_PASSWORD  — the database password
 #   PLAN_TZ           — the plan time zone (IANA name, default UTC)
 #   PLAN_IMAGE        — the image (default ai-plan:latest, built from the repo: docker build -t ai-plan .)
+#   optional: PLAN_LANG (ru|en, the page language when the gateway sends no locale), PLAN_MR_URL (MR link template,
+#   https://gitlab.example.com/group/{repo}/-/merge_requests/{n}), PLAN_PUBLIC_URL (the page address in links, e.g.
+#   https://chat.example.com/plan), PLAN_KAITEN_HOOK_SECRET (32+ chars; the Kaiten webhook route, off when empty)
 # The service publishes no port: only the gateway reaches it, over the `plan-gateway` network (the service key is the trust
 # boundary). Attach your gateway (for example the Mattermost server, docs/install-mattermost.md) to that network.
 # Start: docker compose up -d. Schema: applied at start (PLAN_MIGRATE=auto) or by hand: docker compose exec plan aiplan migrate.
@@ -23,6 +26,10 @@ services:
       PLAN_DB: postgres://plan:${PLAN_PG_PASSWORD:?set PLAN_PG_PASSWORD in .env}@plan-db:5432/plan
       PLAN_PG_URL: postgres://plan:${PLAN_PG_PASSWORD}@plan-db:5432/plan
       PLAN_TZ: ${PLAN_TZ:-UTC}
+      PLAN_LANG: ${PLAN_LANG:-en}
+      PLAN_MR_URL: ${PLAN_MR_URL:-}
+      PLAN_PUBLIC_URL: ${PLAN_PUBLIC_URL:-}
+      PLAN_KAITEN_HOOK_SECRET: ${PLAN_KAITEN_HOOK_SECRET:-}
       PLAN_MIGRATE: auto
       PLAN_URL: ""
     depends_on: {plan-db: {condition: service_healthy}}
