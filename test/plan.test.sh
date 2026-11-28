@@ -88,7 +88,7 @@ PLAN_PG_URL="$(node "$here/lib/pgdb.mjs" url "$PLAN_TEST_PG_URL" "$PG_T")" "$P" 
 export PLAN_DB="$(newdb plan)"
 # hermetic: the server is only an explicit PLAN_URL in the "two places" checks (the environment wins over $XDG_CONFIG_HOME/aiplan/env); the token is in the temporary directory
 umask 077 # personal cache directories (XDG_RUNTIME_DIR) are 0700, as in real life
-export PLAN_URL= XDG_RUNTIME_DIR="$T/rt" XDG_CONFIG_HOME="$T/cfg"; export PLAN_TZ=Europe/Moscow PLAN_MR_URL="https://git.example.com/group/{repo}/-/merge_requests/{n}"; unset PLAN_TOKEN PLAN_SERVICE_KEY PLAN_REMOTE_ACTOR PLAN_AGENT PLAN_ACTOR PLAN_NAME PLAN_VIA CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR; mkdir -p "$T/rt" "$T/cfg"
+export PLAN_URL= XDG_RUNTIME_DIR="$T/rt" XDG_CONFIG_HOME="$T/cfg"; export PLAN_TZ=Europe/Moscow PLAN_MR_URL="https://git.example.com/group/{repo}/-/merge_requests/{n}"; unset PLAN_TOKEN PLAN_ENV_FILE PLAN_CMD PLAN_PUBLIC_URL PLAN_SERVICE_KEY PLAN_REMOTE_ACTOR PLAN_AGENT PLAN_ACTOR PLAN_NAME PLAN_VIA CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR; mkdir -p "$T/rt" "$T/cfg"
 fail=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; fail=1; }
 # a log entry without a stage in a program plan is only unplanned (--unplanned --why not shorter than WHY_MIN): this is how checks of other properties write it
 UW="a regression record outside a stage: where from: a check, called by plan.test.sh; cannot wait: a test step"
@@ -1228,6 +1228,9 @@ expect "plans: both places"        "[server]"            r1 plans
 rcof 2 "PLAN_DB as a file: refused, code 2" env PLAN_DB="$T/plan.db" "$P" ls
 expect "PLAN_DB as a file: hint PLAN_DB=postgres://" "PLAN_DB=postgres://" env PLAN_DB="$T/plan.db" "$P" ls
 expect "--db as a file: the same refusal" "Postgres only" "$P" --db "$T/x.db" plans
+# an empty PLAN_DB in the environment is "no local base", not a refusal (a project clears a stale one this way); an empty --db is a mistake
+env PLAN_DB= PLAN_URL= "$P" plans 2>&1 | grep -q -- '--db postgres://' && bad "an empty PLAN_DB: refused like an empty --db" || ok "an empty PLAN_DB: no local base, no refusal"
+expect "an empty --db: refused" "--db postgres://user@host:5432/plan" "$P" --db "" plans
 # PLAN_CMD: the command's name in what the CLI prints (a team wrapper named "plan"); agents run the hints as written
 env PLAN_CMD=plan "$P" --db "$T/x.db" plans 2>&1 | grep -q '^plan: the plan base is Postgres only' && ok "PLAN_CMD: refusals name the wrapper" || bad "PLAN_CMD: refusal — $(env PLAN_CMD=plan "$P" --db "$T/x.db" plans 2>&1 | head -1)"
 PLAN_CMD=plan "$P" help 2>&1 | grep -qE '(^|[^\w./-])aiplan [a-z-]' && bad "PLAN_CMD: help still names aiplan <cmd>" || ok "PLAN_CMD: help names the wrapper"

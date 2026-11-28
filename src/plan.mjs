@@ -332,7 +332,8 @@ if (cmd === "migrate") {
 // the local base is Postgres only (--db / PLAN_DB = postgres://…; there is no SQLite engine). A file path —
 // refusal with a hint. Not set — there is no local place: commands go to the server (PLAN_URL), and whatever needs the local base
 // (an own plan, sql, serve, publish, mirror, draft --local, migrate-identity …) refuses with one line NO_LOCAL (code 2)
-const DB_PATH = flags.db ?? process.env.PLAN_DB ?? null;
+// an empty PLAN_DB in the environment is "no local base" (a project's settings clear a stale one this way); an empty --db is a mistake
+const DB_PATH = flags.db ?? (process.env.PLAN_DB || null);
 if (DB_PATH === true || DB_PATH === "") die("--db postgres://user@host:5432/plan (or PLAN_DB)");
 if (DB_PATH != null && !/^postgres(ql)?:\/\//.test(DB_PATH)) die(core.PG_ONLY(DB_PATH));
 const LOCAL = DB_PATH != null;
