@@ -157,8 +157,8 @@ const slashTrigger = "plan"
 
 func (p *Plugin) registerCommand() error {
 	return p.API.RegisterCommand(&model.Command{
-		Trigger: slashTrigger, AutoComplete: true, AutoCompleteDesc: "aiplan: a CLI token (token, token revoke)",
-		AutoCompleteHint: "token | token revoke", DisplayName: "aiplan", Description: "aiplan in Mattermost",
+		Trigger: slashTrigger, AutoComplete: true, AutoCompleteDesc: "aiplan: questions waiting for you, answer one, a CLI token",
+		AutoCompleteHint: "questions | answer <plan>/Q-<n> [<part>] <option> | token | token revoke", DisplayName: "aiplan", Description: "aiplan in Mattermost",
 	})
 }
 
@@ -180,10 +180,7 @@ func (p *Plugin) ExecuteCommand(_ *plugin.Context, args *model.CommandArgs) (*mo
 			p.API.LogWarn("ai-plan: minting a CLI token failed", "err", err.Error())
 			return ephemeralCmd("aiplan: the token could not be made, try again later"), nil
 		}
-		site := ""
-		if c := p.API.GetConfig(); c != nil && c.ServiceSettings.SiteURL != nil {
-			site = strings.TrimSuffix(*c.ServiceSettings.SiteURL, "/")
-		}
+		site := siteURL(p)
 		return ephemeralCmd(fmt.Sprintf("Your aiplan CLI token (valid until %s; only you see this message, it is not stored). "+
 			"Put these lines into `~/.config/aiplan/env` (chmod 600) or the environment:\n```\nPLAN_URL=%s/plugins/ai-plan/plan\nPLAN_TOKEN=%s\nPLAN_PUBLIC_URL=%s/plan\n```\n"+
 			"It opens aiplan as you (and your agents), not Mattermost. `/plan token revoke` ends all your tokens.",
@@ -194,7 +191,12 @@ func (p *Plugin) ExecuteCommand(_ *plugin.Context, args *model.CommandArgs) (*mo
 			return ephemeralCmd("aiplan: revoking failed, try again"), nil
 		}
 		return ephemeralCmd("aiplan: all your CLI tokens are revoked. `/plan token` makes a new one."), nil
+	case "questions", "q":
+		return ephemeralCmd(p.questionsText(u, siteURL(p))), nil
 	default:
-		return ephemeralCmd("aiplan: `/plan token` — a CLI token for you and your agents; `/plan token revoke` — end all of them."), nil
+		if strings.HasPrefix(sub, "answer ") || strings.HasPrefix(sub, "a ") {
+			return ephemeralCmd(p.answerText(u, f[2:])), nil
+		}
+		return ephemeralCmd(commandHelp), nil
 	}
 }

@@ -26,7 +26,7 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 | Settings | service URL, service key (secret); later the access list switch | proof |
 | People sync | Mattermost display name/email → `x-acting-*` on every request; system admin → `admin` | proof |
 | Bot answers | button presses on aiplan questions → `POST /api/plans/<plan>/questions/<q>/answer` **as the presser** (`x-acting-*` of the presser, `x-plan-via: chat`) | `mattermost/server/answer.go`; checked end to end by `poc/mm-embed/answer-check.sh` |
-| Slash command | `/plan` → see "Delivery" | next |
+| Slash command | `/plan questions`, `/plan answer <plan>/Q-<n> [<part>] <option>`, `/plan token` | `mattermost/server/commands.go`, `cli.go`; `poc/mm-embed/cli-token-check.sh` |
 
 Packaging: a released `ai-plan.tar.gz` (server binaries for linux-amd64/arm64 + webapp), built in CI. The service ships as an
 image (`Dockerfile`), and the bootstrap is `docs/install-mattermost.md`.

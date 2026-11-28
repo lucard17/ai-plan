@@ -69,6 +69,9 @@ Check, as any user (in a browser, or with curl and that user's session cookie): 
 `/plugins/ai-plan/plan/api/plans` without a login must answer 401. `poc/mm-embed/check.sh` runs these checks and the
 forged-identity checks.
 
+Questions from any client, the phone included (slash commands work there, plugin web code does not): `/plan questions` lists
+the aiplan questions waiting for you with their options, and `/plan answer <plan>/Q-<n> [<part>] <option>` answers one as you.
+
 ## 3. People and admins
 
 - Every Mattermost user who opens the page becomes a person in plan on first use. Their account id is the Mattermost user id,

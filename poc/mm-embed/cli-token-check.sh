@@ -52,4 +52,12 @@ mm user deactivate carol >/dev/null
 ok "deactivated: token 401, whoami 401" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CT" "$B/plugins/ai-plan/plan/api/hanging") $(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CT" "$B/plugins/ai-plan/whoami")" "401 401"
 mm user activate carol >/dev/null
 ok "reactivated: the old token stays dead" "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $CT" "$B/plugins/ai-plan/plan/api/hanging")" 401
+# 8. /plan questions and /plan answer as alice (the phone path): an open question to alice, listed, answered by option number
+Q="$(api "$ADM" -d '{"text":"Slash check","to":"alice","parts":[{"text":"Which?","options":[{"label":"one"},{"label":"two"}]}]}' "$B/plugins/ai-plan/plan/api/plans/example/questions" | js 'd.id')"
+ok "/plan questions: lists it with its options" "$(cmd "$ALI" "/plan questions" | js "String(d.text.includes('$Q') && d.text.includes('1) one · 2) two'))")" "true"
+ok "/plan answer: recorded" "$(cmd "$ALI" "/plan answer $Q 2" | js 'd.text')" "aiplan: $Q part 1 answered with option 2."
+ok "aiplan: alice's answer via chat" "$(api "$ADM" "$B/plugins/ai-plan/plan/api/plans/example/questions/${Q#*/}" | js 'JSON.stringify(d.parts[0].answer.options)+"/"+d.parts[0].answer.author.actor.key+"/"+d.parts[0].answer.author.via')" '[2]/alice/chat'
+CAR="$(login carol 'Carol-poc-1!')"
+cmd "$CAR" "/plan answer $Q 1" >/dev/null   # the stand's example plan has no owner: anyone may answer (aiplan's rule)
+ok "/plan answer: written as the person who typed it" "$(api "$ADM" "$B/plugins/ai-plan/plan/api/plans/example/questions/${Q#*/}" | js 'JSON.stringify(d.parts[0].answer.options)+"/"+d.parts[0].answer.author.actor.key')" '[1]/carol'
 exit $fail

@@ -263,6 +263,16 @@ if (!process.stdout.isTTY || !process.stderr.isTTY) {
         };
     }
 }
+// the command's name in what the CLI prints (hints, usage, refusals): PLAN_CMD, when the tool is installed under another name (a
+// wrapper "plan" in a team's tools repo). Agents run hints as written, so a hint must name the command they actually have
+const CMD_NAME = String(process.env.PLAN_CMD ?? "").trim();
+if (CMD_NAME && CMD_NAME !== "aiplan" && /^[A-Za-z0-9_./-]{1,64}$/.test(CMD_NAME)) {
+    const re = /(?<![\w./-])aiplan(?=[ \t][a-z-]|:)/g;
+    for (const out of [process.stdout, process.stderr]) {
+        const w = out.write.bind(out);
+        out.write = (chunk, enc, cb) => w(Buffer.isBuffer(chunk) ? chunk : String(chunk).replace(re, CMD_NAME), enc, cb);
+    }
+}
 
 // CLI: argv → a core function (core.mjs) → print. A core refusal — PlanError: "plan: <text>", exit code 2, a rights refusal — 3.
 const { PlanError } = core;

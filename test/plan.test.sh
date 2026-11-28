@@ -1228,6 +1228,9 @@ expect "plans: both places"        "[server]"            r1 plans
 rcof 2 "PLAN_DB as a file: refused, code 2" env PLAN_DB="$T/plan.db" "$P" ls
 expect "PLAN_DB as a file: hint PLAN_DB=postgres://" "PLAN_DB=postgres://" env PLAN_DB="$T/plan.db" "$P" ls
 expect "--db as a file: the same refusal" "Postgres only" "$P" --db "$T/x.db" plans
+# PLAN_CMD: the command's name in what the CLI prints (a team wrapper named "plan"); agents run the hints as written
+env PLAN_CMD=plan "$P" --db "$T/x.db" plans 2>&1 | grep -q '^plan: the plan base is Postgres only' && ok "PLAN_CMD: refusals name the wrapper" || bad "PLAN_CMD: refusal — $(env PLAN_CMD=plan "$P" --db "$T/x.db" plans 2>&1 | head -1)"
+PLAN_CMD=plan "$P" help 2>&1 | grep -qE '(^|[^\w./-])aiplan [a-z-]' && bad "PLAN_CMD: help still names aiplan <cmd>" || ok "PLAN_CMD: help names the wrapper"
 rcof 2 "without PLAN_DB and PLAN_URL: refused, code 2" env -u PLAN_DB PLAN_URL= "$P" plans
 expect "without PLAN_DB and PLAN_URL: one line about the local base" "no local base: set PLAN_DB=postgres://" env -u PLAN_DB PLAN_URL= "$P" plans
 nolocal="$(env -u PLAN_DB PLAN_URL="$SURL" PLAN_SERVICE_KEY="$SKEY" PLAN_REMOTE_ACTOR="$A1" "$P" plans 2>&1)"
