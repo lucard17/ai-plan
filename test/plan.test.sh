@@ -2561,6 +2561,11 @@ expect "questions --mine (locally — the plan owner)" "qp/Q-7" qq questions --m
 qq questions --mine --json | node -e 'let b="";process.stdin.on("data",(c)=>b+=c).on("end",()=>{const v=JSON.parse(b),r=v.rows.find((x)=>x.id==="qp/Q-7");process.exit(v.state==="open"&&r&&r.place==="local"&&r.first&&!r.first.includes("\n")&&r.url.endsWith("/questions?state=open#q-qp-7")&&r.asker&&r.at&&!v.rows.some((x)=>x.id==="qp/Q-1")?0:1)})' \
     && ok "questions --mine --json: Q-7 with place/first/url, no answered one" || bad "questions --json: $(qq questions --mine --json | head -c 600)"
 expect "questions --all --json: an answered one — url to the Answered tab" "questions?state=done#q-qp-1" qq questions --all --json
+# PLAN_PUBLIC_URL also from the config file (like PLAN_URL and PLAN_TOKEN): the chat bridge's "Waiting for you" links
+mkdir -p "$XDG_CONFIG_HOME/aiplan" && printf 'PLAN_PUBLIC_URL=https://chat.example.com/plan/\n' > "$XDG_CONFIG_HOME/aiplan/env"
+expect "questions --json: url from PLAN_PUBLIC_URL of the config file" '"url": "https://chat.example.com/plan/questions?state=open#q-qp-7"' qq questions --mine --json
+expect "questions --json: the environment wins over the file" '"url": "https://env.example.com/p/questions?state=open#q-qp-7"' env PLAN_PUBLIC_URL=https://env.example.com/p "$P" --db "$QD" questions --mine --json
+rm -f "$XDG_CONFIG_HOME/aiplan/env"
 expect "stage journal: the answer"                     "answer — Q-1: Saturday" qq show qp/a
 expect "feed: questions"                          "answer"    qq feed --plan qp --kind question
 expect "feed: redirect"                    "→ plan owner" qq feed --plan qp --ev redirect

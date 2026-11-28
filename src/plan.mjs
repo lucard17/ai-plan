@@ -1314,10 +1314,10 @@ if (cmd === "questions" || (cmd === "show" && /^.+\/Q-[1-9]\d{0,8}$/.test(pos[0]
     for (const f of ["who", "to"]) if (flags[f] === true) die(`questions --${f} <person key>`);
     const o = { state: st, who: flags.who ? String(flags.who) : undefined, to: flags.to ? String(flags.to) : undefined, mine: !!flags.mine };
     // --json (the chat bridge, the "Waiting for you" post): question view rows of both places as one array — a row has place (server | local),
-    // first (the first non-empty line of the text) and url (the "Questions" window at the question: PLAN_PUBLIC_URL, otherwise PLAN_URL); mirrors
+    // first (the first non-empty line of the text) and url (the "Questions" window at the question: PLAN_PUBLIC_URL from env or the config file, otherwise <PLAN_URL>/ui); mirrors
     // of the answering server are not repeated in the local part, as in the text output; the server is unreachable — only local ones, ⚠️ to stderr
     if (flags.json) {
-        const base = (String(process.env.PLAN_PUBLIC_URL ?? "").trim() || core.PLAN_APP).replace(/\/+$/, "");
+        const base = (remote.publicBase() || core.PLAN_APP).replace(/\/+$/, "");
         const rows = [];
         const take = async (X, place, hide) => {
             const v = await X.questionsView({ ...o, plan: flags.plan });

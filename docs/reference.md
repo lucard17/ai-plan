@@ -82,7 +82,7 @@ cache; test helpers — `test/lib/`), the core without the CLI — `node test/co
 | `PLAN_SERVICE_KEY` | service env | `serve --shared`: the gateway key (≥ 32 characters) |
 | `PLAN_MEMO_ACTORS` | service env | the core's view cache — no more than N account slots (16 by default) |
 | `PLAN_MR_URL` | env | the MR link template; no default — without it an MR prints as `repo!N` without a link |
-| `PLAN_PUBLIC_URL` | env | the plan's public address for links (default `PLAN_URL`) |
+| `PLAN_PUBLIC_URL` | env, otherwise the config file (like `PLAN_URL`) | the page address for links the CLI prints (with Mattermost: `https://<chat>/plan`); not set — `<PLAN_URL>/ui` |
 | `PLAN_PG_URL` | env | the Postgres base for `aiplan migrate` (see "Postgres") |
 | `PLAN_MIGRATE` | service env | `checkSchema`: the base is older than the code — apply migrations itself (`auto`), otherwise refusal with the hint `aiplan migrate` |
 | `PLAN_MIRROR_MS` | env (tests) | the period of the background mirror refresh in a local `serve` instead of a minute |

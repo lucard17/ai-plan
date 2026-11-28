@@ -83,6 +83,7 @@ proof stand (`poc/mm-embed/cli-token-check.sh`): a log written by the CLI is rec
 mkdir -p ~/.config/aiplan && umask 077 && cat > ~/.config/aiplan/env <<EOF
 PLAN_URL=https://chat.example.com/plugins/ai-plan/plan
 PLAN_TOKEN=<the token from /plan token>
+PLAN_PUBLIC_URL=https://chat.example.com/plan
 EOF
 aiplan plans
 ```

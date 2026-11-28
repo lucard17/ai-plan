@@ -23,6 +23,9 @@ const conf = (k) => (env[k] !== undefined ? env[k] : (fileConf ??= readEnvFile(C
 const PLAN_URL = conf("PLAN_URL");
 const parsed = (() => { if (!PLAN_URL) return null; try { const u = new URL(PLAN_URL); return /^https?:$/.test(u.protocol) ? u : false; } catch { return false; } })();
 export const URL_ = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}` : null;
+// the page address for links the CLI prints (the Questions window, cards): PLAN_PUBLIC_URL (env or the config file, like PLAN_URL),
+// otherwise the service's own page (<PLAN_URL>/ui); no server — "" (the caller falls back to the process's PLAN_URL)
+export const publicBase = () => String(conf("PLAN_PUBLIC_URL") ?? "").trim().replace(/\/+$/, "") || (URL_ ? `${URL_}/ui` : "");
 const CONFIG_ERR = parsed === false ? "PLAN_URL is not an http(s) address" : null;
 const SESSION = sessionAgent(env); // session agent: PLAN_AGENT or the Claude Code session name (session.mjs)
 const VIA = SESSION.via === "agent" ? "agent" : "cli";
