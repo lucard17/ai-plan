@@ -68,6 +68,10 @@ interactive message action:
   "user_id": "<id>", "at": <ms>, "done": "plan" } }`. `<prefix>` is a plugin setting (default `aimost`, ai-most's `names.P`).
 - ai-most already reads `<prefix>_answers` on its posts: it wakes the asking session with an answer event and counts the
   question as answered. `"done": "plan"` tells it the answer is already in aiplan, so it does not call the sink again.
+- ai-most's side (v0.1.3): the sink's `buttons(spec, part) -> [action] | None` (part from 1; `q` comes from `spec["ref"]`;
+  an action is `{name, integration: {url, context}}`, the core sets `id` and `type`). The buttons are kept in
+  `<prefix>_ask.parts[i].actions` (the server hides `integration` from the API's attachments). The post must come from the
+  connection's bot. ai-most redraws the post after a `done` mark, so the plugin only merges the mark and does not redraw.
 - A free-text answer and "open in aiplan" are links to the panel (`/plan/questions?q=<plan>/Q-<n>`), not actions.
 
 ## Delivery of questions
