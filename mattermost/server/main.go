@@ -1,4 +1,5 @@
-// Package main is the server half of the proof plugin: a trusted gateway in front of plan's shared service.
+// Package main is the server half of the ai-plan plugin: a trusted gateway in front of aiplan's shared service, and the
+// answer action for aiplan question buttons (answer.go).
 //
 // The browser never talks to plan directly. Every request under /plugins/ai-plan/plan/* is proxied to plan with
 // x-service-key (the gateway secret) and x-acting-* (who the Mattermost user is). Identity comes from Mattermost:
@@ -30,8 +31,16 @@ import (
 )
 
 type configuration struct {
-	PlanURL    string
-	ServiceKey string
+	PlanURL      string
+	ServiceKey   string
+	AnswerPrefix string // ai-most's props prefix (its names.P), default "aimost"
+}
+
+func (c configuration) prefix() string {
+	if prefixRe.MatchString(c.AnswerPrefix) {
+		return c.AnswerPrefix
+	}
+	return "aimost"
 }
 
 type Plugin struct {
@@ -128,6 +137,8 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		writeJSON(w, 200, map[string]string{"id": u.Id, "username": u.Username, "email": u.Email, "roles": u.Roles, "via": how})
+	case r.URL.Path == "/actions/answer":
+		p.answerAction(w, r)
 	case r.URL.Path == "/plan" || strings.HasPrefix(r.URL.Path, "/plan/"):
 		p.proxy(w, r)
 	default:
@@ -172,24 +183,29 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Set("x-service-key", c.ServiceKey)
 		if u != nil {
-			h.Set("x-acting-user-id", u.Id)
-			name := strings.TrimSpace(u.FirstName + " " + u.LastName)
-			if name == "" {
-				name = u.Username
-			}
-			h.Set("x-acting-user-name", url.PathEscape(name))
-			h.Set("x-acting-user-email", u.Email)
-			if u.Locale != "" {
-				h.Set("x-acting-user-locale", u.Locale)
-			}
-			roles := []string{}
-			if u.IsSystemAdmin() {
-				roles = append(roles, "admin")
-			}
-			h.Set("x-acting-roles", strings.Join(roles, ","))
+			setActing(h, u)
 		}
 	}}
 	rp.ServeHTTP(w, r)
+}
+
+// setActing: the gateway's identity headers for a Mattermost user (system admin → admin).
+func setActing(h http.Header, u *model.User) {
+	h.Set("x-acting-user-id", u.Id)
+	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
+	if name == "" {
+		name = u.Username
+	}
+	h.Set("x-acting-user-name", url.PathEscape(name))
+	h.Set("x-acting-user-email", u.Email)
+	if u.Locale != "" {
+		h.Set("x-acting-user-locale", u.Locale)
+	}
+	roles := []string{}
+	if u.IsSystemAdmin() {
+		roles = append(roles, "admin")
+	}
+	h.Set("x-acting-roles", strings.Join(roles, ","))
 }
 
 func main() { plugin.ClientMain(&Plugin{}) }

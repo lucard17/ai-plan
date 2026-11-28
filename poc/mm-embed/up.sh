@@ -15,7 +15,7 @@ dc up -d plan-db
 dc run --rm plan node /opt/plan/bin/plan.d/plan.mjs migrate
 # sample plan (no owner = visible to everyone on the stand)
 dc run --rm plan sh -c 'node /opt/plan/bin/plan.d/plan.mjs plans | grep -q "^example" || node /opt/plan/bin/plan.d/plan.mjs import /data/plan.json --events /data/events.jsonl --plan example'
-dc up -d plan
+dc up -d --force-recreate plan   # recreated: the service runs the current PLAN_SRC
 
 # 3. Mattermost
 dc up -d --wait app
@@ -27,10 +27,8 @@ mm user list 2>/dev/null | grep -q admin || {
   mm team users add poc admin alice >/dev/null
 }
 # 4. the plugin: build, upload, configure (plan URL + service key), enable
-(cd plugin/server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 mise exec -- go build -trimpath -o dist/plugin-linux-amd64 .)
-rm -rf .bundle && mkdir -p .bundle/ai-plan/server && cp -r plugin/plugin.json plugin/webapp .bundle/ai-plan/ && cp -r plugin/server/dist .bundle/ai-plan/server/
-tar -C .bundle -czf plugin.tar.gz ai-plan && rm -rf .bundle   # every directory has its own entry: Mattermost extracts without MkdirAll
-dc cp plugin.tar.gz app:/tmp/ai-plan.tar.gz
+bundle="$(mise exec -- ../../mattermost/build.sh amd64)"
+dc cp "$bundle" app:/tmp/ai-plan.tar.gz
 mm plugin add --force /tmp/ai-plan.tar.gz >/dev/null
 printf '{"PluginSettings":{"Plugins":{"ai-plan":{"planurl":"http://plan:7400","servicekey":"%s"}}}}' "$PLAN_SERVICE_KEY" > .patch.json
 dc cp .patch.json app:/tmp/ai-plan-config.json >/dev/null 2>&1 && rm -f .patch.json

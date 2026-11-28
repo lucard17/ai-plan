@@ -18,15 +18,15 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 
 | Part | What | Where it comes from |
 | --- | --- | --- |
-| Gateway (server, Go) | `/plugins/ai-plan/plan/*` → `aiplan serve --shared` with `x-service-key` + `x-acting-*` (+ `x-acting-user-locale`); strips client identity headers; buffers bodies (RPC has no Content-Length) | `poc/mm-embed/plugin/server`, as is |
+| Gateway (server, Go) | `/plugins/ai-plan/plan/*` → `aiplan serve --shared` with `x-service-key` + `x-acting-*` (+ `x-acting-user-locale`); strips client identity headers; buffers bodies (RPC has no Content-Length) | `mattermost/server` |
 | Page tickets | `/plugins/ai-plan/token`: a 10-minute HMAC ticket for the session user, the page's bearer | proof |
 | Product page | product switcher entry → `/plan/…`, deep links | proof |
 | Right-hand panel | App Bar icon → Questions; later Hanging for "mine" | proof |
 | Theme | Mattermost theme → `--bg --text --accent --warn` (+ panel/line/muted/hi) | proof + D6 |
 | Settings | service URL, service key (secret); later the access list switch | proof |
 | People sync | Mattermost display name/email → `x-acting-*` on every request; system admin → `admin` | proof |
-| Bot answers | button presses on aiplan questions → `POST /api/plans/<plan>/questions/<q>/answer` **as the presser** (`x-acting-*` of the presser) | new |
-| Slash command | `/plan` → see "Delivery" | new, option |
+| Bot answers | button presses on aiplan questions → `POST /api/plans/<plan>/questions/<q>/answer` **as the presser** (`x-acting-*` of the presser, `x-plan-via: chat`) | `mattermost/server/answer.go`; checked end to end by `poc/mm-embed/answer-check.sh` |
+| Slash command | `/plan` → see "Delivery" | next |
 
 Packaging: a released `ai-plan.tar.gz` (server binaries for linux-amd64/arm64 + webapp), built in CI. The service ships as an
 image (`Dockerfile`), and the bootstrap is `docs/install-mattermost.md`.
@@ -48,7 +48,7 @@ Which side posts the question (decided: **A**):
 Decision: **(A)**. It reuses what works and keeps one way of asking. (B) can come with ai-most "version 2" when the edge itself
 is a plugin.
 
-### The button contract (A) *(to verify on the proof server)*
+### The button contract (A)
 
 ai-most posts the question; its answer sink `plan` (`integrations/aimost`) supplies the buttons. Each button is a Mattermost
 interactive message action:
@@ -68,6 +68,13 @@ interactive message action:
   "user_id": "<id>", "at": <ms>, "done": "plan" } }`. `<prefix>` is a plugin setting (default `aimost`, ai-most's `names.P`).
 - ai-most already reads `<prefix>_answers` on its posts: it wakes the asking session with an answer event and counts the
   question as answered. `"done": "plan"` tells it the answer is already in aiplan, so it does not call the sink again.
+- What the plugin checks before writing (anyone can post attachments with any buttons, and anyone logged in can call the
+  action URL directly): the presser can read the post's channel; the post's author is a **bot**; its `<prefix>_ask.ref` is the
+  question; the pressed `{q, part, option}` is one of the buttons kept in `<prefix>_ask.parts[part-1].actions`. All refusals
+  read the same, so they tell nothing about posts the presser cannot see.
+- The mark is merged under a per-post lock (plugin KV, atomic), so presses on two parts at once both stay. A part already
+  marked with the same option is not marked again (a new `at` would wake the session twice). When aiplan refuses because it
+  already holds exactly this answer (a press after a failed mark), the plugin marks the post anyway.
 - ai-most's side (v0.1.3): the sink's `buttons(spec, part) -> [action] | None` (part from 1; `q` comes from `spec["ref"]`;
   an action is `{name, integration: {url, context}}`, the core sets `id` and `type`). The buttons are kept in
   `<prefix>_ask.parts[i].actions` (the server hides `integration` from the API's attachments). The post must come from the

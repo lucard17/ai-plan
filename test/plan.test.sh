@@ -872,6 +872,8 @@ expect "REST: an event with an author" '"ev":"start"'  curl -s "${H[@]}" "${J[@]
 expect "REST: author and via of the event" "'102/agent'" "$P" sql --plan shr "select actor_user_id || '/' || via a from my_events order by id desc limit 1"
 curl -s "${H[@]}" "${J[@]}" -H 'x-plan-via: root' -d '{"ev":"start"}' "$U/api/plans/shr/items/k/events" >/dev/null
 expect "REST: via not from the list is ui" "'102/ui'"  "$P" sql --plan shr "select actor_user_id || '/' || via a from my_events order by id desc limit 1"
+curl -s "${H[@]}" "${J[@]}" -H 'x-plan-via: chat' -d '{"ev":"start"}' "$U/api/plans/shr/items/k/events" >/dev/null
+expect "REST: via chat (a gateway's chat action)" "'102/chat'"  "$P" sql --plan shr "select actor_user_id || '/' || via a from my_events order by id desc limit 1"
 expect "REST: log on the server"   '"id":'             curl -s "${H[@]}" "${J[@]}" -d '{"text":"through the server"}' "$U/api/plans/shr/logs"
 expect "REST: structure by a non-owner: 403" "403"     st "${H[@]}" "${J[@]}" -d '{"key":"z","track":"T","title":"x","dur":1}' "$U/api/plans/shr/items"
 expect "REST: 403 is {error:{code}}" '"error":{"code":"forbidden","message":"no rights: add' curl -s "${H[@]}" "${J[@]}" -d '{"key":"z","track":"T","title":"x","dur":1}' "$U/api/plans/shr/items"

@@ -45,19 +45,17 @@ Backups: copy `deploy/plan-pg-backup.{sh,service,timer}` to the host, set `PLAN_
 
 ## 2. The plugin
 
-Build the plugin and upload it, then set its two settings:
+Build the plugin (Go 1.26+) and upload it, then set its settings:
 
 ```bash
-cd poc/mm-embed/plugin/server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/plugin-linux-amd64 .
-cd ../.. && rm -rf .bundle && mkdir -p .bundle/ai-plan/server \
-  && cp -r plugin/plugin.json plugin/webapp .bundle/ai-plan/ && cp -r plugin/server/dist .bundle/ai-plan/server/ \
-  && tar -C .bundle -czf ai-plan.tar.gz ai-plan          # Mattermost needs a tar entry for every directory
+mattermost/build.sh          # → mattermost/dist/ai-plan.tar.gz (server for linux amd64 + arm64, webapp, manifest)
 ```
 
 - **System Console → Plugins → Plugin Management → Upload Plugin**: `ai-plan.tar.gz`. Or use `mmctl plugin add ai-plan.tar.gz`.
 - **System Console → Plugins → ai-plan**:
   - *plan service URL*: `http://plan:7400`, or wherever Mattermost reaches the service;
   - *plan service key*: the `PLAN_SERVICE_KEY` from step 1.
+  - *ai-most props prefix*: the prefix of the ai-most bridge that posts aiplan questions (default `aimost`).
 - Enable the plugin.
 
 Check, as any user (in a browser, or with curl and that user's session cookie): `/plugins/ai-plan/whoami` must name you.

@@ -8,9 +8,13 @@
 - "Waiting for you": aiplan's open questions to the owner, ``aiplan questions --open --mine --json``, at most every
   PLAN_WAITING_S seconds (300).
 
+- Buttons: with ``PLAN_PLUGIN`` set (the bridge's environment or the connection; the aiplan Mattermost plugin's id, ``ai-plan``), ``buttons`` gives each
+  option a button whose action is the plugin's ``/plugins/<id>/actions/answer``: the plugin writes the answer as the person who
+  pressed and marks the post ``done`` (ai-most then does not call ``answer``). Without it — ai-most's own buttons, and
+  ``answer`` writes under the connection's account (docs/design-mattermost.md, "The button contract").
+
 Enable: install this package next to ai-most (``pip install ./integrations/aimost``) and list ``plan`` in the connection's
-``PLUGINS``. Interim: answers are written under the connection's account; with aiplan behind the Mattermost plugin the answer
-will be written by the person who pressed the button (see docs/design-mattermost.md).
+``PLUGINS``.
 """
 
 from __future__ import annotations
@@ -23,11 +27,13 @@ import subprocess
 import time
 
 NAME = "plan"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 KINDS = ("answer_sink",)
 
 QID = re.compile(r"[a-z0-9][a-z0-9_.~-]*/Q-\d+")
 CONN_KEYS = ("PLAN_URL", "PLAN_TOKEN", "PLAN_DB", "PLAN_BIN")
+PLUGIN_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+NAME_MAX = 60   # a button label
 
 
 def waiting_s() -> float:
@@ -55,6 +61,21 @@ class Sink:
 
     def claims(self, q: str) -> bool:
         return bool(QID.fullmatch(q or ""))
+
+    def buttons(self, spec, part, conn=None):
+        """Buttons of item ``part`` (from 1) that the aiplan plugin answers; ``None`` — ai-most's own buttons. ai-most calls
+        ``buttons(spec, part)``: ``PLAN_PLUGIN`` comes from the connection when given, else from the bridge's environment."""
+        pid = (conn.get("PLAN_PLUGIN") if conn is not None else None) or os.environ.get("PLAN_PLUGIN") or ""
+        ref = spec.get("ref") or ""
+        parts = spec.get("parts") or []
+        if not PLUGIN_ID.fullmatch(pid) or not QID.fullmatch(ref) or not 0 < part <= len(parts):
+            return None
+        opts = [str(o) for o in parts[part - 1].get("options") or []]
+        if not opts:
+            return None
+        cut = lambda t: t if len(t) <= NAME_MAX else t[:NAME_MAX - 1] + "…"
+        return [{"name": cut(" ".join(o.split())) or str(m), "integration": {"url": f"/plugins/{pid}/actions/answer",
+                 "context": {"v": 1, "q": ref, "part": part, "option": m}}} for m, o in enumerate(opts, 1)]
 
     def answer(self, conn, q, part, a, title, ref=None):
         from aimost.plugins import SinkRefused

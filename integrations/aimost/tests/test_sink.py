@@ -57,6 +57,36 @@ class SinkTest(unittest.TestCase):
             s.answer({}, "not-an-id", 1, {"text": "x"}, "t")
         self.assertEqual(r.calls, [])
 
+    SPEC = {"ref": "hash/Q-3", "parts": [{"title": "Which?", "options": ["Postgres", "SQLite " * 20]}, {"title": "When?", "options": ["now", "later"]}]}
+
+    def test_buttons_point_to_the_plugin_action_with_the_question_part_and_option(self):
+        got = A.Sink().buttons(self.SPEC, 2, conn={"PLAN_PLUGIN": "ai-plan"})
+        self.assertEqual(got, [
+            {"name": "now", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "option": 1}}},
+            {"name": "later", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "option": 2}}}])
+        long = A.Sink().buttons(self.SPEC, 1, conn={"PLAN_PLUGIN": "ai-plan"})[1]["name"]
+        self.assertEqual(len(long), A.NAME_MAX)
+        self.assertTrue(long.endswith("…"))
+
+    def test_buttons_from_the_environment_as_ai_most_calls_them(self):
+        import os
+        old = os.environ.get("PLAN_PLUGIN")
+        os.environ["PLAN_PLUGIN"] = "ai-plan"
+        try:
+            self.assertEqual(len(A.Sink().buttons(self.SPEC, 1)), 2)
+        finally:
+            os.environ.pop("PLAN_PLUGIN") if old is None else os.environ.__setitem__("PLAN_PLUGIN", old)
+
+    def test_no_buttons_without_the_plugin_a_question_id_or_options(self):
+        import os
+        os.environ.pop("PLAN_PLUGIN", None)
+        s = A.Sink()
+        self.assertIsNone(s.buttons(self.SPEC, 1))
+        self.assertIsNone(s.buttons(self.SPEC, 1, conn={"PLAN_PLUGIN": "../x"}))
+        self.assertIsNone(s.buttons({**self.SPEC, "ref": "Q-3"}, 1, conn={"PLAN_PLUGIN": "ai-plan"}))
+        self.assertIsNone(s.buttons(self.SPEC, 3, conn={"PLAN_PLUGIN": "ai-plan"}))
+        self.assertIsNone(s.buttons({"ref": "hash/Q-3", "parts": [{"title": "free text"}]}, 1, conn={"PLAN_PLUGIN": "ai-plan"}))
+
     def test_rows_from_questions_json_and_cached(self):
         out = json.dumps({"rows": [{"id": "hash/Q-3", "first": "Which  window?", "recordedAt": "2026-11-28T10:00:00.000Z", "url": "https://x/q"}]})
         r = Runner(out=out); s = A.Sink(run=r)

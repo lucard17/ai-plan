@@ -14,5 +14,7 @@ pip install ./integrations/aimost          # next to ai-most, in the same enviro
 
 Tests: `python3 -m unittest discover -s tests -t .` (no aiplan, no ai-most needed).
 
-Interim: the answer is written under the connection's account, and the text names the person who pressed the button. With
-aiplan behind its Mattermost plugin, the answer will come from the person who pressed (docs/design-mattermost.md).
+With aiplan behind its Mattermost plugin, set `PLAN_PLUGIN=ai-plan` in the bridge's environment (or the connection): the
+question's buttons then call the plugin, which writes the answer **as the person who pressed** and marks the post, so the
+bridge does not call `aiplan answer` (docs/design-mattermost.md, "The button contract"; needs ai-most 0.1.3+). Without it,
+the answer is written under the connection's account, and the text names the person who pressed the button.

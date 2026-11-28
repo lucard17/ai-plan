@@ -3,7 +3,7 @@
 // REST over the core (core.mjs): a route is a table row [method, path, body schema, query parameters, core call]. Here only
 // authentication (key, identity) and input shape (field whitelist, types, formats); rights and visibility are checked by the core.
 // Plan names are one shared namespace: POST /api/plans with a taken name answers 409, also for someone else's private plan (accepted).
-// Client headers (remote.mjs): x-plan-via (cli|agent, otherwise ui) and x-plan-agent (short name of the account's agent, for writes; in the directory it is
+// Client headers (remote.mjs): x-plan-via (cli|agent, or chat from a gateway's chat action; otherwise ui) and x-plan-agent (short name of the account's agent, for writes; in the directory it is
 // <account key>.<name>). Gateway contract: x-acting-* and x-service-key are the gateway's (incoming ones are stripped), x-plan-via and x-plan-agent are
 // passed through as is: without them an agent's write looks like a write through the UI on behalf of the person.
 // Chat bridge (plan-chat-answer): a separate key PLAN_BRIDGE_KEY in x-bridge-key, NOT the gateway: identity only from the directory by
@@ -668,7 +668,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
         }
 
         // in the bridge branch via = chat always, x-plan-via/x-plan-agent are not read: the write is the person's, the bridge has no agent
-        const ctx = { actor: core.withActor(s, actor), via: bridge ? "chat" : ["cli", "agent"].includes(req.headers["x-plan-via"]) ? req.headers["x-plan-via"] : "ui" };
+        const ctx = { actor: core.withActor(s, actor), via: bridge ? "chat" : ["cli", "agent", "chat"].includes(req.headers["x-plan-via"]) ? req.headers["x-plan-via"] : "ui" };
         // x-plan-agent: the name of the account's agent (writes only): an unknown one is created as its agent at write time, someone else's is 403 (core.withAgent)
         const agent = bridge ? undefined : req.headers["x-plan-agent"];
         if (method !== "GET" && agent !== undefined) core.withAgent(s, ctx, agent);

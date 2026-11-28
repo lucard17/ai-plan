@@ -52,7 +52,7 @@ them on every `.pg` element in the frame, and sets `color-scheme` on the documen
 | `--accent` | links and selection tints |
 | `--warn` | warnings, the "today" line |
 
-The Mattermost plugin maps its theme variables onto these (`poc/mm-embed/plugin/webapp/main.js`, `themeOf`).
+The Mattermost plugin maps its theme variables onto these (`mattermost/webapp/main.js`, `themeOf`).
 
 ## 4. Language
 

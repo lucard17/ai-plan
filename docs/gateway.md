@@ -28,7 +28,7 @@ Two headers come from the aiplan client, and the gateway passes them through **u
 
 | Header | Meaning |
 | --- | --- |
-| `x-plan-via` | `cli` or `agent` (absent means `ui`) |
+| `x-plan-via` | `cli` or `agent` (absent means `ui`); the gateway sets `chat` for an answer from a chat button |
 | `x-plan-agent` | the short name of an agent acting for the account; recorded as `<account key>.<name>` |
 
 Without these two headers, an agent's write looks like a person's write made through the page.

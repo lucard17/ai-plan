@@ -1,4 +1,4 @@
-module github.com/lucard17/ai-plan/poc/mm-embed
+module github.com/lucard17/ai-plan/mattermost
 
 go 1.26.10
 
