@@ -4,7 +4,7 @@
 //     not PLAN_ACTOR: that one makes the local process itself the actor;
 //   · Bearer through the gateway (D5): PLAN_TOKEN — a token the gateway accepts (with Mattermost as the gateway: a personal access
 //     token); the gateway resolves the person from it and sets x-acting-*. A 401 is a refusal, there is no login here.
-// PLAN_URL and PLAN_TOKEN come from the environment, otherwise from the config file ${XDG_CONFIG_HOME:-~/.config}/aiplan/env
+// PLAN_URL and PLAN_TOKEN come from the environment, otherwise from the config file ${XDG_CONFIG_HOME:-~/.config}/aiplan/env or PLAN_ENV_FILE
 // (KEY=VALUE lines, not executed as shell; keep it 0600). The environment wins, an empty PLAN_URL means no server.
 // Secrets (key, token) go only in request headers and body: never in argv, in output or in an error text.
 // A server error is a PlanError with its code and text; a network one is "server unreachable (<address>): <code>"; there is no silent fallback to the local base.
@@ -17,9 +17,15 @@ import { sessionAgent } from "./session.mjs";
 
 const env = process.env;
 // service address without credentials and a trailing "/"; a malformed one is null and a refusal on first use (without echoing the value)
-export const CONFIG_FILE = join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "aiplan", "env");
+// PLAN_ENV_FILE picks another connection file (a second server, personal vs team) without putting a token into each project's
+// settings: the environment still wins over the file, key by key; "~/" is the home directory
+const HOME = env.HOME || homedir();
+const envFile = String(env.PLAN_ENV_FILE ?? "").trim();
+export const CONFIG_FILE = envFile ? (envFile.startsWith("~/") ? join(HOME, envFile.slice(2)) : envFile) : join(env.XDG_CONFIG_HOME || join(HOME, ".config"), "aiplan", "env");
 let fileConf = null;
-const conf = (k) => (env[k] !== undefined ? env[k] : (fileConf ??= readEnvFile(CONFIG_FILE))[k]);
+// with PLAN_ENV_FILE named, an empty variable in the environment counts as unset (old shells keep an empty PLAN_URL around);
+// without it an empty PLAN_URL still means "no server"
+const conf = (k) => (env[k] !== undefined && !(envFile && env[k] === "") ? env[k] : (fileConf ??= readEnvFile(CONFIG_FILE))[k]);
 const PLAN_URL = conf("PLAN_URL");
 const parsed = (() => { if (!PLAN_URL) return null; try { const u = new URL(PLAN_URL); return /^https?:$/.test(u.protocol) ? u : false; } catch { return false; } })();
 export const URL_ = parsed ? `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}` : null;

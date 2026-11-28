@@ -2569,6 +2569,11 @@ mkdir -p "$XDG_CONFIG_HOME/aiplan" && printf 'PLAN_PUBLIC_URL=https://chat.examp
 expect "questions --json: url from PLAN_PUBLIC_URL of the config file" '"url": "https://chat.example.com/plan/questions?state=open#q-qp-7"' qq questions --mine --json
 expect "questions --json: the environment wins over the file" '"url": "https://env.example.com/p/questions?state=open#q-qp-7"' env PLAN_PUBLIC_URL=https://env.example.com/p "$P" --db "$QD" questions --mine --json
 rm -f "$XDG_CONFIG_HOME/aiplan/env"
+# PLAN_ENV_FILE: another connection file instead of ~/.config/aiplan/env (personal vs team), the environment still wins
+printf 'PLAN_PUBLIC_URL=https://personal.example.com/plan\n' > "$T/personal.env"
+expect "PLAN_ENV_FILE: read instead of the default file" '"url": "https://personal.example.com/plan/questions?state=open#q-qp-7"' env PLAN_ENV_FILE="$T/personal.env" "$P" --db "$QD" questions --mine --json
+expect "PLAN_ENV_FILE: an empty variable in the environment counts as unset" '"url": "https://personal.example.com/plan/questions?state=open#q-qp-7"' env PLAN_ENV_FILE="$T/personal.env" PLAN_PUBLIC_URL= "$P" --db "$QD" questions --mine --json
+expect "PLAN_ENV_FILE: the environment still wins" '"url": "https://env.example.com/p/questions?state=open#q-qp-7"' env PLAN_ENV_FILE="$T/personal.env" PLAN_PUBLIC_URL=https://env.example.com/p "$P" --db "$QD" questions --mine --json
 expect "stage journal: the answer"                     "answer — Q-1: Saturday" qq show qp/a
 expect "feed: questions"                          "answer"    qq feed --plan qp --kind question
 expect "feed: redirect"                    "→ plan owner" qq feed --plan qp --ev redirect
