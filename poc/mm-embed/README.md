@@ -14,7 +14,7 @@ Question: can plan's web UI (a large Gantt, lists, later a kanban) live inside M
 | Forged identity | no login, forged ticket, client-sent `x-acting-*`/`x-service-key` → 401 |
 | Theme | Mattermost theme switch repaints the page live (no reload); plan's colour variables are fed from Mattermost's |
 
-Screenshots: `shots/` (not committed; `node shot.mjs <cookiejar> full dark light rhs` reproduces them).
+Screenshots: `shots/` (not committed; `node shot.mjs <cookiejar> full dark light rhs` reproduces them; `prefs prefs-theme` — the personal settings section).
 
 ## How it works
 
@@ -49,5 +49,5 @@ browser ── Mattermost (session cookie) ── plugin server (Go) ──x-ser
 4. Admins: Mattermost system admins get plan's `admin` role through the gateway.
 5. (Later) agents = ai-most role bots.
 
-Run: `PLAN_SRC=<repo>/src ./up.sh`, open http://127.0.0.1:8077 (`alice` / `Alice-poc-1!`), `./check.sh` for the HTTP checks,
+Run: `PLAN_SRC=<repo>/src ./up.sh`, open http://127.0.0.1:8077 (`alice` / `Alice-poc-1!`), `./check.sh` for the HTTP checks (`./prefs-check.sh` — the personal settings),
 `./down.sh` wipes everything (all data is in tmpfs).

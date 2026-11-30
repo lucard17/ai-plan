@@ -19,7 +19,7 @@ browser / CLI ──► gateway (knows the person) ──► aiplan serve --shar
 | `x-acting-user-name` | no | display name, percent-encoded (UTF-8) |
 | `x-acting-user-email` | no | email; the chat bridge finds people by it |
 | `x-acting-roles` | no | comma list; `admin` gives admin rights (people directory, calendar, access list) |
-| `x-acting-user-locale` | no | the person's language (`ru`, `ru-RU`, `en` …): the page is Russian for a Russian locale, otherwise English |
+| `x-acting-user-locale` | no | the person's language (`ru`, `ru-RU`, `en` …): the page is Russian for a Russian locale, otherwise English (the Mattermost plugin sends the language the person chose in its settings, else their Mattermost language) |
 
 The gateway must **remove** these headers from incoming requests before it sets its own. Otherwise a client could claim any
 identity.

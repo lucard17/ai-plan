@@ -254,7 +254,7 @@ func (p *Plugin) planCall(c configuration, u *model.User, method, path string, b
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-service-key", c.ServiceKey)
 	req.Header.Set("x-plan-via", "chat")
-	setActing(req.Header, u, c)
+	setActing(req.Header, withLocale(p.API, u), c)
 	cl := &http.Client{Timeout: 15 * time.Second}
 	res, err := cl.Do(req)
 	if err != nil {

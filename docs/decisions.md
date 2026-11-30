@@ -158,6 +158,13 @@ The question post comes from the asking role's bot through ai-most (one way of a
 which writes the answer as the person who pressed. Delivery in the first version: the DM and the `/plan` slash command. See
 [design-mattermost.md](design-mattermost.md).
 
+## D16. Personal settings live in Mattermost's Plugin preferences — 2026-11-30
+
+aiplan's own Settings entry, inside Mattermost, is a section under Settings → Plugin preferences: theme (follow Mattermost or
+aiplan's own dark one), language (as in Mattermost, English, Russian), who you are in aiplan, and a CLI token button with
+revoke. Mattermost keeps the choices as the person's preferences, so no settings table is added to aiplan. The Gantt chart
+has no zoom yet, so a default zoom is left for later. The aiplan admin list stays in the System Console for now.
+
 ## Open
 
 - The tracker key enforcer (`plan-key-title`, a Claude Code Stop hook that appends titles to bare keys) is a harness piece.

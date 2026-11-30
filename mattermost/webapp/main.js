@@ -46,13 +46,23 @@
         return {dark, bg: "#" + bg, vars: {"--bg": "#" + bg, "--panel": mix(bg, fg, 0.05), "--line": mix(bg, fg, 0.16), "--muted": mix(bg, fg, 0.64),
             "--text": "#" + fg, "--hi": dark ? "#" + fg : "#" + link, "--accent": "#" + link, "--warn": "#" + warn}};
     }
+    // the person's choice in Settings → Plugin preferences → aiplan (Mattermost keeps it as a preference "pp_ai-plan"/<name>)
+    let mmStore = null;
+    const pref = (name, d) => { const p = mmStore && mmStore.getState().entities.preferences.myPreferences[`pp_${ID}--${name}`]; return (p && p.value) || d; };
+    const VARS = ["--bg", "--panel", "--line", "--muted", "--text", "--hi", "--accent", "--warn"];
     function paint(f) {
         const d = f.contentDocument;
         if (!d || !d.documentElement) return;
+        const de = d.documentElement.style;
+        if (pref("theme", "mattermost") === "plan") {        // aiplan's own (dark) theme: take back what was set
+            de.setProperty("color-scheme", "dark"); de.removeProperty("background"); if (d.body) d.body.style.removeProperty("background");
+            for (const el of d.querySelectorAll(".pg")) for (const k of VARS) el.style.removeProperty(k);
+            return;
+        }
         const t = themeOf();
-        d.documentElement.style.setProperty("color-scheme", t.dark ? "dark" : "light");
+        de.setProperty("color-scheme", t.dark ? "dark" : "light");
         if (d.body) d.body.style.setProperty("background", t.bg);
-        d.documentElement.style.setProperty("background", t.bg);
+        de.setProperty("background", t.bg);
         for (const el of d.querySelectorAll(".pg")) for (const [k, val] of Object.entries(t.vars)) el.style.setProperty(k, val);
     }
     function watch(f) {
@@ -63,7 +73,13 @@
     }
     let lastTheme = "";
     // Mattermost applies the theme's CSS variables after the store changes (in a render effect): re-check a little later too
-    function recheck() { const t = JSON.stringify(themeOf()); if (t !== lastTheme) { lastTheme = t; frames.forEach(paint); } }
+    let lastLang = null;
+    function recheck() {
+        const t = pref("theme", "mattermost") + JSON.stringify(themeOf()); if (t !== lastTheme) { lastTheme = t; frames.forEach(paint); }
+        // the language is the server's (the gateway sends it to aiplan): a new choice reloads the open pages
+        const l = pref("language", "mattermost"); if (lastLang !== null && l !== lastLang) frames.forEach((f) => { try { f.contentWindow.location.reload(); } catch (e) { /* gone */ } });
+        lastLang = l;
+    }
     function onStore() { recheck(); setTimeout(recheck, 50); setTimeout(recheck, 400); }
 
     // ── components ────────────────────────────────────────────────────────────────────────────────────────────
@@ -96,7 +112,6 @@
 
     // Mattermost's own Settings button: a product page replaces the header's right side, so the page puts it back
     // (WebappUtils.openUserSettings is the same action the Channels header button dispatches)
-    let mmStore = null;
     function SettingsButton() {
         const open = window.WebappUtils && window.WebappUtils.openUserSettings;
         if (!open || !mmStore) return null;
@@ -105,6 +120,74 @@
             onClick: () => mmStore.dispatch(open({isContentProductSettings: true}))},
             h("i", {className: "icon icon-settings-outline", style: {fontSize: 18}}));
     }
+
+    // ── Settings → Plugin preferences → aiplan ─────────────────────────────────────────────────────────────────
+    const csrf = () => (document.cookie.match(/(?:^|;\s*)MMCSRF=([^;]+)/) || [])[1] || "";
+    const post = (path) => fetch(`${PLUGIN()}${path}`, {method: "POST", credentials: "same-origin",
+        headers: {"X-Requested-With": "XMLHttpRequest", "X-CSRF-Token": csrf()}}).then(async (r) => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`); return b; });
+    const get = (path) => fetch(`${PLUGIN()}${path}`, {credentials: "same-origin", headers: {"X-Requested-With": "XMLHttpRequest"}}).then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)));
+    // the settings speak the person's Mattermost language (English, else Russian); aiplan's own page has its own texts
+    const RU = {
+        "A token lets the aiplan CLI (you and your agents) work as you, without your Mattermost password. It opens aiplan only, not Mattermost.":
+            "Токен даёт CLI aiplan (вам и вашим агентам) работать от вашего имени без пароля Mattermost. Он открывает только aiplan, не Mattermost.",
+        "Put these lines into ~/.config/aiplan/env (chmod 600). Valid until {0}; shown once, not stored:": "Положите эти строки в ~/.config/aiplan/env (chmod 600). Действует до {0}; показан один раз и нигде не хранится:",
+        "All your CLI tokens are revoked.": "Все ваши CLI-токены отозваны.", "Make a token": "Выдать токен", "Revoke all my tokens": "Отозвать все мои токены",
+        "Mattermost @{0} → aiplan person ": "Mattermost @{0} → в aiplan вы ", "(not in the people directory yet)": "(пока нет в справочнике людей)",
+        "aiplan admin: {0} · language: {1}": "админ aiplan: {0} · язык: {1}", "yes": "да", "no": "нет", "Plans you own: {0}": "Ваши планы: {0}",
+        "Your agents write as you, under their own names.": "Ваши агенты пишут от вашего имени, под своими ключами.",
+        "Theme": "Тема", "Follow the Mattermost theme": "Как в Mattermost", "aiplan's own dark theme": "Своя тёмная тема aiplan",
+        "Language": "Язык", "The language of aiplan's pages and of its answers.": "Язык страниц aiplan и его ответов.", "As in Mattermost": "Как в Mattermost",
+        "Who you are in aiplan": "Кто вы в aiplan", "CLI token": "CLI-токен",
+    };
+    let ru = false;
+    const tr = (en, ...a) => (ru && RU[en] || en).replace(/\{(\d)\}/g, (_, i) => a[i]);
+    // Mattermost draws no title over a component section: the component carries its own, styled like the radio sections'
+    const box = (title, ...kids) => h("div", {style: {padding: "12px 14px", fontSize: 14}}, h("h4", {className: "section-title", style: {fontWeight: 600, fontSize: 14, margin: "0 0 6px"}}, title), ...kids);
+    const muted = {opacity: 0.72, fontSize: 12};
+
+    function CliToken() {
+        const [st, set] = React.useState({});
+        const run = (path) => { set({busy: true}); post(path).then((b) => set(b.env ? {env: b.env, expires: b.expires} : {revoked: true}), (e) => set({error: e.message})); };
+        return box(tr("CLI token"),
+            h("div", {style: muted}, tr("A token lets the aiplan CLI (you and your agents) work as you, without your Mattermost password. It opens aiplan only, not Mattermost.")),
+            st.env ? h("div", {id: "ai-plan-cli-env"},
+                h("div", {style: {margin: "8px 0 4px"}}, tr("Put these lines into ~/.config/aiplan/env (chmod 600). Valid until {0}; shown once, not stored:", st.expires)),
+                h("pre", {style: {userSelect: "all", whiteSpace: "pre-wrap", wordBreak: "break-all"}}, st.env)) : null,
+            st.revoked ? h("div", {style: {margin: "8px 0"}}, tr("All your CLI tokens are revoked.")) : null,
+            st.error ? h("div", {className: "error-text", style: {margin: "8px 0"}}, `aiplan: ${st.error}`) : null,
+            h("div", {style: {display: "flex", gap: 8, marginTop: 8}},
+                h("button", {id: "ai-plan-cli-new", className: "btn btn-primary btn-sm", disabled: st.busy, onClick: () => run("/prefs/cli-token")}, tr("Make a token")),
+                h("button", {id: "ai-plan-cli-revoke", className: "btn btn-tertiary btn-sm", disabled: st.busy, onClick: () => run("/prefs/cli-revoke")}, tr("Revoke all my tokens"))));
+    }
+
+    function WhoInPlan() {
+        const [me, set] = React.useState(null);
+        React.useEffect(() => {
+            Promise.all([get("/whoami"), get("/plan/api/me").catch(() => null)]).then(([w, m]) => set({w, m}), (e) => set({error: e.message}));
+        }, []);
+        const title = tr("Who you are in aiplan");
+        if (!me) return box(title, "…");
+        if (me.error) return box(title, h("span", {className: "error-text"}, `aiplan: ${me.error}`));
+        const {w, m} = me, lang = {en: "English", ru: "Русский"}[(w.locale || "").slice(0, 2)] || "English";
+        return box(title, h("div", {id: "ai-plan-who"},
+            h("div", {}, tr("Mattermost @{0} → aiplan person ", w.username), h("b", {}, m && m.key ? m.key : tr("(not in the people directory yet)"))),
+            h("div", {}, tr("aiplan admin: {0} · language: {1}", tr(w.admin ? "yes" : "no"), lang)),
+            m && m.owns && m.owns.length ? h("div", {}, tr("Plans you own: {0}", m.owns.join(", "))) : null,
+            h("div", {style: muted}, tr("Your agents write as you, under their own names."))));
+    }
+
+    const settings = () => ({
+        uiName: "aiplan", icon: "icon-calendar-outline",
+        sections: [
+            {title: tr("Theme"), settings: [{name: "theme", type: "radio", default: "mattermost", options: [
+                {value: "mattermost", text: tr("Follow the Mattermost theme")},
+                {value: "plan", text: tr("aiplan's own dark theme")}]}]},
+            {title: tr("Language"), settings: [{name: "language", type: "radio", default: "mattermost", helpText: tr("The language of aiplan's pages and of its answers."), options: [
+                {value: "mattermost", text: tr("As in Mattermost")}, {value: "en", text: "English"}, {value: "ru", text: "Русский"}]}]},
+            {title: tr("Who you are in aiplan"), component: WhoInPlan},
+            {title: tr("CLI token"), component: CliToken},
+        ],
+    });
 
     class PluginClass {
         initialize(registry, store) {
@@ -120,6 +203,9 @@
             registry.registerChannelHeaderButtonAction(h(Icon), toggle, "Plan", "Plan: questions (side panel)");
             registry.registerChannelHeaderMenuAction && registry.registerChannelHeaderMenuAction("Open plan", () => open(""));
             registry.registerMainMenuAction && registry.registerMainMenuAction("Open plan", () => open(""), h(Icon));
+            const st = store.getState(), me = st.entities.users.profiles[st.entities.users.currentUserId];
+            ru = !!(me && /^ru/.test(me.locale || ""));
+            registry.registerUserSettings && registry.registerUserSettings(settings());
             store.subscribe(onStore);
         }
     }

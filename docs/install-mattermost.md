@@ -84,9 +84,9 @@ the aiplan questions waiting for you with their options, and `/plan answer <plan
 ## 4. The CLI for people and agents
 
 Each person runs the CLI against the same service through Mattermost, with a **CLI token from the plugin**. In any channel,
-type `/plan token`: the reply is ephemeral (only you see it, it is not stored as a post) and holds `PLAN_URL` and `PLAN_TOKEN`.
+type `/plan token` (or press *Make a token* in Settings → Plugin preferences → aiplan): the reply is ephemeral (only you see it, it is not stored as a post) and holds `PLAN_URL` and `PLAN_TOKEN`.
 The token opens aiplan as you and nothing in Mattermost, lasts 90 days, and survives plugin restarts; `/plan token revoke` ends
-all of your tokens. Mattermost personal access tokens are not needed (they also work if the server allows them). Tested on the
+all of your tokens (so does *Revoke all my tokens* in the settings). Mattermost personal access tokens are not needed (they also work if the server allows them). Tested on the
 proof stand (`poc/mm-embed/cli-token-check.sh`): a log written by the CLI is recorded as that user with `via = cli`.
 
 ```bash

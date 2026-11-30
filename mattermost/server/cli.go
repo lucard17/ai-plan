@@ -153,6 +153,11 @@ func revokeCLI(store kv, uid string) error {
 	return fmt.Errorf("revoking raced, try again")
 }
 
+// cliEnvLines: the connection file lines for a token (the slash command and the settings section give the same).
+func cliEnvLines(site, tok string) string {
+	return fmt.Sprintf("PLAN_URL=%s/plugins/ai-plan/plan\nPLAN_TOKEN=%s\nPLAN_PUBLIC_URL=%s/plan\n", site, tok, site)
+}
+
 const slashTrigger = "plan"
 
 func (p *Plugin) registerCommand() error {
@@ -182,9 +187,9 @@ func (p *Plugin) ExecuteCommand(_ *plugin.Context, args *model.CommandArgs) (*mo
 		}
 		site := siteURL(p)
 		return ephemeralCmd(fmt.Sprintf("Your aiplan CLI token (valid until %s; only you see this message, it is not stored). "+
-			"Put these lines into `~/.config/aiplan/env` (chmod 600) or the environment:\n```\nPLAN_URL=%s/plugins/ai-plan/plan\nPLAN_TOKEN=%s\nPLAN_PUBLIC_URL=%s/plan\n```\n"+
+			"Put these lines into `~/.config/aiplan/env` (chmod 600) or the environment:\n```\n%s```\n"+
 			"It opens aiplan as you (and your agents), not Mattermost. `/plan token revoke` ends all your tokens.",
-			exp.UTC().Format("2006-01-02"), site, tok, site)), nil
+			exp.UTC().Format("2006-01-02"), cliEnvLines(site, tok))), nil
 	case "token revoke":
 		if err := revokeCLI(p.API, u.Id); err != nil {
 			p.API.LogWarn("ai-plan: revoking CLI tokens failed", "err", err.Error())

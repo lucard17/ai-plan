@@ -172,7 +172,10 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 			http.Error(w, "", http.StatusUnauthorized)
 			return
 		}
-		writeJSON(w, 200, map[string]string{"id": u.Id, "username": u.Username, "email": u.Email, "roles": u.Roles, "via": how})
+		writeJSON(w, 200, map[string]any{"id": u.Id, "username": u.Username, "email": u.Email, "roles": u.Roles, "via": how,
+			"admin": p.config().isAdmin(u), "locale": localeFor(p.API, u)})
+	case r.URL.Path == "/prefs/cli-token" || r.URL.Path == "/prefs/cli-revoke":
+		p.prefsCLI(w, r)
 	case r.URL.Path == "/actions/answer":
 		p.answerAction(w, r)
 	case r.URL.Path == "/plan" || strings.HasPrefix(r.URL.Path, "/plan/"):
@@ -193,7 +196,7 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 	var u *model.User
 	if uid != "" {
 		if got, appErr := p.API.GetUser(uid); appErr == nil && got.DeleteAt == 0 && !got.IsBot {
-			u = got
+			u = withLocale(p.API, got)
 		}
 	}
 	// Over the plugin RPC the request arrives without a usable Content-Length: buffer the (small, capped) body so plan gets it whole.

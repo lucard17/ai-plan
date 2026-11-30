@@ -41,6 +41,22 @@ for (const s of steps) {
     await sleep(5000); console.log("rhs", JSON.stringify(await ev(probe))); await shot("rhs"); }
   if (s === "dump") { await go("/poc/channels/town-square", 7000);
     console.log(JSON.stringify(await ev(`[...document.querySelectorAll('.app-bar *[aria-label], .app-bar button, .app-bar__icon, #channel-header button, .channel-header button')].map(b => b.className + '|' + (b.getAttribute('aria-label')||'') + '|' + (b.id||'')).slice(0,40)`))); await shot("channel"); }
+  if (s === "prefs") { await go("/plan/p/example", 6000);   // Settings → Plugin preferences → aiplan, from plan's own gear
+    await ev(`document.querySelector('button[aria-label=Settings]')?.click()`); await sleep(2000);
+    console.log("tabs", JSON.stringify(await ev(`[...document.querySelectorAll('[role=tab]')].map(t => t.innerText.trim()).filter(Boolean)`)));
+    await ev(`[...document.querySelectorAll('[role=tab]')].find(t => /aiplan/.test(t.innerText))?.click()`); await sleep(2500);
+    console.log("who", JSON.stringify(await ev(`document.getElementById('ai-plan-who')?.innerText`)));
+    await ev(`document.getElementById('ai-plan-cli-new')?.click()`); await sleep(1500);
+    console.log("env", JSON.stringify(await ev(`(document.getElementById('ai-plan-cli-env')?.innerText || '').replace(/aiplan-cli\\.\\S+/, 'aiplan-cli.…')`)));
+    await shot("prefs"); }
+  if (s === "prefs-theme") { await go("/plan/p/example", 6000);   // the theme choice: aiplan's own, then back to Mattermost's
+    const put = (name, v) => ev(`fetch('/api/v4/users/me', {headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.json()).then(me => fetch('/api/v4/users/'+me.id+'/preferences', {method:'PUT', headers:{'X-Requested-With':'XMLHttpRequest','X-CSRF-Token': document.cookie.match(/MMCSRF=([^;]+)/)?.[1]||''}, body: JSON.stringify([{user_id: me.id, category:'pp_ai-plan', name:'${name}', value:'${v}'}])})).then(r=>r.status)`);
+    console.log("put plan", await put("theme", "plan")); await sleep(2500); console.log("own", JSON.stringify(await ev(probe))); await shot("prefs-own");
+    console.log("put mm", await put("theme", "mattermost")); await sleep(2500); console.log("mm", JSON.stringify(await ev(probe)));
+    await ev(`window.__mark = 1; document.querySelector('iframe[title=plan]').contentWindow.__mark = 1`);
+    console.log("put ru", await put("language", "ru")); await sleep(4000);
+    console.log("ru", JSON.stringify(await ev(`(() => { const w = document.querySelector('iframe[title=plan]').contentWindow; return {reloaded: w.__mark === undefined, lang: w.document.documentElement.lang}; })()`)));
+    await put("language", "mattermost"); }
   if (s === "menu") { await go("/poc/channels/town-square", 6000); await shot("channel"); }
 }
 ws.close(); chrome.kill(); process.exit(0);
