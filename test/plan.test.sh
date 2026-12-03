@@ -403,6 +403,19 @@ expect "reopen"                    "reopened"             "$P" reopen cl2 --why 
 expect "reopen: in plans again"    "cl2"                  "$P" plans
 expect "reopen: hangs again"       "cl2/r"                "$P" hanging
 expect "reopen: writing is allowed again" "recorded"      "$P" start cl2/r
+# spaces in the CLI (local base: no actor, no checks): the tree, init --space, move, close/open
+expect "space ls: only the root" "root" "$P" space ls
+expect "space add"          "space root/dept created" "$P" space add dept "Department"
+expect "space add: nested closed" "closed" "$P" space add dept/sec "Secret" --closed
+expect "space add: bad key" "space key" "$P" space add "Bad Key" "x"
+expect "init --space"       "plan spc created" "$P" init spc "In space" --space dept
+expect "space show: the plan is there" "plans: spc" "$P" space show dept
+expect "space rm: has subspaces" "has subspaces" "$P" space rm dept --why "x"
+expect "move: needs --why"  "--why" "$P" move spc dept/sec
+expect "move: a plan"       "moved: root/dept → root/dept/sec" "$P" move spc dept/sec --why "secret"
+expect "space close/open"   "now open" "$P" space open dept/sec --why "ok"
+expect "space rename"       "space renamed: root/dept/sec2" "$P" space rename dept/sec --key sec2 --why "r"
+expect "space ls: all of them" "root/dept/sec2" "$P" space ls
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights
 A1='{"id":"101","email":"me@x.ru","name":"Me","roles":["admin"]}'; A2='{"id":"102","email":"bob2@x.ru","name":"Bob","roles":["support_read"]}'
 PLAN_ACTOR="$A1" "$P" init shr "Shared" --inbox >/dev/null; PLAN_ACTOR="$A1" "$P" track T "Track" --plan shr >/dev/null
@@ -4064,6 +4077,19 @@ if ready "$coport" "$copid" "serve --shared (co-owners)"; then
     expect "co-owners: the primary owner is not removed" '"code":"conflict"' curl -s "${COB[@]}" -d '{"person":"ann","why":"x"}' "$CU/api/plans/epic/owners/rm"
     expect "co-owners: a co-owner revokes themselves" '"revoked":true' curl -s "${COB[@]}" -d '{"person":"ben","why":"done"}' "$CU/api/plans/epic/owners/rm"
     expect "co-owners: after revoke, no rights" '"code":"forbidden"' curl -s "${COB[@]}" -d '{"key":"b2","track":"A","title":"B2","dur":1}' "$CU/api/plans/epic/items"
+    # spaces: a tree above plans (admin of the gateway makes it; roles narrow the rights)
+    COADM=(-H @"$COKH" -H "x-acting-user-id: 400" -H "x-acting-user-email: root@x.ru" -H "x-acting-roles: admin" -H 'content-type: application/json')
+    curl -s "${COADM[@]}" "$CU/api/hanging" >/dev/null
+    expect "spaces: ann has no right to add a space" '"code":"forbidden"' curl -s "${COA[@]}" -d '{"key":"team","title":"Team"}' "$CU/api/spaces"
+    expect "spaces: admin adds a space" '"space":"root/team"' curl -s "${COADM[@]}" -d '{"key":"team","title":"Team"}' "$CU/api/spaces"
+    expect "spaces: a closed subspace" '"visibility":"closed"' curl -s "${COADM[@]}" -d '{"parent":"team","key":"vault","title":"Vault","visibility":"closed"}' "$CU/api/spaces"
+    expect "spaces: the list of admin" 'root/team/vault' curl -s "${COADM[@]}" "$CU/api/spaces"
+    expect "spaces: the closed one is hidden from ann" '"code":"not_found"' curl -s "${COA[@]}" "$CU/api/spaces/show?space=team/vault"
+    expect "spaces: a plan is born in a space" '"space":"root/team"' curl -s "${COADM[@]}" -d '{"name":"tp","title":"TP","space":"team"}' "$CU/api/plans"
+    expect "spaces: grant a role" '"granted":true' curl -s "${COADM[@]}" -d '{"space":"team/vault","person":"ann","role":"reader","why":"peek"}' "$CU/api/spaces/grant"
+    expect "spaces: ann sees the closed space now" '"role":"reader"' curl -s "${COA[@]}" "$CU/api/spaces/show?space=team/vault"
+    expect "spaces: the owner moves their plan" '"was":"root"' curl -s "${COA[@]}" -d '{"space":"team","why":"to the team"}' "$CU/api/plans/epic/move"
+    expect "spaces: revoke" '"revoked":true' curl -s "${COADM[@]}" -d '{"space":"team/vault","person":"ann","why":"done"}' "$CU/api/spaces/revoke"
     kill "$copid" 2>/dev/null; wait "$copid" 2>/dev/null
 fi
 # summary: on PG the run's bases leave the server before the summary (the fallback for a crash/signal is plan_tmpdir_hook in cleanup, tmpdir.sh);

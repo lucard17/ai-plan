@@ -207,7 +207,7 @@ const B = {
         "questions?": V.arr(QUESTION, 10_000), "question_events?": V.arr(QEVENT, 10_000), "nows?": V.arr(NOWREC, 100_000),
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
         "cards?": V.arr(CARD_REC, 100_000), "item_cards?": V.arr(CLINK_REC, 100_000) }),
-    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key }),
+    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key, "space?": V.text }),
     import: V.obj({ name: V.name, plan: PLAN, "events?": V.arr(EVENT, 100_000), "logs?": V.arr(LOG, 100_000), "baselines?": V.arr(BASELINE, 10_000), "closes?": V.arr(CLOSE, 10_000), "parks?": V.arr(PARK, 10_000),
         "questions?": V.arr(QUESTION, 10_000), "question_events?": V.arr(QEVENT, 10_000), "nows?": V.arr(NOWREC, 100_000),
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
@@ -287,6 +287,14 @@ const B = {
     // access to the service (plan-access): gateway account ids and a reason
     // co-owners of a plan: a person of the directory (key, email or account id) and a reason
     owner: V.obj({ person: V.text, why: V.text }),
+    // spaces: an address is root/team/…; a role is checked by the core
+    spaceAdd: V.obj({ "parent?": V.text, key: V.text, "title?": V.text, "visibility?": V.text, "note?": V.text }),
+    spaceGrant: V.obj({ space: V.text, person: V.text, "role?": V.text, why: V.text }),
+    spaceVis: V.obj({ space: V.text, visibility: V.text, why: V.text }),
+    spaceRename: V.obj({ space: V.text, "key?": V.text, "title?": V.text, why: V.text }),
+    spaceMove: V.obj({ space: V.text, to: V.text, why: V.text }),
+    spaceRm: V.obj({ space: V.text, why: V.text }),
+    planMove: V.obj({ space: V.text, why: V.text }),
     access: V.obj({ ids: V.arr((v, f) => (typeof v === "string" && core.ACCOUNT_ID_RE.test(v) ? v : bad(`${f}: account id, [A-Za-z0-9_-]{1,64}`)), core.ACCESS_IDS_MAX), why: V.text }),
     measure: V.obj({ "value?": PVAL, "total?": PTARGET, "at?": PNEXT, source: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= 120 ? v : bad(`${f}: string of 1…120 characters`)), "pilot_event_uid?": V.null(V.uuid), "items?": V.arr(UNIT_ITEM, core.OUTCOME_ITEMS_MAX) }),
     // card: the caller brings the card snapshot; the CLI reads Kaiten with ITS OWN key and sends
@@ -310,6 +318,7 @@ const Q = {
     open: (v) => (v === "1" || v === "0" ? v === "1" : bad("open: 1 | 0")),
     all_agents: (v) => (v === "1" || v === "0" ? v === "1" : bad("all_agents: 1 | 0")),
     agent: (v) => V.key(v, "agent"),
+    space: (v) => V.text(v, "space"),
     for: (v) => V.key(v, "for"),
     dry: (v) => (v === "1" || v === "0" ? v === "1" : bad("dry: 1 | 0")),
     structure: (v) => (v === "1" || v === "0" ? v === "1" : bad("structure: 1 | 0")),
@@ -389,6 +398,17 @@ const ROUTES = [
     // co-owners of a plan: view, grant, revoke (the plan owner, a co-owner or admin; core, authz "owner")
     ["GET", new RegExp(`^${P}/owners$`), {}, (s, ctx, { p }) => core.ownerList(s, ctx, p[0])],
     ["POST", new RegExp(`^${P}/owners$`), { body: B.owner }, (s, ctx, { p, b }) => core.ownerAdd(s, ctx, p[0], b)],
+    // spaces: a tree above plans (the address is in the query or the body: it contains slashes)
+    ["GET", /^\/api\/spaces$/, {}, (s, ctx) => core.spaceList(s, ctx)],
+    ["GET", /^\/api\/spaces\/show$/, { query: ["space"] }, (s, ctx, { q }) => core.spaceShow(s, ctx, q.space ?? "root")],
+    ["POST", /^\/api\/spaces$/, { body: B.spaceAdd }, (s, ctx, { b }) => core.spaceAdd(s, ctx, b)],
+    ["POST", /^\/api\/spaces\/grant$/, { body: B.spaceGrant }, (s, ctx, { b }) => core.spaceGrant(s, ctx, b.space, b)],
+    ["POST", /^\/api\/spaces\/revoke$/, { body: B.spaceGrant }, (s, ctx, { b }) => core.spaceRevoke(s, ctx, b.space, b)],
+    ["POST", /^\/api\/spaces\/visibility$/, { body: B.spaceVis }, (s, ctx, { b }) => core.spaceSetVisibility(s, ctx, b.space, b.visibility, b)],
+    ["POST", /^\/api\/spaces\/rename$/, { body: B.spaceRename }, (s, ctx, { b }) => core.spaceRename(s, ctx, b.space, b)],
+    ["POST", /^\/api\/spaces\/move$/, { body: B.spaceMove }, (s, ctx, { b }) => core.spaceMove(s, ctx, b.space, b.to, b)],
+    ["POST", /^\/api\/spaces\/rm$/, { body: B.spaceRm }, (s, ctx, { b }) => core.spaceRemove(s, ctx, b.space, b)],
+    ["POST", new RegExp(`^${P}/move$`), { body: B.planMove }, (s, ctx, { p, b }) => core.planMoveSpace(s, ctx, p[0], b.space, b)],
     ["POST", new RegExp(`^${P}/owners/rm$`), { body: B.owner }, (s, ctx, { p, b }) => core.ownerRemove(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/park$`), { body: B.why }, (s, ctx, { p, b }) => core.park(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/unpark$`), { body: B.unpark }, (s, ctx, { p, b }) => core.unpark(s, ctx, p[0], b)],

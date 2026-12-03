@@ -207,9 +207,9 @@ console.log("authz ok");
         assert.match(A(other, cmd, "reader"), /needs the space role with "event"/, `${cmd}: reader refused`); assert.match(A(other, cmd, null), /no plan spc/, `${cmd}: no role is no plan`);
     }
     assert.equal(A(other, "log", "reader"), null); assert.equal(A(other, "ask", "reader"), null); assert.match(A(other, "log", null), /no plan spc/);
-    assert.match(A(other, "add", "DEV"), /needs the space role/, "DEV is not the structure");
+    assert.match(A(other, "add", "DEV"), /is for the owner/, "DEV is not the structure");
     assert.equal(A(other, "add", "PM"), null, "PM: the structure of any plan"); assert.equal(A(owner, "add", "reader"), null, "the owner keeps the structure of their own plan");
-    assert.match(A(other, "add", "DEV"), /structure/);
+    assert.match(A(other, "add", "DEV"), /is for the owner/);
     assert.equal(A(other, "fix-event", "PM", { eventActor: "9" }), null, "PM fixes others' events"); assert.match(A(other, "fix-event", "DEV", { eventActor: "9" }), /no rights/);
     assert.equal(A(other, "answer", "PM", { to: "9" }), null, "PM answers for the addressee"); assert.match(A(other, "answer", "DEV", { to: "9" }), /no rights/);
     assert.equal(A(null, "add", "reader"), null, "local mode: no actor, no roles");

@@ -4162,7 +4162,7 @@ function refErrors(db, name, ctx = { actor: null }) {
     const out = [];
     const own = !!db.prepare(`select 1 from plans where name = ? and name in (${OWN_PLANS})`).get(name);
     const bad = (what, rows, f) => { for (const r of rows) out.push(`uid link differs from the key: ${what} ${f(r)}`); };
-    const seen = (pl) => { const b = pl && db.prepare(`select owner_user_id, visibility, ${coCols()} from plans where name = ?`).get(pl); return !!b && vis(s, ctx, b); };
+    const seen = (pl) => { const b = pl && db.prepare(`select owner_user_id, visibility, ${coCols()} from plans where name = ?`).get(pl); return !!b && vis({ db }, ctx, b); };
     const cross = (r) => (r.bp != null ? r.bp !== r.ap : isCross(r.waits));
     bad("«waits»", db.prepare(`select w.key, w.waits, w.item_uid, w.waits_uid, a.key ak, a.plan ap, a.removed_at ag, b.removed_at bg, b.plan bp, ${WAITS_ADDR("a", "b")} bk from waits w
         left join items a on a.uid = w.item_uid left join items b on b.uid = w.waits_uid where w.plan = ? or a.plan = ?`).all(name, name)
@@ -4216,7 +4216,7 @@ export function me(s, ctx) {
 }
 
 // ── write operations ───────────────────────────────────────────────────────────────────────────────────────
-export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null } = {}) {
+export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null, space = null } = {}) {
     if (!name || !title) fail("invalid", 'init <name> "<title>" [--milestone K] [--baseline D]');
     newPlanName(name);
     // milestone: goal is the former name of milestone, both are accepted during the transition (both and different: refused)
@@ -4227,11 +4227,14 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     noPlan(s, name);
     releaseSlug(s.db, "plan", "", name);
     if (typeof inbox !== "boolean") fail("invalid", "init: inbox — true | false");
+    // --space: the plan is created in this space (the role needs plan-create); not given — the root (NULL), as before
+    const sp = spaceFind(s, ctx, space ?? "root");
+    spaceNeed(s, ctx, sp.uid, "plan-create", "creating a plan");
     return tx(s.db, () => {
         const a = agent == null ? null : agentRef(s, ctx, agent);
         // goal and milestone are one milestone, written to both columns (old code reads goal)
-        s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, randomUUID(), inbox ? 1 : null, a?.key ?? null, a?.uid ?? null);
-        return { name, title, ...(inbox ? { inbox } : {}), ...(a ? { agent: a.key } : {}) };
+        s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid, space_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, randomUUID(), inbox ? 1 : null, a?.key ?? null, a?.uid ?? null, sp && sp.parent_uid ? sp.uid : null);
+        return { name, title, ...(space != null ? { space: spaceAddr(s.db, sp.uid) } : {}), ...(inbox ? { inbox } : {}), ...(a ? { agent: a.key } : {}) };
     });
 }
 // moving a plan from JSON: plan is the structure (uids of the plan, tracks, stages, and removed stages in removed, if any), events / logs / closes are
@@ -6636,7 +6639,8 @@ export const spaceGrant = locked((s, ctx, addr, b) => spaceGrantWrite(s, ctx, "g
 export const spaceRevoke = locked((s, ctx, addr, b) => spaceGrantWrite(s, ctx, "revoke", addr, b));
 const spaceRoot = (s, sp, what) => { if (!sp.parent_uid) fail("conflict", `the root space cannot be ${what}`); };
 export const spaceSetVisibility = locked((s, ctx, addr, visibility, { why } = {}) => {
-    const sp = spaceFind(s, ctx, addr); spaceNeed(s, ctx, sp.uid, "space-admin", visibility === "closed" ? "closing" : "opening");
+    if (!["open", "closed"].includes(visibility)) fail("invalid", "visibility is open or closed");
+    const sp = spaceFind(s, ctx, addr); spaceRoot(s, sp, visibility === "closed" ? "closed" : "reopened"); spaceNeed(s, ctx, sp.uid, "space-admin", visibility === "closed" ? "closing" : "opening");
     npText("space --why", why);
     if (sp.visibility === visibility) return { space: spaceAddr(s.db, sp.uid), visibility, unchanged: true };
     s.db.prepare("update spaces set visibility = ? where uid = ?").run(visibility, sp.uid);
@@ -6680,7 +6684,9 @@ export const spaceRemove = locked((s, ctx, addr, { why } = {}) => {
 // the spaces the actor sees, with their role and the number of plans straight in them
 export function spaceList(s, ctx) {
     const model = spaceModel(s, ctx), out = [];
-    const cnt = new Map(s.db.prepare("select coalesce(space_uid, ?) u, count(*) n from plans group by 1").all(ROOT_UID).map((r) => [r.u, Number(r.n)]));
+    const cnt = new Map();
+    for (const r of s.db.prepare(`select coalesce(space_uid, ?) u, owner_user_id, visibility, space_uid, ${coCol("p").replace(/ as co_owners$/, "")} as co_owners from plans p`).all(ROOT_UID))
+        if (vis(s, ctx, r)) cnt.set(r.u, (cnt.get(r.u) ?? 0) + 1);
     for (const r of s.db.prepare("select uid, title, visibility from spaces where removed_at is null").all()) {
         const role = ctx.actor ? roleIn(model, ctx.actor, r.uid) : "admin";
         if (role != null) out.push({ space: spaceAddr(s.db, r.uid), title: r.title, visibility: r.visibility, role, plans: cnt.get(r.uid) ?? 0 });
@@ -6691,10 +6697,12 @@ export function spaceShow(s, ctx, addr) {
     const sp = spaceFind(s, ctx, addr), role = ctx.actor ? roleIn(spaceModel(s, ctx), ctx.actor, sp.uid) : "admin";
     const roles = s.db.prepare(`select p.key, g.role, g.why, g.at from space_grants g join people p on p.uid = g.person_uid where g.space_uid = ? and g.ev = 'grant'
         and g.id = (select max(x.id) from space_grants x where x.space_uid = g.space_uid and x.person_uid = g.person_uid) order by g.id`).all(sp.uid);
-    const log = s.db.prepare("select ev, value, why, at from space_marks where space_uid = ? order by id").all(sp.uid);
+    // the journal carries addresses and plan names: only for those who administer the space
+    const log = can(role, "space-admin") || !ctx.actor ? s.db.prepare("select ev, value, why, at from space_marks where space_uid = ? order by id").all(sp.uid) : [];
     const subs = s.db.prepare("select uid from spaces where parent_uid = ? and removed_at is null").all(sp.uid).map((r) => spaceAddr(s.db, r.uid)).sort();
     return { space: spaceAddr(s.db, sp.uid), title: sp.title, note: sp.note, visibility: sp.visibility, role, roles, subspaces: subs, log,
-        plans: s.db.prepare("select name from plans where coalesce(space_uid, ?) = ? order by created_at").all(ROOT_UID, sp.uid).map((r) => r.name) };
+        plans: s.db.prepare(`select name, owner_user_id, visibility, space_uid, ${coCol("p").replace(/ as co_owners$/, "")} as co_owners from plans p where coalesce(space_uid, ?) = ? order by created_at`).all(ROOT_UID, sp.uid)
+            .filter((r) => vis(s, ctx, r)).map((r) => r.name) };
 }
 // move a plan between spaces: a PM in both, or the plan owner with DEV or more in the target (design 0.2)
 export const planMoveSpace = locked((s, ctx, name, to, { why } = {}) => {
@@ -6710,7 +6718,7 @@ export const planMoveSpace = locked((s, ctx, name, to, { why } = {}) => {
         if (!pm && !own) fail("forbidden", `no rights: moving plan ${name} needs PM in both spaces or the plan owner with DEV in ${spaceAddr(s.db, dest.uid)}`, { authz: true });
     }
     s.db.prepare("update plans set space_uid = ? where uid = ?").run(dest.uid, row.uid);
-    spaceMark(s, ctx, dest.uid, "move", `plan:${name} from ${spaceAddr(s.db, from)}`, why);
+    spaceMark(s, ctx, dest.uid, "move", `plan:${name}`, why);
     return { plan: name, space: spaceAddr(s.db, dest.uid), was: spaceAddr(s.db, from) };
 });
 

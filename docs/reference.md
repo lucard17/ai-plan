@@ -75,6 +75,21 @@ cache; test helpers — `test/lib/`), the core without the CLI — `node test/co
 REST: `GET /api/plans/<p>/owners`, `POST /api/plans/<p>/owners`, `POST /api/plans/<p>/owners/rm` (`{person, why}`). Who may: the owner, a
 co-owner, an admin. Refused (`conflict`): a draft, a mirror, a plan without an owner. Migration `002` (additive).
 
+## Spaces
+
+| Command | |
+| --- | --- |
+| `space ls` / `space show [<addr>]` | the spaces you see with your role and the plan count / one space: grants, subspaces, plans, last journal entries |
+| `space add <addr> ["<title>"] [--closed] [--note "…"]` | a subspace (role `writer` in the parent); `<addr>` is `team` or `team/sub` |
+| `space grant <addr> <person> <role> --why "…"` / `space revoke <addr> <person> --why "…"` | a role (`reader` `DEV` `PM` `writer` `admin`); `admin` of the space |
+| `space close\|open <addr> --why "…"` | a closed space is seen only by those with a role on the path (and plan owners see their plans) |
+| `space rename <addr> [--key K] [--title "…"] --why "…"` · `space move <addr> <to> --why "…"` · `space rm <addr> --why "…"` | `admin`; `rm` needs an empty space; the root stays |
+| `move <plan> <space> --why "…"` | move a plan: `PM` in both spaces, or the plan owner with `DEV` in the target |
+| `init <name> "<title>" --space <addr>` | create a plan in a space (role with plan creation) |
+
+REST: `GET /api/spaces`, `GET /api/spaces/show?space=`, `POST /api/spaces` (`{parent?, key, title?, visibility?, note?}`), `POST /api/spaces/{grant,revoke,visibility,rename,move,rm}`
+(the address in `space`), `POST /api/plans/<p>/move` (`{space, why}`), `space` in the body of plan creation. A space you cannot see is `not_found`.
+
 ## Environment variables
 
 | Variable | Where | What |

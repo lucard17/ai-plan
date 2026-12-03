@@ -62,7 +62,7 @@ export function authorize(actor, cmd, plan, ctx = {}) {
         if (EVENT_CMDS.has(cmd) && !can(role, "event")) return no(cmd, "event");
         if (cmd === "log" && !can(role, "log")) return no("log", "log");
         if (cmd === "ask" && !can(role, "ask")) return no("ask", "ask");
-        if (STRUCT_CMDS.has(cmd) && !isPlanOwner(plan, actor)) return can(role, "structure") ? null : no(cmd, "structure");
+        if (STRUCT_CMDS.has(cmd) && (!isPlanOwner(plan, actor) || (plan.owner_user_id == null && role === "reader"))) { if (can(role, "structure")) return null; if (role === "reader") return no(cmd, "structure"); }
         // a PM may answer and redirect questions and fix events of others, like the owner
         const pm = (r) => can(role, r);
         if (["answer", "redirect", "drop-question", "reopen-question"].includes(cmd) && pm("structure")) return null;

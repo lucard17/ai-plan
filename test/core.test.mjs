@@ -3558,6 +3558,22 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     SP.spaceGrant(k, adm, "team/vault", { person: "sdev", role: "reader", why: "peek" });
     assert.equal(SP.planNames(k, dev).includes("vp"), true, "spaces: a grant at the closed space opens it");
     assert.ok(k.db.prepare("select count(*) n from space_marks").get().n >= 6, "spaces: changes are journaled");
+    // init in a space: the role needs plan-create (a reader cannot), the plan is born there
+    assert.equal(initPlan(k, pm, { name: "ip", title: "I", space: "team" }).space, "root/team", "spaces: init --space puts the plan in the space");
+    assert.ok(SP.spaceShow(k, pm, "team").plans.includes("ip"), "spaces: the plan is in the space");
+    assert.throws(() => initPlan(k, rd, { name: "ip2", title: "I", space: "team/vault" }), code("not_found"), "spaces: init into a space one cannot see");
+    SP.spaceGrant(k, adm, "team", { person: "srd", role: "reader", why: "ro" });
+    assert.throws(() => initPlan(k, rd, { name: "ip3", title: "I", space: "team" }), code("forbidden"), "spaces: a reader creates no plans");
+    assert.equal(initPlan(k, adm, { name: "ip4", title: "I", space: "root" }).space, "root", "spaces: init into the root by name");
+    // review findings: show lists only visible plans, a reader creates no plan without --space, the journal is for space admins, visibility is validated, the root stays open
+    initPlan(k, adm, { name: "hid", title: "H" }); k.db.prepare("update plans set visibility = 'private' where name = 'hid'").run();
+    assert.equal(SP.spaceShow(k, out, "root").plans.includes("hid"), false, "spaces: show does not list a private plan of another");
+    assert.equal(SP.spaceShow(k, adm, "root").plans.includes("hid"), true, "spaces: ... the admin sees it");
+    assert.deepEqual(SP.spaceShow(k, dev, "team").log, [], "spaces: the journal is only for space admins");
+    SP.spaceGrant(k, adm, "root", { person: "srd", role: "reader", why: "ro" });
+    assert.throws(() => initPlan(k, rd, { name: "ip5", title: "I" }), code("forbidden"), "spaces: a reader creates no plan in the root either");
+    assert.throws(() => SP.spaceSetVisibility(k, adm, "team", "x", { why: "x" }), code("invalid"), "spaces: visibility is open or closed");
+    assert.throws(() => SP.spaceSetVisibility(k, adm, "root", "closed", { why: "x" }), code("conflict"), "spaces: the root is not closed");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run

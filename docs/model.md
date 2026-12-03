@@ -50,6 +50,15 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   `owner`); the primary owner is not in the journal and cannot be removed. A plan without an owner, a draft and a mirror take no
   co-owners. A question addressed to `owner` still goes to the primary owner; any co-owner may answer it by right. Rights to code are never
   touched. An empty journal is exactly the single-owner behaviour.
+- **Spaces and roles.** Plans sit in a tree of spaces (`root/team/sub`; a plan with no space is in `root`). A role is granted on a space
+  (journal `space_grants`, the last entry per person applies, with a reason) and is inherited downwards; the strongest grant on the path
+  counts. Roles only **narrow** the stage rights: `reader` (see, `log`, `ask`) ⊂ `DEV` (+ stage events, create plans, move one's own
+  plan in) ⊂ `PM` (+ structure of any plan, history fixes, move plans) ⊂ `writer` (+ subspaces) ⊂ `admin` (+ grants, close/open, rename,
+  move, remove). Without a grant: an open space gives `DEV` (as before roles existed), a closed one is invisible, so is every plan in it
+  (its owner still sees their own). The plan owner keeps the owner's rights over their plan whatever the role; a gateway admin is `admin`
+  everywhere; locally (no actor) nothing is checked. Rights are flags (`RIGHTS`, `ROLE_RIGHTS` in `authz.mjs`), the role of a plan's space
+  is passed to `authorize` as `ctx.spaceRole` (`undefined` = no roles, the old behaviour). Moving a plan: `PM` in both spaces, or the plan
+  owner with `DEV` in the target. Migration `003` (additive).
 - **Directories** (people, the shared calendar): a person edits their own row and their own days off; other people's rows and shared
   entries are edited by `admin`. Owning a plan gives no rights over directories: otherwise anyone who created a plan could rename people
   and move the shared calendar. This is a temporary rule until there is a role model.

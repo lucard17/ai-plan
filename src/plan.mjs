@@ -15,6 +15,8 @@
 //   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
 //   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
+//   aiplan space ls|show|add|grant|revoke|close|open|rename|move|rm …   the tree of spaces above plans (roles reader < DEV < PM < writer < admin; a closed space is seen by those with a role)
+//   aiplan move <plan> <space> --why "…"               move a plan to a space (PM in both, or the plan owner with DEV in the target) · init … --space <addr>
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
 //                                                       and slip; instead of dates — "≈ N work days if started" (chain by estimates)
 //   aiplan unpark <plan>[/<key>] [--why "…"]           back to work: dates from today, the baseline — a snapshot of that day; the first start
@@ -403,6 +405,16 @@ const REST = {
     ownerList: (n) => ["GET", `${pp(n)}/owners`],
     ownerAdd: (n, b) => ["POST", `${pp(n)}/owners`, b],
     ownerRemove: (n, b) => ["POST", `${pp(n)}/owners/rm`, b],
+    spaceList: () => ["GET", "/api/spaces"],
+    spaceShow: (a) => ["GET", `/api/spaces/show${qs({ space: a })}`],
+    spaceAdd: (b) => ["POST", "/api/spaces", noNull(b)],
+    spaceGrant: (a, b) => ["POST", "/api/spaces/grant", { ...b, space: a }],
+    spaceRevoke: (a, b) => ["POST", "/api/spaces/revoke", { ...b, space: a }],
+    spaceSetVisibility: (a, v, b) => ["POST", "/api/spaces/visibility", { space: a, visibility: v, why: b.why }],
+    spaceRename: (a, b) => ["POST", "/api/spaces/rename", noNull({ ...b, space: a })],
+    spaceMove: (a, to, b) => ["POST", "/api/spaces/move", { space: a, to, why: b.why }],
+    spaceRemove: (a, b) => ["POST", "/api/spaces/rm", { space: a, why: b.why }],
+    planMoveSpace: (n, a, b) => ["POST", `${pp(n)}/move`, { space: a, why: b.why }],
     park: (n, { key, why }) => ["POST", `${key ? `${pp(n)}/items/${enc(key)}` : pp(n)}/park`, noNull({ why })],
     unpark: (n, { key, why }) => ["POST", `${key ? `${pp(n)}/items/${enc(key)}` : pp(n)}/unpark`, noNull({ why })],
     applyStructure: (n, { structure, why, dry }) => ["PUT", `${pp(n)}/structure${qs({ dry: dry ? 1 : 0 })}`, { structure, why }],
@@ -802,7 +814,7 @@ if (cmd === "init") {
     }
     const agent = agentFlag("init");
     if (flags.goal !== undefined) die(`init --goal: the plan's milestone — --milestone ${flags.goal}`);
-    await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}) });
+    await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, ...(flags.space && flags.space !== true ? { space: String(flags.space) } : {}), baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}) });
     if (place === "remote") remote.rememberName(name);
     console.log(place === "local" ? `plan ${name} created (${core.dbLabel(DB_PATH)})` : `plan ${name} created [server] (${URL_})`);
     process.exit(0);
@@ -2201,6 +2213,61 @@ if (cmd === "serve") {
     await new Promise(() => {});
 }
 
+// spaces: a tree above plans. space ls|show [<addr>] · add <addr> ["<title>"] [--closed] · grant|revoke <addr> <person> [<role>] --why "…" · close|open <addr> --why "…"
+// rename <addr> [--key K] [--title T] --why · move <addr> <to> --why · rm <addr> --why; move-plan: aiplan move <plan> <space> --why "…"
+if (cmd === "space") {
+    const place = flags.local ? "local" : URL_ ? "remote" : "local";
+    if (place === "local" && !LOCAL) die(NO_LOCAL);
+    const X = executor(place), tag = PLACE[place].tag, [sub, addr, a2, a3] = pos;
+    const USAGE = 'space ls · show [<addr>] · add <addr> ["<title>"] [--closed] [--note "…"] · grant <addr> <person> <role> --why "…" · revoke <addr> <person> --why "…" · close|open <addr> --why "…" · rename <addr> [--key K] [--title "…"] --why "…" · move <addr> <to> --why "…" · rm <addr> --why "…"';
+    const why = () => { if (flags.why == null || flags.why === true) die(`space ${sub}: --why "…" is required`); return String(flags.why); };
+    if (sub === "ls" || sub === undefined) {
+        for (const r of await X.spaceList()) console.log(`${r.space.padEnd(28)} ${r.role.padEnd(7)} ${r.visibility === "closed" ? "closed" : "open  "}  ${String(r.plans).padStart(3)} plans  ${r.title}`);
+        process.exit(0);
+    }
+    if (sub === "show") {
+        const v = await X.spaceShow(addr ?? "root");
+        console.log(`space ${v.space} [${tag}] — ${v.title}${v.visibility === "closed" ? " (closed)" : ""} · your role: ${v.role}${v.note ? `\n  ${v.note}` : ""}`);
+        for (const r of v.roles) console.log(`  ${r.role.padEnd(6)} ${r.key}  · ${r.at}: ${r.why}`);
+        if (!v.roles.length) console.log("  no grants here (roles are inherited from above)");
+        if (v.subspaces.length) console.log(`  subspaces: ${v.subspaces.join(", ")}`);
+        console.log(`  plans: ${v.plans.length ? v.plans.join(", ") : "—"}`);
+        for (const m of v.log.slice(-5)) console.log(`  · ${m.at} ${m.ev}${m.value ? ` ${m.value}` : ""}: ${m.why}`);
+        process.exit(0);
+    }
+    if (!addr) die(USAGE);
+    if (sub === "add") {
+        const i = addr.lastIndexOf("/"), parent = i < 0 ? "root" : addr.slice(0, i), key = addr.slice(i + 1);
+        const r = await X.spaceAdd({ parent, key, title: a2, visibility: flags.closed ? "closed" : "open", note: flags.note && flags.note !== true ? String(flags.note) : null });
+        console.log(`space ${r.space} created [${tag}]${r.visibility === "closed" ? " (closed: only those with a role see it)" : ""}`);
+    } else if (sub === "grant" || sub === "revoke") {
+        if (!a2 || (sub === "grant" && !a3) || pos.length > (sub === "grant" ? 4 : 3)) die(USAGE);
+        const r = await (sub === "grant" ? X.spaceGrant : X.spaceRevoke)(addr, { person: a2, role: a3, why: why() });
+        console.log(r.unchanged ? `already ${r.role}: ${r.person} in ${r.space} [${tag}]` : `${sub === "grant" ? `${r.person} is ${r.role}` : `${r.person} has no role`} in ${r.space} [${tag}]`);
+    } else if (sub === "close" || sub === "open") {
+        const r = await X.spaceSetVisibility(addr, sub === "close" ? "closed" : "open", { why: why() });
+        console.log(r.unchanged ? `space ${r.space} is already ${r.visibility} [${tag}]` : `space ${r.space} is now ${r.visibility} [${tag}]`);
+    } else if (sub === "rename") {
+        const r = await X.spaceRename(addr, { key: flags.key && flags.key !== true ? String(flags.key) : null, title: flags.title && flags.title !== true ? String(flags.title) : null, why: why() });
+        console.log(`space renamed: ${r.space} [${tag}]`);
+    } else if (sub === "move") {
+        if (!a2) die(USAGE);
+        const r = await X.spaceMove(addr, a2, { why: why() });
+        console.log(`space moved: ${r.was} → ${r.space} [${tag}]`);
+    } else if (sub === "rm") {
+        const r = await X.spaceRemove(addr, { why: why() });
+        console.log(`space ${r.space} removed [${tag}]`);
+    } else die(USAGE);
+    process.exit(0);
+}
+if (cmd === "move") {
+    const [name, to] = pos;
+    if (!name || !to || pos.length > 2 || flags.why == null || flags.why === true) die('move <plan> <space> --why "…"');
+    const { name: pn, place: where } = await locate(name, cmd);
+    const r = await executor(where).planMoveSpace(pn, to, { why: String(flags.why) });
+    console.log(r.unchanged ? `plan ${pn} is already in ${r.space} [${PLACE[where].tag}]` : `plan ${pn} moved: ${r.was} → ${r.space} [${PLACE[where].tag}]`);
+    process.exit(0);
+}
 // co-owners of a plan: owner ls <plan> · owner add|rm <plan> <person> --why "…" (a person: a key, an email or an account id of the directory)
 if (cmd === "owner") {
     const [sub, name, person] = pos, USAGE = 'owner ls <plan> · owner add|rm <plan> <person> --why "…"';
