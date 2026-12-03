@@ -4046,6 +4046,26 @@ fi
 :
 :
 
+# co-owners (REST, two accounts): an epic of two — both add stages, either removes the other, the primary owner stays
+COKEY="k$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"; COKH="$T/cokey.h"; (umask 077; printf 'x-service-key: %s\n' "$COKEY" > "$COKH")
+coport=$(freeport); PLAN_DB="$(newdb cosrv)" PLAN_SERVICE_KEY="$COKEY" "$P" serve --shared --port "$coport" >/dev/null 2>"$T/cosrv.err" & copid=$!
+if ready "$coport" "$copid" "serve --shared (co-owners)"; then
+    CU="127.0.0.1:$coport"
+    COA=(-H @"$COKH" -H "x-acting-user-id: 401" -H "x-acting-user-email: ann@x.ru" -H 'content-type: application/json')
+    COB=(-H @"$COKH" -H "x-acting-user-id: 402" -H "x-acting-user-email: ben@x.ru" -H 'content-type: application/json')
+    curl -s "${COB[@]}" "$CU/api/hanging" >/dev/null   # the second account appears in the directory on the first request
+    curl -s "${COA[@]}" -d '{"name":"epic","title":"Epic"}' "$CU/api/plans" >/dev/null; curl -s "${COA[@]}" -d '{"key":"A","title":"Track"}' "$CU/api/plans/epic/tracks" >/dev/null
+    expect "co-owners: a stranger cannot add a stage" '"code":"forbidden"' curl -s "${COB[@]}" -d '{"key":"b1","track":"A","title":"B","dur":1}' "$CU/api/plans/epic/items"
+    expect "co-owners: a stranger cannot grant" '"code":"forbidden"' curl -s "${COB[@]}" -d '{"person":"ben","why":"me"}' "$CU/api/plans/epic/owners"
+    expect "co-owners: why is required" '"code"' curl -s "${COA[@]}" -d '{"person":"ben"}' "$CU/api/plans/epic/owners"
+    expect "co-owners: the owner grants" '"granted":true' curl -s "${COA[@]}" -d '{"person":"ben","why":"the epic is shared"}' "$CU/api/plans/epic/owners"
+    expect "co-owners: the second adds a stage" '"key":"b1"' curl -s "${COB[@]}" -d '{"key":"b1","track":"A","title":"B","dur":1}' "$CU/api/plans/epic/items"
+    expect "co-owners: the list" '"co":[{' curl -s "${COA[@]}" "$CU/api/plans/epic/owners"
+    expect "co-owners: the primary owner is not removed" '"code":"conflict"' curl -s "${COB[@]}" -d '{"person":"ann","why":"x"}' "$CU/api/plans/epic/owners/rm"
+    expect "co-owners: a co-owner revokes themselves" '"revoked":true' curl -s "${COB[@]}" -d '{"person":"ben","why":"done"}' "$CU/api/plans/epic/owners/rm"
+    expect "co-owners: after revoke, no rights" '"code":"forbidden"' curl -s "${COB[@]}" -d '{"key":"b2","track":"A","title":"B2","dur":1}' "$CU/api/plans/epic/items"
+    kill "$copid" 2>/dev/null; wait "$copid" 2>/dev/null
+fi
 # summary: on PG the run's bases leave the server before the summary (the fallback for a crash/signal is plan_tmpdir_hook in cleanup, tmpdir.sh);
 # the summary line (compare "core ok"/"authz ok" of the core and rights suites)
 plan_pg_cleanup || bad "pg cleanup: the run's bases were not removed from the server"

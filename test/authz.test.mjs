@@ -154,3 +154,43 @@ for (const cmd of ["card-link", "card-unlink"]) {
 }
 
 console.log("authz ok");
+
+// ── co-owners (plan_owner_marks): the plan owner for rights is the primary owner OR a co-owner (isPlanOwner, the single predicate) ──
+{
+    const { isPlanOwner, ownsPlan, coOwnerIds } = await import("../src/authz.mjs");
+    const first = { id: "1", key: "first", roles: [] }, second = { id: "2", key: "second", roles: [] }, revoked = { id: "3", key: "gone", roles: [] };
+    const stranger = { id: "9", key: "str", roles: [] }, adm = { id: "8", key: "adm", roles: ["admin"] };
+    const epic = { name: "epic", owner_user_id: "1", visibility: "shared", co_owners: "2" };   // the string from SQL
+    const epicArr = { ...epic, co_owners: ["2"] };                                           // an array is the same
+    const secret = { name: "secret", owner_user_id: "1", visibility: "private", co_owners: "2" };
+    const none = { name: "free", owner_user_id: null, visibility: "shared" };
+    assert.deepEqual(coOwnerIds(epic), ["2"]); assert.deepEqual(coOwnerIds({ owner_user_id: "1" }), [], "a row without the column has none");
+    // (command, ctx, who may) over structure, questions, pilots, cards, fix-event — owner and co-owner pass, revoked and a stranger do not
+    const rows = [
+        ["add", {}], ["set", {}], ["park", {}], ["apply", {}], ["close", {}],
+        ["answer", { to: "5", askedBy: "5" }], ["redirect", { to: "5", askedBy: "5" }],
+        ["pilot-close", { performer: "5", openedBy: "5" }], ["card-link", { holder: "5" }], ["fix-event", { eventActor: "5" }],
+    ];
+    for (const plan of [epic, epicArr]) for (const [cmd, ctx] of rows) {
+        assert.equal(authorize(first, cmd, plan, ctx), null, `owner: ${cmd}`);
+        assert.equal(authorize(second, cmd, plan, ctx), null, `co-owner: ${cmd} (full parity)`);
+        assert.match(authorize(revoked, cmd, plan, ctx), /no rights/, `a revoked co-owner is a stranger: ${cmd}`);
+        assert.match(authorize(stranger, cmd, plan, ctx), /no rights/, `a stranger: ${cmd}`);
+    }
+    // events stay for anyone; a private plan is seen by the owner and the co-owner only
+    assert.equal(authorize(stranger, "start", epic, {}), null);
+    assert.equal(authorize(second, "start", secret, {}), null, "a co-owner sees and acts on a private plan");
+    assert.equal(authorize(second, "add", secret, {}), null);
+    assert.match(authorize(stranger, "add", secret, {}), /no plan secret/);
+    assert.match(authorize(revoked, "start", secret, {}), /no plan secret/);
+    assert.equal(visible(second, secret), true); assert.equal(visible(stranger, secret), false);
+    // "owner" itself: the owner, a co-owner (parity) and admin grant and revoke; others do not; a plan without an owner is everyone's
+    assert.equal(authorize(first, "owner", epic, {}), null); assert.equal(authorize(second, "owner", epic, {}), null, "a co-owner may grant and revoke");
+    assert.equal(authorize(adm, "owner", epic, {}), null, "admin grants and revokes without being an owner");
+    assert.equal(authorize(adm, "add", epic, {}) === null, false, "admin is not an owner for the structure");
+    assert.match(authorize(stranger, "owner", epic, {}), /no rights: owner in plan epic/); assert.match(authorize(revoked, "owner", epic, {}), /no rights: owner/);
+    // the predicate itself
+    assert.equal(isPlanOwner(epic, second), true); assert.equal(isPlanOwner(epic, stranger), false); assert.equal(isPlanOwner(none, stranger), true, "no owner: everyone");
+    assert.equal(ownsPlan(none, stranger), false, "ownsPlan: no owner belongs to nobody"); assert.equal(ownsPlan(epic, second), true); assert.equal(ownsPlan(epic, null), false);
+    assert.equal(authorize(null, "add", epic, {}), null, "local: everything");
+}

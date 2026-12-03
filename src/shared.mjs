@@ -285,6 +285,8 @@ const B = {
     outcomePause: V.obj({ why: V.text }),
     outcomeResume: V.obj({ "due?": V.date, "why?": V.text }),
     // access to the service (plan-access): gateway account ids and a reason
+    // co-owners of a plan: a person of the directory (key, email or account id) and a reason
+    owner: V.obj({ person: V.text, why: V.text }),
     access: V.obj({ ids: V.arr((v, f) => (typeof v === "string" && core.ACCOUNT_ID_RE.test(v) ? v : bad(`${f}: account id, [A-Za-z0-9_-]{1,64}`)), core.ACCESS_IDS_MAX), why: V.text }),
     measure: V.obj({ "value?": PVAL, "total?": PTARGET, "at?": PNEXT, source: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= 120 ? v : bad(`${f}: string of 1…120 characters`)), "pilot_event_uid?": V.null(V.uuid), "items?": V.arr(UNIT_ITEM, core.OUTCOME_ITEMS_MAX) }),
     // card: the caller brings the card snapshot; the CLI reads Kaiten with ITS OWN key and sends
@@ -384,6 +386,10 @@ const ROUTES = [
     ["POST", new RegExp(`^${P}/reopen$`), { body: B.why }, (s, ctx, { p, b }) => core.reopenPlan(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/rebaseline$`), { body: B.why }, (s, ctx, { p, b }) => core.rebaseline(s, ctx, p[0], b)],
     // parked: a plan (plan owner) and a stage (like stage events)
+    // co-owners of a plan: view, grant, revoke (the plan owner, a co-owner or admin; core, authz "owner")
+    ["GET", new RegExp(`^${P}/owners$`), {}, (s, ctx, { p }) => core.ownerList(s, ctx, p[0])],
+    ["POST", new RegExp(`^${P}/owners$`), { body: B.owner }, (s, ctx, { p, b }) => core.ownerAdd(s, ctx, p[0], b)],
+    ["POST", new RegExp(`^${P}/owners/rm$`), { body: B.owner }, (s, ctx, { p, b }) => core.ownerRemove(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/park$`), { body: B.why }, (s, ctx, { p, b }) => core.park(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/unpark$`), { body: B.unpark }, (s, ctx, { p, b }) => core.unpark(s, ctx, p[0], b)],
     ["POST", new RegExp(`^${P}/items/([^/]+)/park$`), { body: B.why }, (s, ctx, { p, b }) => core.park(s, ctx, p[0], { ...b, key: p[1] })],

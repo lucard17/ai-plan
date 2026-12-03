@@ -44,6 +44,12 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   `rebaseline`, `close`/`reopen`, `park` of a plan, `rename`/`rekey` and the rest of `STRUCT_CMDS`. **Stage events and `log` — anyone who
   can see the plan**: whoever knows a fact reports it. Someone else's structure is changed through a draft and `draft apply` by the
   owner of the source.
+- **Co-owners.** A plan has one primary owner and any number of co-owners (journal `plan_owner_marks`, `grant`/`revoke` by account, the
+  account's last entry applies, append-only with a reason). A co-owner has every right of the owner, including private visibility;
+  rights stay in one place, `isPlanOwner` in `authz.mjs`. The owner, a co-owner or an admin grants and revokes (`owner add|rm`, command
+  `owner`); the primary owner is not in the journal and cannot be removed. A plan without an owner, a draft and a mirror take no
+  co-owners. A question addressed to `owner` still goes to the primary owner; any co-owner may answer it by right. Rights to code are never
+  touched. An empty journal is exactly the single-owner behaviour.
 - **Directories** (people, the shared calendar): a person edits their own row and their own days off; other people's rows and shared
   entries are edited by `admin`. Owning a plan gives no rights over directories: otherwise anyone who created a plan could rename people
   and move the shared calendar. This is a temporary rule until there is a role model.

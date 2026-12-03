@@ -12,6 +12,7 @@ English word. Code identifiers are already English and stay as they are.
 | key | the changeable address of a stage, track or person; identity is the `uid` | `key` | ключ |
 | assignee | the person responsible for a stage (`--who`) | `who` | исполнитель |
 | plan owner | the account that may change a plan's structure | `owner` | владелец плана |
+| co-owner | an account granted the owner's rights on one plan (journal, revocable; the primary owner stays) | `plan_owner_marks` | совладелец плана |
 | account | an identity given by the gateway (`x-acting-user-id`) | `account_id` | учётка |
 | agent | a non-human writer acting for an account; shown as "agent X · for Y" | `kind = 'agent'`, `owner_key` | агент · хозяин |
 | event | an append-only journal entry of a stage: start, review, wait, mr, deployed, done, shift, drop, hitch | `events` | событие |

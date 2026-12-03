@@ -64,6 +64,17 @@ It embeds into a web interface as it is ([`embedding.md`](embedding.md)). An exa
 Regression — `bash test/plan.test.sh` (hundreds of checks on temporary bases: calculation, journal, `serve`, the shared service, the two places to store, sign-in, the route
 cache; test helpers — `test/lib/`), the core without the CLI — `node test/core.test.mjs`; run it locally before a merge request: `bash test/plan.test.sh && node test/authz.test.mjs && node test/core.test.mjs` with `PLAN_REQUIRE_BROWSER=1` (≈4 min, needs Chrome).
 
+## Co-owners
+
+| Command | |
+| --- | --- |
+| `owner ls <plan>` | the primary owner, the co-owners (who granted, when, why), whether you may grant |
+| `owner add <plan> <person> --why "…"` | grant the owner's rights on this plan (a key, an email or an account id of the directory) |
+| `owner rm <plan> <person> --why "…"` | revoke; the primary owner is refused; a repeat is `unchanged` |
+
+REST: `GET /api/plans/<p>/owners`, `POST /api/plans/<p>/owners`, `POST /api/plans/<p>/owners/rm` (`{person, why}`). Who may: the owner, a
+co-owner, an admin. Refused (`conflict`): a draft, a mirror, a plan without an owner. Migration `002` (additive).
+
 ## Environment variables
 
 | Variable | Where | What |

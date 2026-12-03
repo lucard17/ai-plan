@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 process.env.PLAN_TZ ??= "Europe/Moscow"; const { createDraft, draftDiff, applyDraft, dropDraft, hangingView, openStore, PlanError, withActor, withAgent, agentKey, eventShape, upsertPlan, initPlan, importPlan, patchPlan, setOff, removeOff, offList, upsertTrack, addItem, addEvent, addLog, planView, itemView, applyStructure, exportPlan, checkPlan, listPlans, doneView, feedView,
-    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, pageLang, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, observeNames, lookupName, park, unpark, todayTz, rowOrder }
+    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, pageLang, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, ownerAdd, ownerRemove, ownerList, observeNames, lookupName, park, unpark, todayTz, rowOrder }
     = await import("../src/core.mjs");
 
 import { openPgSync } from "../src/pgsync.mjs";
@@ -3455,6 +3455,51 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
         assert.deepEqual(seq(() => cs.db.prepare("update plans set area = 'changed by run' where name = 'p'").run()), ["changed by exec", "changed by run"],
             "queries: a direct run inside a scope resets the read cache");
     }
+}
+// co-owners: owner add|rm|ls, the rights of a co-owner, refusals that write nothing
+{
+    const k = newStore("coown.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const own = mk("20", "own"), co = mk("21", "co"), other = mk("22", "other"), adm = mk("23", "adm", ["admin"]);
+    for (const x of [own, co, other, adm]) upsertPerson(k, adm, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
+    initPlan(k, own, { name: "cp", title: "Shared" });
+    upsertTrack(k, own, "cp", { key: "T", title: "T" });
+    const marks = () => k.db.prepare("select count(*) n from plan_owner_marks").get().n;
+    assert.throws(() => addItem(k, co, "cp", { key: "x", track: "T", title: "X", dur: 1 }), code("forbidden"), "co-owners: a stranger cannot add a stage");
+    assert.throws(() => ownerAdd(k, other, "cp", { person: "co", why: "try" }), code("forbidden"), "co-owners: a stranger cannot grant");
+    assert.throws(() => ownerAdd(k, own, "cp", { person: "co" }), (e) => e instanceof PlanError, "co-owners: why is required");
+    assert.equal(marks(), 0, "co-owners: refusals write nothing");
+    assert.equal(ownerAdd(k, own, "cp", { person: "co", why: "epic together" }).granted, true);
+    assert.equal(ownerAdd(k, own, "cp", { person: "co", why: "again" }).unchanged, true, "co-owners: a repeat is unchanged");
+    assert.equal(marks(), 1, "co-owners: a repeat writes nothing");
+    addItem(k, co, "cp", { key: "x", track: "T", title: "X", dur: 1 });
+    assert.ok(listPlans(k, co).find((p) => p.name === "cp").own, "co-owners: the plan is own for a co-owner");
+    assert.ok(!listPlans(k, other).find((p) => p.name === "cp")?.own, "co-owners: not own for a stranger");
+    const l = ownerList(k, co, "cp");
+    assert.deepEqual([l.owner.key, l.co.map((x) => x.key), l.can], ["own", ["co"], true], "co-owners: the list");
+    assert.equal(ownerList(k, other, "cp").can, false, "co-owners: a stranger cannot grant (can)");
+    // a co-owner grants; the primary owner is not removed by anyone
+    assert.equal(ownerAdd(k, co, "cp", { person: "other", why: "invite" }).granted, true, "co-owners: a co-owner grants");
+    assert.throws(() => ownerRemove(k, co, "cp", { person: "own", why: "x" }), code("conflict"), "co-owners: the primary owner is not removed");
+    assert.throws(() => ownerRemove(k, adm, "cp", { person: "own", why: "x" }), code("conflict"), "co-owners: not even by an admin");
+    assert.equal(ownerRemove(k, adm, "cp", { person: "other", why: "left" }).revoked, true, "co-owners: an admin revokes");
+    assert.equal(ownerRemove(k, own, "cp", { person: "other", why: "x" }).unchanged, true, "co-owners: a repeated revoke is unchanged");
+    assert.throws(() => ownerRemove(k, own, "cp", { person: "adm", why: "x" }), code("conflict"), "co-owners: never a co-owner: conflict");
+    assert.throws(() => addItem(k, other, "cp", { key: "y", track: "T", title: "Y", dur: 1 }), code("forbidden"), "co-owners: a revoked co-owner loses the rights");
+    assert.equal(ownerRemove(k, co, "cp", { person: "co", why: "bye" }).revoked, true, "co-owners: a co-owner may remove themselves");
+    assert.throws(() => addItem(k, co, "cp", { key: "z", track: "T", title: "Z", dur: 1 }), code("forbidden"));
+    // private plan is visible to a co-owner
+    ownerAdd(k, own, "cp", { person: "co", why: "back" });
+    k.db.prepare("update plans set visibility = 'private' where name = 'cp'").run();
+    assert.ok(planView(k, co, "cp"), "co-owners: a private plan is visible to a co-owner");
+    assert.throws(() => planView(k, other, "cp"), code("not_found"), "co-owners: and not to a stranger");
+    k.db.prepare("update plans set visibility = 'public' where name = 'cp'").run();
+    // refusals: draft, no owner
+    const d = createDraft(k, own, "cp");
+    assert.throws(() => ownerAdd(k, own, d.name, { person: "co", why: "x" }), code("conflict"), "co-owners: a draft takes none");
+    initPlan(k, { actor: null, via: "cli" }, { name: "free", title: "Free" });
+    assert.throws(() => ownerAdd(k, adm, "free", { person: "co", why: "x" }), code("conflict"), "co-owners: a plan without an owner takes none");
+    assert.throws(() => ownerAdd(k, own, "cp", { person: "nobody", why: "x" }), code("not_found"), "co-owners: unknown person");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run

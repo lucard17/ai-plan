@@ -14,6 +14,7 @@
 //                                                       the source's plan owner right) · throw away; after apply/drop the draft is closed
 //   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
+//   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
 //                                                       and slip; instead of dates — "≈ N work days if started" (chain by estimates)
 //   aiplan unpark <plan>[/<key>] [--why "…"]           back to work: dates from today, the baseline — a snapshot of that day; the first start
@@ -399,6 +400,9 @@ const REST = {
     closePlan: (n, { why, force }) => ["POST", `${pp(n)}/close`, { why, force }],
     reopenPlan: (n, { why }) => ["POST", `${pp(n)}/reopen`, { why }],
     rebaseline: (n, { why }) => ["POST", `${pp(n)}/rebaseline`, { why }],
+    ownerList: (n) => ["GET", `${pp(n)}/owners`],
+    ownerAdd: (n, b) => ["POST", `${pp(n)}/owners`, b],
+    ownerRemove: (n, b) => ["POST", `${pp(n)}/owners/rm`, b],
     park: (n, { key, why }) => ["POST", `${key ? `${pp(n)}/items/${enc(key)}` : pp(n)}/park`, noNull({ why })],
     unpark: (n, { key, why }) => ["POST", `${key ? `${pp(n)}/items/${enc(key)}` : pp(n)}/unpark`, noNull({ why })],
     applyStructure: (n, { structure, why, dry }) => ["PUT", `${pp(n)}/structure${qs({ dry: dry ? 1 : 0 })}`, { structure, why }],
@@ -2197,6 +2201,24 @@ if (cmd === "serve") {
     await new Promise(() => {});
 }
 
+// co-owners of a plan: owner ls <plan> · owner add|rm <plan> <person> --why "…" (a person: a key, an email or an account id of the directory)
+if (cmd === "owner") {
+    const [sub, name, person] = pos, USAGE = 'owner ls <plan> · owner add|rm <plan> <person> --why "…"';
+    if (!["ls", "add", "rm"].includes(sub) || !name || (sub === "ls" ? pos.length > 2 : pos.length !== 3)) die(USAGE);
+    if (sub !== "ls" && (flags.why == null || flags.why === true)) die(`owner ${sub}: --why "…" — why we ${sub === "add" ? "add" : "remove"} the co-owner`);
+    const { name: pn, place: where } = await locate(name, cmd);
+    const X = executor(where), tag = PLACE[where].tag;
+    if (sub === "ls") {
+        const v = await X.ownerList(pn), nm = (x) => `${x.key ?? x.id}${x.name && x.name !== x.key ? ` (${x.name})` : ""}`;
+        console.log(`plan ${pn} [${tag}] — owner: ${v.owner ? nm(v.owner) : "— (no owner: everyone may change it)"}`);
+        for (const c of v.co) console.log(`  co-owner ${nm(c)}  · ${c.at} ${c.by ?? c.via}: ${c.why}`);
+        if (!v.co.length) console.log("  no co-owners");
+        process.exit(0);
+    }
+    const r = await (sub === "add" ? X.ownerAdd : X.ownerRemove)(pn, { person: String(person), why: String(flags.why) });
+    console.log(r.unchanged ? `${sub === "add" ? "already a co-owner" : "already not a co-owner"}: ${r.person} [${tag}] plan ${pn}` : `recorded [${tag}]: ${r.at} plan ${pn} co-owner ${r.person} ${sub === "add" ? "added" : "removed"}`);
+    process.exit(0);
+}
 if (cmd === "park" || cmd === "unpark") {
     // parked: <plan> is the whole plan (plan owner), <plan>/<key> is a stage (like stage events)
     const [name, key] = String(pos[0] ?? "").split("/");

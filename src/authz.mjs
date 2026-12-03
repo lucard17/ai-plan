@@ -23,7 +23,14 @@ export const CARD_CMDS = new Set(["card-link", "card-unlink"]);
 // does not send them to the server: for a server plan sql/serve/migrate-identity/publish are refused, build makes the page itself from the server's view
 export const REMOTE_DENY = new Set(["serve", "sql", "build", "migrate-identity", "publish"]);
 export const isAdmin = (actor) => !!actor && (actor.roles ?? []).some((r) => r === "admin");
-export const visible = (actor, plan) => !actor || !plan || plan.visibility !== "private" || plan.owner_user_id === actor.id;
+// co-owners (the plan_owner_marks journal): plan.co_owners is the list of accounts whose last entry for the plan is "grant", a comma-separated
+// string (from SQL) or an array; a row loaded without the column has none, and then the plan has its single owner, as before
+export const coOwnerIds = (plan) => { const c = plan?.co_owners; return Array.isArray(c) ? c.map(String) : typeof c === "string" && c ? c.split(",") : []; };
+// the plan owner for rights: a plan without an owner (everyone), its primary owner (owner_user_id) or a co-owner. The ONLY place that answers it
+export const isPlanOwner = (plan, actor) => !plan?.owner_user_id || !actor || plan.owner_user_id === actor.id || coOwnerIds(plan).includes(String(actor.id));
+// whether the account is the plan's owner or a co-owner by name (a plan without an owner belongs to nobody: unlike isPlanOwner, which lets everyone in)
+export const ownsPlan = (plan, actor) => !!actor && plan?.owner_user_id != null && isPlanOwner(plan, actor);
+export const visible = (actor, plan) => !actor || !plan || plan.visibility !== "private" || ownsPlan(plan, actor);
 export function authorize(actor, cmd, plan, ctx = {}) {
     if (!actor) return null;
     if (REMOTE_DENY.has(cmd)) return `${cmd} does not run on the server`;
@@ -43,7 +50,7 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     // ctx.to is the addressee's account (for the addressee "plan owner", the owner's account), ctx.askedBy is the account the question was recorded under (for an agent, its owner).
     // A plan without an owner is like the structure: allowed to all
     if (QUESTION_CMDS.has(cmd) && cmd !== "ask") {
-        const owner = !plan?.owner_user_id || plan.owner_user_id === actor.id;
+        const owner = isPlanOwner(plan, actor);
         if (owner || (ctx.to != null && String(ctx.to) === actor.id)) return null;
         const asker = cmd === "drop-question" || cmd === "reopen-question";
         if (asker && ctx.askedBy != null && String(ctx.askedBy) === actor.id) return null;
@@ -53,7 +60,7 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     // ctx.performer is the account of the stage's assignee (a person of this database), ctx.openedBy is the account the pilot was opened under (for an agent, its owner).
     // A plan without an owner is like the structure: allowed to all
     if (cmd === "pilot-close" || cmd === "pilot-amend" || cmd === "pilot-reopen") {
-        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if (isPlanOwner(plan, actor)) return null;
         if ((ctx.performer != null && String(ctx.performer) === actor.id) || (ctx.openedBy != null && String(ctx.openedBy) === actor.id)) return null;
         const what = { "pilot-close": "closing the pilot", "pilot-amend": "amending the pilot", "pilot-reopen": "reopening the pilot" }[cmd];
         return `no rights: ${what} in plan ${plan.name} is for the stage assignee, the opener or the plan owner`;
@@ -61,17 +68,19 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     // cards: link/unlink is for the stage holder (the account of its assignee) or the plan owner.
     // A plan without an owner is like the structure: allowed to all
     if (CARD_CMDS.has(cmd)) {
-        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if (isPlanOwner(plan, actor)) return null;
         if (ctx.holder != null && String(ctx.holder) === actor.id) return null;
         return `no rights: ${cmd === "card-link" ? "linking the stage to a card" : "unlinking the stage from a card"} in plan ${plan.name} is for the stage holder or the plan owner`;
     }
     // fixes of stage events: the event's author (ctx.eventActor is the event's actor_user_id, for an agent its owner)
     // or the plan owner. A plan without an owner is like the structure: allowed to all
     if (cmd === "fix-event") {
-        if (!plan?.owner_user_id || plan.owner_user_id === actor.id) return null;
+        if (isPlanOwner(plan, actor)) return null;
         if (ctx.eventActor != null && String(ctx.eventActor) === actor.id) return null;
         return `no rights: a fix of an event is for its author or the plan owner`;
     }
+    // co-owners of a plan: granted and revoked by the plan owner, a co-owner or admin (full parity; the primary owner is protected by the core)
+    if (cmd === "owner") return plan && (isPlanOwner(plan, actor) || isAdmin(actor)) ? null : `no rights: owner in plan ${plan?.name ?? ""} is for the plan owner, a co-owner or an admin`;
     // goals: rights go by the goal, not by the plan: no plan is passed to authorize
     if (cmd === "outcome-add" || cmd === "measure") return null;
     // goal states: goal state transitions are like an amend: the owner only
@@ -90,6 +99,6 @@ export function authorize(actor, cmd, plan, ctx = {}) {
         if (!ctx.outcomeOwner || String(ctx.outcomeOwner) === actor.id) return null;
         return `no rights: ${cmd === "outcome-skip" ? "skipping a unit" : "returning a unit to work"} is only for the goal owner`;
     }
-    if (plan && STRUCT_CMDS.has(cmd) && plan.owner_user_id && plan.owner_user_id !== actor.id) return `no rights: ${cmd} in plan ${plan.name} is for the owner`;
+    if (plan && STRUCT_CMDS.has(cmd) && !isPlanOwner(plan, actor)) return `no rights: ${cmd} in plan ${plan.name} is for the owner`;
     return null;
 }

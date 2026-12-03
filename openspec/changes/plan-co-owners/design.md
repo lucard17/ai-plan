@@ -37,7 +37,7 @@ A plan without an owner keeps "everyone may" and takes no co-owners (there is no
 
 - CLI: `aiplan owner add <plan> <person> --why "…"`, `owner rm …`, `owner list <plan>`. `<person>` is a key, an email or an
   account id of the directory (`people`), like `--who`.
-- REST: `GET/POST /api/plans/<plan>/owners`; the gateway headers decide the actor as before.
+- REST: `GET /api/plans/<plan>/owners`, `POST …/owners` (grant), `POST …/owners/rm` (revoke); the gateway headers decide the actor as before.
 - Page: the plan header shows the owner and co-owners; "+" for those who may grant.
 - Mattermost plugin: no change; accounts are the same opaque ids.
 

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
-import { authorize, visible, isAdmin } from "./authz.mjs";
+import { authorize, visible, isAdmin, isPlanOwner, ownsPlan, coOwnerIds } from "./authz.mjs";
 // the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + aiplan migrate
 import { openPgSync } from "./pgsync.mjs";
 import { checkSchema } from "./migrate.mjs";
@@ -236,7 +236,10 @@ function crossResolve(db, addr) {
     return it ? { plan: p.name, key: it.key, uid: it.uid } : null;
 }
 const crossItem = (db, u) => db.prepare("select plan, key, removed_at from items where uid = ?").get(u) ?? null;
-const PLAN_VIS = "select name, owner_user_id, visibility, mirror_lost_at, published_to, draft_of from plans where name = ?";
+// co-owners of a plan (the plan_owner_marks journal, 002): accounts whose last entry for the plan is "grant", comma-separated (account ids have no commas);
+// a column for every select of a plans row that goes to visible()/authorize() — a row without it has the single owner
+const coCol = (a = "plans") => `(select string_agg(g.account_id, ',') from plan_owner_marks g where g.plan_uid = ${a}.uid and g.ev = 'grant' and g.id = (select max(x.id) from plan_owner_marks x where x.plan_uid = g.plan_uid and x.account_id = g.account_id)) as co_owners`;
+const PLAN_VIS = `select name, owner_user_id, visibility, mirror_lost_at, published_to, draft_of, ${coCol()} from plans where name = ?`;
 // plan visibility (PLAN_VIS) through the readScope cache; in a warm cache it is the full plans row: readers take only the named fields
 const planVis = (s, name) => smemo(s.db, `pv|${name}`, () => s.db.prepare(PLAN_VIS).get(name) ?? null);
 const isMarked = (o, k) => Object.hasOwn(o, k);
@@ -412,7 +415,7 @@ const AGENT_ADDR = (x) => `case when a.kind = 'agent' then a.key else ${x}.agent
 function planGroups(db, names) {
     const ph = names.map(() => "?").join(", ");
     const G = { prow: new Map(), tracks: new Map(), waits: waitsGroups(db, names), mrs: mrsGroups(db, names), items: new Map() };
-    for (const p of db.prepare(`select * from plans where name in (${ph})`).all(...names)) G.prow.set(p.name, p);
+    for (const p of db.prepare(`select p.*, ${coCol("p")} from plans p where p.name in (${ph})`).all(...names)) G.prow.set(p.name, p);
     for (const r of db.prepare(`select t.plan g, t.key, t.title, t.color, t.uid, ${AGENT_ADDR("t")} agent from tracks t left join people a on a.uid = t.agent_uid where t.plan in (${ph}) and t.removed_at is null order by t.plan, t.sort`)
         .all(...names).map(({ g, agent, ...t }) => ({ g, t: agent ? { ...t, agent } : t }))) {
         let l = G.tracks.get(r.g); if (!l) G.tracks.set(r.g, l = []);
@@ -480,7 +483,7 @@ function warmPlans(db, names) {
         if (!c.has(`pu|${n}`)) c.set(`pu|${n}`, prow.uid);
         if (!c.has(`pex|${n}`)) c.set(`pex|${n}`, 1);
         if (!c.has(`pv|${n}`)) c.set(`pv|${n}`, prow);
-        if (!c.has(`pr|${n}`)) c.set(`pr|${n}`, Object.fromEntries(PLAN_ROW_COLS.map((k) => [k, prow[k] ?? null])));
+        if (!c.has(`pr|${n}`)) c.set(`pr|${n}`, Object.fromEntries([...PLAN_ROW_COLS, "co_owners"].map((k) => [k, prow[k] ?? null])));
         if (!c.has(`pt|${n}`)) c.set(`pt|${n}`, prow.title);
         if (!c.has(`pc|${n}`)) c.set(`pc|${n}`, prow.created_at);
     }
@@ -2418,7 +2421,7 @@ export const TAKE_TEXT = "took the stage from agent ";
 const agentOut = (g, t) => ({ ...(g?.note ? { agent_note: g.note } : {}), ...(t ? { took: t } : {}) });
 const actorKey = (ctx) => (ctx.actor ? `u:${ctx.actor.id}` : "local"); // the slot key, as in memo: the view depends on the account
 const PLAN_ROW_COLS = ["name", "uid", "draft_of_uid", "owner_user_id", "visibility", "draft_of", "draft_src", "published_to", "source_uid", "publish_pending", "mirror_of", "mirror_cursor", "mirror_at", "mirror_actor", "mirror_lost_at", "area"];
-const PLAN_ROW_SELECT = PLAN_ROW_COLS.join(", ");
+const PLAN_ROW_SELECT = `${PLAN_ROW_COLS.join(", ")}, ${coCol()}`;
 export const planRow = (s, name) => smemo(s.db, `pr|${name}`, () => s.db.prepare(`select ${PLAN_ROW_SELECT} from plans where name = ?`).get(name) ?? null);
 // plans rows for a list of plans in one query into the readScope cache (pr| is the same set of columns as planRow)
 function warmPlanRows(s, names) {
@@ -2454,7 +2457,7 @@ const CLOSED_HINT = (s, n) => `plan ${n} is closed (${closedOf(s, n).at}): writi
 // a removed mirror (published_to = MIRROR_REMOVED) is outside the lists: its journal rows stay (triggers), and a repeated aiplan mirror brings it back
 export const MIRROR_REMOVED = "mirror-removed";
 // a mirror whose access is lost is also outside the views (only plans/mirror with a mark and an explicit ls/show)
-export const planNames = (s, ctx) => smemo(s.db, `pn|${actorKey(ctx)}`, () => s.db.prepare("select name, owner_user_id, visibility from plans where published_to is distinct from ? and mirror_lost_at is null order by created_at").all(MIRROR_REMOVED).filter((p) => visible(ctx.actor, p)).map((r) => r.name));
+export const planNames = (s, ctx) => smemo(s.db, `pn|${actorKey(ctx)}`, () => s.db.prepare(`select name, owner_user_id, visibility, ${coCol()} from plans where published_to is distinct from ? and mirror_lost_at is null order by created_at`).all(MIRROR_REMOVED).filter((p) => visible(ctx.actor, p)).map((r) => r.name));
 // plans that are not closed: Hanging, /all, people's load; Done and report go over all (planNames), minus drafts
 const openNames = (s, ctx) => smemo(s.db, `on|${actorKey(ctx)}`, () => {
     const names = new Set(planNames(s, ctx));
@@ -2560,9 +2563,9 @@ export function lookupName(s, addr, place = null) {
 // a plan by address (name, uuid, former name) → { name, uid, by: name|uid|alias } or null (missing or not visible to the account)
 export function resolvePlan(s, ctx, addr) {
     if (typeof addr !== "string" || !addr) return null;
-    let row = s.db.prepare("select name, uid, owner_user_id, visibility from plans where name = ?").get(addr), by = "name";
-    if (!row && UUID_RE.test(addr)) { row = s.db.prepare("select name, uid, owner_user_id, visibility from plans where uid = ?").get(addr.toLowerCase()); by = "uid"; }
-    if (!row) { const u = aliasUid(s.db, "plan", "", addr); if (u) { row = s.db.prepare("select name, uid, owner_user_id, visibility from plans where uid = ?").get(u); by = "alias"; } }
+    let row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(addr), by = "name";
+    if (!row && UUID_RE.test(addr)) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where uid = ?`).get(addr.toLowerCase()); by = "uid"; }
+    if (!row) { const u = aliasUid(s.db, "plan", "", addr); if (u) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where uid = ?`).get(u); by = "alias"; } }
     return row && visible(ctx.actor, row) ? { name: row.name, uid: row.uid, by } : null;
 }
 // a (live) stage of the plan by address: key, uuid, former key → current key or null
@@ -2611,7 +2614,7 @@ export function resolveAny(s, ctx, addr) {
     }
     if (!UUID_RE.test(addr)) { const r = resolvePlan(s, ctx, addr); return r ? { kind: "plan", plan: r.name, uid: r.uid } : null; }
     const u = addr.toLowerCase();
-    const seen = (name) => { const r = s.db.prepare("select name, owner_user_id, visibility from plans where name = ?").get(name); return r && visible(ctx.actor, r) ? r.name : null; };
+    const seen = (name) => { const r = s.db.prepare(`select name, owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(name); return r && visible(ctx.actor, r) ? r.name : null; };
     const p0 = s.db.prepare("select name from plans where uid = ?").get(u);
     if (p0) { const n = seen(p0.name); return n ? { kind: "plan", plan: n, uid: u, title: s.db.prepare("select title from plans where uid = ?").get(u).title } : null; }
     for (const t of ["items", "tracks"]) {
@@ -3561,7 +3564,7 @@ function plansIndexRows(s, ctx, h) {
         // open pilots (the Pilots section) by the plan's Hanging rows (live open stages)
         const pn = mine.filter((x) => x.kind === "pilot").length;
         return { name: r.name, title: p.title, area: r.area ?? null, gaps, hanging: mine.length, kinds, who, ...(qn ? { questions: qn } : {}), ...(pn ? { pilots: pn } : {}),
-            owner: !r.mirror_of && (!ctx.actor || r.owner_user_id === ctx.actor.id), draft_of: r.draft_of ?? null, mirror: !!r.mirror_of, closed,
+            owner: !r.mirror_of && (!ctx.actor || ownsPlan(r, ctx.actor)), draft_of: r.draft_of ?? null, mirror: !!r.mirror_of, closed,
             ...(parked ? { parked: true } : {}) };
     });
 }
@@ -3631,11 +3634,11 @@ function ganttView(s, ctx, p, evs, logSuffix) {
 // ── views (read only) ──────────────────────────────────────────────────────────────────────────────────
 // plans: a plan's id is its name; closed ones only with all
 function listPlans0(s, ctx, { all = false } = {}) {
-    return s.db.prepare("select p.name, p.title, p.goal, p.milestone, p.area, p.owner_user_id, p.visibility, p.source_uid, p.draft_of, p.mirror_of, p.mirror_at, p.mirror_lost_at, (select count(*) from items i where i.plan = p.name and i.removed_at is null) n, (select count(*) from events_live e where e.plan_uid = p.uid) ev, p.uid from plans p where p.published_to is distinct from ? order by p.created_at").all(MIRROR_REMOVED)
+    return s.db.prepare(`select p.name, p.title, p.goal, p.milestone, p.area, p.owner_user_id, p.visibility, ${coCol("p")} , p.source_uid, p.draft_of, p.mirror_of, p.mirror_at, p.mirror_lost_at, (select count(*) from items i where i.plan = p.name and i.removed_at is null) n, (select count(*) from events_live e where e.plan_uid = p.uid) ev, p.uid from plans p where p.published_to is distinct from ? order by p.created_at`).all(MIRROR_REMOVED)
         .filter((p) => visible(ctx.actor, p))
         .map((p) => ({ ...p, parked: parksOf(s, p.name).plan }))
         .map((p) => ({ name: p.name, title: p.title, milestone: p.milestone ?? p.goal, goal: p.milestone ?? p.goal, area: p.area ?? null, items: p.n, events: p.ev, closed: closedOf(s, p.name), source_uid: p.source_uid ?? null, draft_of: p.draft_of ?? null,
-            own: !!ctx.actor && p.owner_user_id === ctx.actor.id, uid: p.uid, ...(p.mirror_of ? { mirror: { of: p.mirror_of, at: p.mirror_at, lost: p.mirror_lost_at ?? null } } : {}),
+            own: ownsPlan(p, ctx.actor), uid: p.uid, ...(p.mirror_of ? { mirror: { of: p.mirror_of, at: p.mirror_at, lost: p.mirror_lost_at ?? null } } : {}),
             ...(p.parked ? { parked: { at: p.parked.at, why: p.parked.why } } : {}) }))
         .filter((p) => all || !p.closed);
 }
@@ -4149,7 +4152,7 @@ function refErrors(db, name, ctx = { actor: null }) {
     const out = [];
     const own = !!db.prepare(`select 1 from plans where name = ? and name in (${OWN_PLANS})`).get(name);
     const bad = (what, rows, f) => { for (const r of rows) out.push(`uid link differs from the key: ${what} ${f(r)}`); };
-    const seen = (pl) => { const b = pl && db.prepare("select owner_user_id, visibility from plans where name = ?").get(pl); return !!b && visible(ctx.actor, b); };
+    const seen = (pl) => { const b = pl && db.prepare(`select owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(pl); return !!b && visible(ctx.actor, b); };
     const cross = (r) => (r.bp != null ? r.bp !== r.ap : isCross(r.waits));
     bad("«waits»", db.prepare(`select w.key, w.waits, w.item_uid, w.waits_uid, a.key ak, a.plan ap, a.removed_at ag, b.removed_at bg, b.plan bp, ${WAITS_ADDR("a", "b")} bk from waits w
         left join items a on a.uid = w.item_uid left join items b on b.uid = w.waits_uid where w.plan = ? or a.plan = ?`).all(name, name)
@@ -4199,7 +4202,7 @@ export function offList(s, ctx, { who } = {}) {
 }
 export function me(s, ctx) {
     if (!ctx.actor) return null;
-    return { id: ctx.actor.id, key: ctx.actor.key, email: ctx.actor.email ?? null, owns: s.db.prepare("select name from plans where owner_user_id = ?").all(ctx.actor.id).map((r) => r.name) };
+    return { id: ctx.actor.id, key: ctx.actor.key, email: ctx.actor.email ?? null, owns: s.db.prepare(`select name from plans p where owner_user_id = ? or (${coCol("p").replace(/ as co_owners$/, "")}) like ?`).all(ctx.actor.id, `%${ctx.actor.id}%`).map((r) => r.name).filter((n) => ownsPlan(planRow(s, n), ctx.actor)) };
 }
 
 // ── write operations ───────────────────────────────────────────────────────────────────────────────────────
@@ -4380,14 +4383,14 @@ function upsertPlanTx(s, ctx, { name, plan: src, events: evs = [], logs = [], ba
     for (const x of [...evs, ...logs, ...closes, ...parks, ...questions, ...question_events, ...nows, ...pilots, ...pilot_events, ...pilot_marks, ...fixes, ...clinks]) if (!isStr(x.uid)) fail("invalid", "publish: every journal record needs a uid");
     uniqueUids({ events: evs, logs, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, item_cards: clinks });
     return tx(s.db, () => {
-        const row = s.db.prepare("select name, owner_user_id from plans where uid = ?").get(uid);
+        const row = s.db.prepare(`select name, owner_user_id, ${coCol()} from plans where uid = ?`).get(uid);
         let created = false, added = 0, at = name;
         if (!row) {
             if (planRow(s, name)) fail("conflict", `name ${name} is taken by another plan`);
             const r = importPlan(s, ctx, { name, plan: { ...src, uid }, events: evs, logs, baselines, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, cards: cardSrc, item_cards: clinks }, { keepPlanUid: true });
             created = true; added = r.events + r.logs + r.closes + (r.parks ?? 0) + questions.length + question_events.length + nows.length + pilots.length + pilot_events.length + pilot_marks.length + fixes.length + clinks.length;
         } else {
-            if (row.owner_user_id !== (ctx.actor?.id ?? null)) fail("conflict", `name ${name} is taken by another plan`);
+            if (!(row.owner_user_id === (ctx.actor?.id ?? null) || (ctx.actor && coOwnerIds(row).includes(String(ctx.actor.id))))) fail("conflict", `name ${name} is taken by another plan`);
             at = row.name;
             // the server plan's structure must match the one sent: a mismatch means the plan changed after the first attempt (or a copy
             // bypassing the mark); we do not overwrite: refused with the difference, nothing is lost
@@ -5947,7 +5950,7 @@ function outcomeComputed(o, f, pts, today = todayTz(), u = null) {
 function outItems(s, ctx, uids) {
     const out = [];
     if (!uids.length) return out;
-    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id
+    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCol("p")}
         from items i join plans p on p.name = i.plan where i.uid in (${uids.map(() => "?").join(", ")})`).all(...uids);
     const byUid = new Map(rows.map((r) => [r.uid, r])), cache = new Map();
     for (const uid of uids) {
@@ -5968,7 +5971,7 @@ function outItems(s, ctx, uids) {
 function outUnitItemMap(s, ctx, uids) {
     const map = new Map();
     if (!uids.length) return map;
-    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id
+    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCol("p")}
         from items i join plans p on p.name = i.plan where i.uid in (${uids.map(() => "?").join(", ")})`).all(...uids);
     const byUid = new Map(rows.map((r) => [r.uid, r])), cache = new Map();
     for (const uid of uids) {
@@ -6501,6 +6504,56 @@ export function accessList(s, ctx) {
         where g.id = (select max(x.id) from access_grants x where x.account_id = g.account_id) order by g.account_id`).all()
         .map((r) => ({ id: r.id, active: r.ev === "grant", key: r.key ?? null, name: r.name ?? null, email: r.email ?? null, by: byKey(r.actor_user_id), via: r.via, at: r.at, why: r.why }));
     return { on: m?.ev === "on", mode: m ? { at: m.at, by: byKey(m.actor_user_id), via: m.via, why: m.why } : null, rows };
+}
+
+// ── co-owners of a plan ─────────────────────────────────────────────────────────────────────────────
+// A plan has one primary owner (plans.owner_user_id) and any number of co-owners: the plan_owner_marks journal (grant / revoke by account, the
+// account's last entry applies; append-only). A co-owner has every right of the owner (authz isPlanOwner) except being removed by another
+// co-owner: the primary owner is not in the journal, so a plan always keeps it. Granting and revoking: the primary owner, a co-owner and admin
+// (authz "owner"). A plan without an owner, a draft (private, its author is its owner) and a mirror take no co-owners.
+// the person for owner add|rm: a key, an email or an account id of the directory (a person without an account cannot own)
+function ownerPerson(s, what) {
+    const w = String(what ?? "").trim();
+    if (!w) fail("invalid", 'owner add|rm <plan> <person> --why "…"');
+    const row = s.db.prepare("select key, name, email, account_id from people where kind = 'human' and account_id is not null and (key = ? or lower(email) = lower(?) or account_id = ?) order by (key = ?) desc limit 1").get(w, w, w, w);
+    if (!row) fail("not_found", `no person ${w.slice(0, 60)} with an account in the directory (a key, an email or an account id; the person appears there on their first login)`);
+    return { id: String(row.account_id), key: row.key, name: row.name, email: row.email ?? null };
+}
+const ownerLast = (db, planUid, id) => db.prepare("select ev from plan_owner_marks where plan_uid = ? and account_id = ? order by id desc limit 1").get(planUid, id)?.ev ?? null;
+function ownerPlan(s, ctx, name, cmd) {
+    allow(s, ctx, cmd, name);
+    const row = planRow(s, name);
+    if (!row) fail("not_found", `no plan ${name}`);
+    return row;
+}
+function ownerWrite(s, ctx, ev, name, { person, why } = {}) {
+    const row = ownerPlan(s, ctx, name, "owner");
+    if (row.draft_of) fail("conflict", `plan ${name} is a draft: its owner is its author, drafts take no co-owners`);
+    if (row.mirror_of) fail("conflict", `plan ${name} is a mirror: co-owners are set on the source plan`);
+    if (!row.owner_user_id) fail("conflict", `plan ${name} has no owner: everyone may change it, there is nobody to share with`);
+    npText(`owner ${ev === "grant" ? "add" : "rm"} --why`, why);
+    const p = ownerPerson(s, person), last = ownerLast(s.db, row.uid, p.id);
+    if (p.id === String(row.owner_user_id)) fail("conflict", ev === "grant" ? `${p.key} is already the owner of plan ${name}` : `${p.key} is the primary owner of plan ${name}: not removed (transfer or ask an admin)`);
+    if (ev === "revoke" && last == null) fail("conflict", `${p.key} is not a co-owner of plan ${name}`);
+    if ((last === "grant") === (ev === "grant")) return { plan: name, person: p.key, id: p.id, unchanged: true };
+    const at = nowTzMinute(), who = authorOf(ctx);
+    s.db.prepare("insert into plan_owner_marks (uid, plan_uid, account_id, ev, why, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), row.uid, p.id, ev, why, at, new Date().toISOString(), who.actor, who.via, who.agent);
+    return { plan: name, person: p.key, id: p.id, [ev === "grant" ? "granted" : "revoked"]: true, at };
+}
+export const ownerAdd = locked((s, ctx, name, b) => ownerWrite(s, ctx, "grant", name, b));
+export const ownerRemove = locked((s, ctx, name, b) => ownerWrite(s, ctx, "revoke", name, b));
+// view: the primary owner, the current co-owners (who granted, when, why) and whether the viewer may grant and revoke
+export function ownerList(s, ctx, name) {
+    const row = ownerPlan(s, ctx, name, "ls");
+    const byId = (id) => (id == null ? null : s.db.prepare("select key, name, email from people where account_id = ?").get(String(id)) ?? null);
+    const key = (id) => (id == null ? null : byId(id)?.key ?? String(id));
+    const co = s.db.prepare(`select g.account_id id, g.at, g.why, g.via, g.actor_user_id from plan_owner_marks g where g.plan_uid = ? and g.ev = 'grant'
+        and g.id = (select max(x.id) from plan_owner_marks x where x.plan_uid = g.plan_uid and x.account_id = g.account_id) order by g.id`).all(row.uid)
+        .map((r) => ({ id: r.id, key: byId(r.id)?.key ?? null, name: byId(r.id)?.name ?? null, by: key(r.actor_user_id), via: r.via, at: r.at, why: r.why }));
+    const o = byId(row.owner_user_id);
+    return { plan: name, owner: row.owner_user_id == null ? null : { id: String(row.owner_user_id), key: o?.key ?? null, name: o?.name ?? null }, co,
+        can: !!row.owner_user_id && !row.draft_of && !row.mirror_of && !authorize(ctx.actor, "owner", row) };
 }
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
