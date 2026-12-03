@@ -2,12 +2,12 @@
 // State lives only in store (base + calendars + assignees); who acts is ctx = { actor, via, agent? }. Every operation and every view
 // checks rights itself (authz.mjs). A refusal is PlanError(code, text): bad_request · forbidden · not_found · conflict · invalid;
 // a refusal writes nothing. The CLI (plan.mjs) parses argv and prints on top of these functions; so does the shared service.
-import { roleIn, loadSpaceModel } from "./spaces.mjs";
+import { roleIn, loadSpaceModel, ROOT_UID } from "./spaces.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
-import { authorize, visible, isAdmin, isPlanOwner, ownsPlan, coOwnerIds } from "./authz.mjs";
+import { ROLES, can, authorize, visible, isAdmin, isPlanOwner, ownsPlan, coOwnerIds } from "./authz.mjs";
 // the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + aiplan migrate
 import { openPgSync } from "./pgsync.mjs";
 import { checkSchema } from "./migrate.mjs";
@@ -6568,6 +6568,147 @@ export function ownerList(s, ctx, name) {
     return { plan: name, owner: row.owner_user_id == null ? null : { id: String(row.owner_user_id), key: o?.key ?? null, name: o?.name ?? null }, co,
         can: !!row.owner_user_id && !row.draft_of && !row.mirror_of && !authorize(ctx.actor, "owner", row) };
 }
+
+// ── spaces: a tree above plans (plan-spaces) ──────────────────────────────────────────────────────
+// An address is root/team/sub (the first segment may be left out). The role in a space is spaces.mjs roleIn; every right is a flag of the role
+// (authz ROLE_RIGHTS). No actor (the local mode) may do everything. A space the actor cannot see is "no space" (not_found), not "forbidden".
+const SPACE_KEY_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const spaceByUid = (db, uid) => db.prepare("select uid, key, parent_uid, title, note, visibility, owner_user_id, created_at, removed_at from spaces where uid = ?").get(uid) ?? null;
+// the address of a space by its uid (the path of keys from root)
+function spaceAddr(db, uid) {
+    const keys = []; let cur = uid ?? ROOT_UID;
+    for (let i = 0; cur && i < 64; i++) { const r = db.prepare("select key, parent_uid from spaces where uid = ?").get(cur); if (!r) break; keys.unshift(r.key); cur = r.parent_uid; }
+    return keys.join("/");
+}
+// the space by address; an invisible one is not found
+function spaceFind(s, ctx, addr) {
+    const parts = String(addr ?? "").trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
+    if (!parts.length) fail("invalid", "a space address is root/team/…");
+    if (parts[0] !== "root") parts.unshift("root");
+    let row = s.db.prepare("select uid, key, parent_uid, title, note, visibility, owner_user_id, created_at, removed_at from spaces where parent_uid is null").get();
+    for (const k of parts.slice(1)) {
+        row = s.db.prepare("select uid, key, parent_uid, title, note, visibility, owner_user_id, created_at, removed_at from spaces where parent_uid = ? and key = ? and removed_at is null").get(row.uid, k);
+        if (!row) fail("not_found", `no space ${parts.join("/")}`);
+    }
+    if (ctx.actor && roleIn(spaceModel(s, ctx), ctx.actor, row.uid) == null) fail("not_found", `no space ${parts.join("/")}`);
+    return row;
+}
+// the role in the space has the right (the local mode has all)
+function spaceNeed(s, ctx, uid, right, what) {
+    if (!ctx.actor) return;
+    const role = roleIn(spaceModel(s, ctx), ctx.actor, uid);
+    if (!can(role, right)) fail("forbidden", `no rights: ${what} in space ${spaceAddr(s.db, uid)} needs the role with "${right}" (now: ${role ?? "none"})`, { authz: true });
+}
+const spaceMark = (s, ctx, uid, ev, value, why) => { const who = authorOf(ctx);
+    s.db.prepare("insert into space_marks (uid, space_uid, ev, value, why, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), uid, ev, value ?? null, why, nowTzMinute(), new Date().toISOString(), who.actor, who.via, who.agent); };
+export const spaceAdd = locked((s, ctx, { parent = "root", key, title, visibility = "open", note = null } = {}) => {
+    const par = spaceFind(s, ctx, parent);
+    spaceNeed(s, ctx, par.uid, "subspace", "a subspace");
+    if (!SPACE_KEY_RE.test(String(key ?? ""))) fail("invalid", "space key: lowercase letters, digits and dashes, up to 40, not starting with a dash");
+    if (!["open", "closed"].includes(visibility)) fail("invalid", "visibility is open or closed");
+    if (s.db.prepare("select 1 from spaces where parent_uid = ? and key = ? and removed_at is null").get(par.uid, key)) fail("conflict", `space ${spaceAddr(s.db, par.uid)}/${key} already exists`);
+    const uid = randomUUID();
+    s.db.prepare("insert into spaces (uid, key, parent_uid, title, note, visibility, owner_user_id, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(uid, key, par.uid, npText("space title", title ?? key), note, visibility, ctx.actor?.id ?? null, new Date().toISOString());
+    return { space: spaceAddr(s.db, uid), uid, visibility };
+});
+function spaceGrantWrite(s, ctx, ev, addr, { person, role, why } = {}) {
+    const sp = spaceFind(s, ctx, addr);
+    spaceNeed(s, ctx, sp.uid, "grant", "granting roles");
+    npText(`space ${ev} --why`, why);
+    if (ev === "grant" && !ROLES.includes(role)) fail("invalid", `role is one of ${ROLES.join(", ")}`);
+    const p = ownerPerson(s, person), pu = s.db.prepare("select uid from people where account_id = ?").get(p.id)?.uid;
+    if (!pu) fail("not_found", `no person ${p.key} in the directory`);
+    const last = s.db.prepare("select ev, role from space_grants where space_uid = ? and person_uid = ? order by id desc limit 1").get(sp.uid, pu);
+    if (ev === "revoke" && last?.ev !== "grant") fail("conflict", `${p.key} has no role in space ${spaceAddr(s.db, sp.uid)}`);
+    if (ev === "grant" && last?.ev === "grant" && last.role === role) return { space: spaceAddr(s.db, sp.uid), person: p.key, role, unchanged: true };
+    const who = authorOf(ctx);
+    s.db.prepare("insert into space_grants (uid, space_uid, person_uid, role, ev, why, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), sp.uid, pu, role ?? last.role, ev, why, nowTzMinute(), new Date().toISOString(), who.actor, who.via, who.agent);
+    return { space: spaceAddr(s.db, sp.uid), person: p.key, ...(ev === "grant" ? { role, granted: true } : { revoked: true }) };
+}
+export const spaceGrant = locked((s, ctx, addr, b) => spaceGrantWrite(s, ctx, "grant", addr, b));
+export const spaceRevoke = locked((s, ctx, addr, b) => spaceGrantWrite(s, ctx, "revoke", addr, b));
+const spaceRoot = (s, sp, what) => { if (!sp.parent_uid) fail("conflict", `the root space cannot be ${what}`); };
+export const spaceSetVisibility = locked((s, ctx, addr, visibility, { why } = {}) => {
+    const sp = spaceFind(s, ctx, addr); spaceNeed(s, ctx, sp.uid, "space-admin", visibility === "closed" ? "closing" : "opening");
+    npText("space --why", why);
+    if (sp.visibility === visibility) return { space: spaceAddr(s.db, sp.uid), visibility, unchanged: true };
+    s.db.prepare("update spaces set visibility = ? where uid = ?").run(visibility, sp.uid);
+    spaceMark(s, ctx, sp.uid, visibility === "closed" ? "close" : "open", null, why);
+    return { space: spaceAddr(s.db, sp.uid), visibility };
+});
+export const spaceRename = locked((s, ctx, addr, { key, title, why } = {}) => {
+    const sp = spaceFind(s, ctx, addr); spaceNeed(s, ctx, sp.uid, "space-admin", "renaming");
+    npText("space rename --why", why);
+    if (key != null) {
+        spaceRoot(s, sp, "renamed");
+        if (!SPACE_KEY_RE.test(String(key))) fail("invalid", "space key: lowercase letters, digits and dashes, up to 40");
+        if (s.db.prepare("select 1 from spaces where parent_uid = ? and key = ? and removed_at is null and uid <> ?").get(sp.parent_uid, key, sp.uid)) fail("conflict", `space ${key} already exists next to it`);
+    }
+    if (key == null && title == null) fail("invalid", "space rename: --key and/or --title");
+    s.db.prepare("update spaces set key = ?, title = ? where uid = ?").run(key ?? sp.key, title != null ? npText("space title", title) : sp.title, sp.uid);
+    spaceMark(s, ctx, sp.uid, "rename", JSON.stringify({ key: key ?? sp.key, title: title ?? sp.title, was: { key: sp.key, title: sp.title } }), why);
+    return { space: spaceAddr(s.db, sp.uid) };
+});
+export const spaceMove = locked((s, ctx, addr, to, { why } = {}) => {
+    const sp = spaceFind(s, ctx, addr), dest = spaceFind(s, ctx, to);
+    spaceRoot(s, sp, "moved"); spaceNeed(s, ctx, sp.uid, "space-admin", "moving"); spaceNeed(s, ctx, dest.uid, "space-admin", "moving into");
+    npText("space move --why", why);
+    for (let c = dest.uid, i = 0; c && i < 64; i++, c = spaceByUid(s.db, c)?.parent_uid) if (c === sp.uid) fail("conflict", "a space cannot be moved into itself or its own subspace");
+    if (s.db.prepare("select 1 from spaces where parent_uid = ? and key = ? and removed_at is null and uid <> ?").get(dest.uid, sp.key, sp.uid)) fail("conflict", `space ${sp.key} already exists in ${spaceAddr(s.db, dest.uid)}`);
+    const was = spaceAddr(s.db, sp.uid);
+    s.db.prepare("update spaces set parent_uid = ? where uid = ?").run(dest.uid, sp.uid);
+    spaceMark(s, ctx, sp.uid, "move", was, why);
+    return { space: spaceAddr(s.db, sp.uid), was };
+});
+export const spaceRemove = locked((s, ctx, addr, { why } = {}) => {
+    const sp = spaceFind(s, ctx, addr); spaceRoot(s, sp, "removed"); spaceNeed(s, ctx, sp.uid, "space-admin", "removing");
+    npText("space rm --why", why);
+    if (s.db.prepare("select 1 from spaces where parent_uid = ? and removed_at is null").get(sp.uid)) fail("conflict", `space ${spaceAddr(s.db, sp.uid)} has subspaces: move or remove them first`);
+    if (s.db.prepare("select 1 from plans where space_uid = ?").get(sp.uid)) fail("conflict", `space ${spaceAddr(s.db, sp.uid)} has plans: move them first`);
+    const a = spaceAddr(s.db, sp.uid);
+    s.db.prepare("update spaces set removed_at = ?, removed_key = key where uid = ?").run(new Date().toISOString(), sp.uid);
+    spaceMark(s, ctx, sp.uid, "remove", a, why);
+    return { space: a, removed: true };
+});
+// the spaces the actor sees, with their role and the number of plans straight in them
+export function spaceList(s, ctx) {
+    const model = spaceModel(s, ctx), out = [];
+    const cnt = new Map(s.db.prepare("select coalesce(space_uid, ?) u, count(*) n from plans group by 1").all(ROOT_UID).map((r) => [r.u, Number(r.n)]));
+    for (const r of s.db.prepare("select uid, title, visibility from spaces where removed_at is null").all()) {
+        const role = ctx.actor ? roleIn(model, ctx.actor, r.uid) : "admin";
+        if (role != null) out.push({ space: spaceAddr(s.db, r.uid), title: r.title, visibility: r.visibility, role, plans: cnt.get(r.uid) ?? 0 });
+    }
+    return out.sort((a, b) => a.space.localeCompare(b.space));
+}
+export function spaceShow(s, ctx, addr) {
+    const sp = spaceFind(s, ctx, addr), role = ctx.actor ? roleIn(spaceModel(s, ctx), ctx.actor, sp.uid) : "admin";
+    const roles = s.db.prepare(`select p.key, g.role, g.why, g.at from space_grants g join people p on p.uid = g.person_uid where g.space_uid = ? and g.ev = 'grant'
+        and g.id = (select max(x.id) from space_grants x where x.space_uid = g.space_uid and x.person_uid = g.person_uid) order by g.id`).all(sp.uid);
+    const log = s.db.prepare("select ev, value, why, at from space_marks where space_uid = ? order by id").all(sp.uid);
+    const subs = s.db.prepare("select uid from spaces where parent_uid = ? and removed_at is null").all(sp.uid).map((r) => spaceAddr(s.db, r.uid)).sort();
+    return { space: spaceAddr(s.db, sp.uid), title: sp.title, note: sp.note, visibility: sp.visibility, role, roles, subspaces: subs, log,
+        plans: s.db.prepare("select name from plans where coalesce(space_uid, ?) = ? order by created_at").all(ROOT_UID, sp.uid).map((r) => r.name) };
+}
+// move a plan between spaces: a PM in both, or the plan owner with DEV or more in the target (design 0.2)
+export const planMoveSpace = locked((s, ctx, name, to, { why } = {}) => {
+    allow(s, ctx, "ls", name);
+    const row = planRow(s, name), dest = spaceFind(s, ctx, to);
+    npText("move --why", why);
+    if (row.draft_of || row.mirror_of) fail("conflict", `plan ${name} is a draft or a mirror: it moves with its source`);
+    const from = row.space_uid ?? ROOT_UID;
+    if (from === dest.uid) return { plan: name, space: spaceAddr(s.db, dest.uid), unchanged: true };
+    if (ctx.actor) {
+        const m = spaceModel(s, ctx), a = roleIn(m, ctx.actor, from), b = roleIn(m, ctx.actor, dest.uid);
+        const pm = can(a, "structure") && can(b, "structure"), own = ownsPlan(row, ctx.actor) && can(b, "plan-create");
+        if (!pm && !own) fail("forbidden", `no rights: moving plan ${name} needs PM in both spaces or the plan owner with DEV in ${spaceAddr(s.db, dest.uid)}`, { authz: true });
+    }
+    s.db.prepare("update plans set space_uid = ? where uid = ?").run(dest.uid, row.uid);
+    spaceMark(s, ctx, dest.uid, "move", `plan:${name} from ${spaceAddr(s.db, from)}`, why);
+    return { plan: name, space: spaceAddr(s.db, dest.uid), was: spaceAddr(s.db, from) };
+});
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
 // The core does not call Kaiten: the caller brings the snapshot (the CLI via kaiten.mjs with ITS OWN key, the REST route in the body, Kaiten by webhook),

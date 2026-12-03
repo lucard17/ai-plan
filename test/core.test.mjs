@@ -3501,6 +3501,56 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => ownerAdd(k, adm, "free", { person: "co", why: "x" }), code("conflict"), "co-owners: a plan without an owner takes none");
     assert.throws(() => ownerAdd(k, own, "cp", { person: "nobody", why: "x" }), code("not_found"), "co-owners: unknown person");
 }
+// spaces: the tree, roles, closed spaces, moving a plan; refusals write nothing
+{
+    const SP = await import("../src/core.mjs");
+    const k = newStore("spaces.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const adm = mk("30", "sadm", ["admin"]), pm = mk("31", "spm"), dev = mk("32", "sdev"), rd = mk("33", "srd"), out = mk("34", "sout");
+    for (const x of [adm, pm, dev, rd, out]) upsertPerson(k, adm, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
+    assert.deepEqual(SP.spaceList(k, adm).map((x) => x.space), ["root"], "spaces: only the root at the start");
+    SP.spaceAdd(k, adm, { parent: "root", key: "team", title: "Team" });
+    SP.spaceAdd(k, adm, { parent: "team", key: "sec", title: "Secret", visibility: "closed" });
+    assert.throws(() => SP.spaceAdd(k, adm, { parent: "root", key: "team", title: "Dup" }), code("conflict"), "spaces: a sibling key is unique");
+    assert.throws(() => SP.spaceAdd(k, adm, { parent: "root", key: "Bad Key", title: "x" }), code("invalid"), "spaces: key form");
+    SP.spaceGrant(k, adm, "team", { person: "spm", role: "PM", why: "lead" });
+    SP.spaceGrant(k, adm, "team", { person: "srd", role: "reader", why: "guest" });
+    assert.equal(SP.spaceGrant(k, adm, "team", { person: "srd", role: "reader", why: "again" }).unchanged, true);
+    assert.throws(() => SP.spaceGrant(k, pm, "team", { person: "sdev", role: "DEV", why: "x" }), code("forbidden"), "spaces: PM does not grant");
+    assert.deepEqual(SP.spaceList(k, dev).map((x) => x.space), ["root", "root/team"], "spaces: a closed space is not in the list without a role");
+    assert.deepEqual(SP.spaceList(k, pm).map((x) => x.space), ["root", "root/team", "root/team/sec"], "spaces: a role at team is inherited into the closed subspace");
+    assert.equal(SP.spaceList(k, pm).find((x) => x.space === "root/team/sec").role, "PM");
+    assert.throws(() => SP.spaceShow(k, dev, "team/sec"), code("not_found"), "spaces: a closed space is not found without a role");
+    // roles on stages
+    initPlan(k, pm, { name: "tp", title: "T" }); upsertTrack(k, pm, "tp", { key: "T", title: "T" });
+    SP.planMoveSpace(k, pm, "tp", "team", { why: "to the team" });
+    addItem(k, pm, "tp", { key: "s1", track: "T", title: "S", dur: 2 });
+    assert.equal(SP.spaceShow(k, pm, "team").plans.includes("tp"), true);
+    addEvent(k, dev, "tp", "s1", { ev: "start" });
+    assert.throws(() => addEvent(k, rd, "tp", "s1", { ev: "done" }), code("forbidden"), "spaces: a reader writes no stage events");
+    assert.throws(() => addItem(k, dev, "tp", { key: "s2", track: "T", title: "S2", dur: 1 }), code("forbidden"), "spaces: DEV does not change the structure of another's plan");
+    addItem(k, pm, "tp", { key: "s2", track: "T", title: "S2", dur: 1 });
+    // moving a plan
+    assert.throws(() => SP.planMoveSpace(k, dev, "tp", "root", { why: "x" }), code("forbidden"), "spaces: DEV does not move another's plan");
+    assert.equal(SP.planMoveSpace(k, pm, "tp", "root", { why: "own" }).space, "root", "spaces: the owner moves their own plan where they have DEV");
+    SP.planMoveSpace(k, pm, "tp", "team", { why: "back" });
+    initPlan(k, adm, { name: "ap", title: "A" });
+    assert.throws(() => SP.planMoveSpace(k, pm, "ap", "team", { why: "x" }), code("forbidden"), "spaces: PM in one space only does not move another's plan");
+    SP.planMoveSpace(k, adm, "tp", "root", { why: "back" }); SP.planMoveSpace(k, adm, "tp", "team/sec", { why: "secret" });
+    // visibility, close/open, rm
+    assert.throws(() => SP.spaceSetVisibility(k, pm, "team", "closed", { why: "x" }), code("forbidden"), "spaces: PM does not close");
+    assert.throws(() => SP.spaceRemove(k, adm, "team/sec", { why: "x" }), code("conflict"), "spaces: not removed with plans");
+    assert.throws(() => SP.spaceMove(k, adm, "team", "team/sec", { why: "x" }), code("conflict"), "spaces: no cycles");
+    SP.planMoveSpace(k, adm, "tp", "team", { why: "back" });
+    assert.equal(SP.spaceRemove(k, adm, "team/sec", { why: "empty" }).removed, true);
+    SP.spaceAdd(k, adm, { parent: "team", key: "sec", title: "again" });
+    assert.equal(SP.spaceRename(k, adm, "team/sec", { key: "sec2", why: "r" }).space, "root/team/sec2");
+    assert.equal(SP.spaceMove(k, adm, "team/sec2", "root", { why: "up" }).space, "root/sec2");
+    SP.spaceRevoke(k, adm, "team", { person: "srd", why: "left" });
+    assert.throws(() => SP.spaceRevoke(k, adm, "team", { person: "srd", why: "again" }), code("conflict"));
+    assert.throws(() => SP.spaceRemove(k, adm, "root", { why: "x" }), code("conflict"), "spaces: the root stays");
+    assert.ok(k.db.prepare("select count(*) n from space_marks").get().n >= 6, "spaces: changes are journaled");
+}
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
