@@ -240,7 +240,9 @@ const crossItem = (db, u) => db.prepare("select plan, key, removed_at from items
 // co-owners of a plan (the plan_owner_marks journal, 002): accounts whose last entry for the plan is "grant", comma-separated (account ids have no commas);
 // a column for every select of a plans row that goes to visible()/authorize() — a row without it has the single owner
 const coCol = (a = "plans") => `(select string_agg(g.account_id, ',') from plan_owner_marks g where g.plan_uid = ${a}.uid and g.ev = 'grant' and g.id = (select max(x.id) from plan_owner_marks x where x.plan_uid = g.plan_uid and x.account_id = g.account_id)) as co_owners`;
-const PLAN_VIS = `select name, owner_user_id, visibility, mirror_lost_at, published_to, draft_of, ${coCol()} from plans where name = ?`;
+// the columns every select of a plans row for visibility needs: the co-owners and the space (a closed space hides the plan)
+const coCols = (a = "plans") => `${coCol(a)}, ${a}.space_uid as space_uid`;
+const PLAN_VIS = `select name, owner_user_id, visibility, mirror_lost_at, published_to, draft_of, ${coCols()} from plans where name = ?`;
 // plan visibility (PLAN_VIS) through the readScope cache; in a warm cache it is the full plans row: readers take only the named fields
 const planVis = (s, name) => smemo(s.db, `pv|${name}`, () => s.db.prepare(PLAN_VIS).get(name) ?? null);
 const isMarked = (o, k) => Object.hasOwn(o, k);
@@ -278,7 +280,7 @@ function crossWrite(s, ctx, name, row, items, prev = new Map(), { keepNA = false
             if (u && hadX.has(u) && t) { const a = `${t.plan}/${t.key}`; waits.push(a); x[a] = u; continue; }
             if (u && (hadX.has(u) || hadNA.has(u))) { na.push({ uid: u }); continue; } // it was there, it stays (the address no longer leads to it)
             const b = t && planVis(s, t.plan);
-            if (!t || !b || !visible(ctx.actor, b)) { errs.push(`${i.key}: waits for a nonexistent ${w0}${crossHint(s, ctx, w0)}`); continue; }
+            if (!t || !b || !vis(s, ctx, b)) { errs.push(`${i.key}: waits for a nonexistent ${w0}${crossHint(s, ctx, w0)}`); continue; }
             if (b.draft_of) { errs.push(`${i.key}: waits for ${w0} — ${t.plan} is a draft: a plan does not depend on a draft (the target is a stage of the source ${b.draft_of})`); continue; }
             if (b.mirror_lost_at || b.published_to) { errs.push(`${i.key}: waits for ${w0} — plan ${t.plan} ${b.mirror_lost_at ? "— a mirror without access" : "was moved from this base"}: the target is unreachable`); continue; }
             if (!reachable(row, b)) { errs.push(`${i.key}: waits for ${w0} — plan ${t.plan} is private, readers of plan ${name} cannot see it: the dependency would be unreachable`); continue; }
@@ -311,7 +313,7 @@ function crossTransfer(s, ctx, items, { lenient = false } = {}) {
             const u0 = typeof inUid[w0] === "string" && UUID_RE.test(inUid[w0]) ? inUid[w0].toLowerCase() : null;
             if (u0) { const c = crossItem(s.db, u0), a = c && !c.removed_at ? `${c.plan}/${c.key}` : w0; if (!waits.includes(a)) { waits.push(a); x[a] = u0; } continue; }
             const t = crossResolve(s.db, w0), b = t && planVis(s, t.plan);
-            if (!t || !b || !visible(ctx?.actor ?? null, b)) { if (!lenient) errs.push(`${i.key}: waits for a nonexistent ${w0}${crossHint(s, ctx, w0)}`); continue; }
+            if (!t || !b || !vis(s, ctx, b)) { if (!lenient) errs.push(`${i.key}: waits for a nonexistent ${w0}${crossHint(s, ctx, w0)}`); continue; }
             const a = `${t.plan}/${t.key}`;
             if (!waits.includes(a)) { waits.push(a); x[a] = t.uid; }
         }
@@ -344,7 +346,7 @@ function crossCycleFind(s, ctx, name, items) {
     const label = (n) => {
         if (n.startsWith("k:")) return `${name}/${n.slice(2)}`;
         const c = crossItem(s.db, n.slice(2)), b = c && planVis(s, c.plan);
-        return b && visible(ctx.actor, b) ? `${c.plan}/${c.key}` : "‹a stage of an unreachable plan›";
+        return b && vis(s, ctx, b) ? `${c.plan}/${c.key}` : "‹a stage of an unreachable plan›";
     };
     const color = new Map(), stack = [];
     const dfs = (n) => {
@@ -370,7 +372,7 @@ function crossOut(s, ctx, i) {
         const noAddr = !x.text || UUID_RE.test(x.text) || x.text.startsWith("~/");
         if (!x.plan) return noAddr ? { key: null, why: NA_WHY.absent } : { key: x.text, why: NA_WHY.absent };
         const b = planVis(s, x.plan);
-        return b && visible(ctx.actor, b) && !noAddr ? { key: x.text, why: NA_WHY[x.why] ?? "unreachable" } : { key: null };
+        return b && vis(s, ctx, b) && !noAddr ? { key: x.text, why: NA_WHY[x.why] ?? "unreachable" } : { key: null };
     });
 }
 // outputs of plan name's stages in other plans (who waits for them): only plans visible to the reader (no drafts and copies); unavailable means the link
@@ -2435,6 +2437,8 @@ function warmPlanRows(s, names) {
 }
 // the right to command cmd (command names are in authz.mjs); "no plan X" is an invisible plan, which for the service does not exist
 // the spaces and the actor's grants (spaces.mjs), through the readScope cache: they depend on the actor and on the base generation
+// whether the actor sees the plan row: the plan's own visibility and the closed spaces on the path of its space (the owner sees their plan anyway)
+const vis = (s, ctx, row) => { const a = ctx?.actor; if (!visible(a, row)) return false; if (!a || !row || ownsPlan(row, a)) return true; return roleIn(spaceModel(s, ctx), a, row.space_uid) != null; };
 const spaceModel = (s, ctx) => smemo(s.db, `sm|${actorKey(ctx)}`, () => loadSpaceModel(s.db, ctx.actor));
 export function allow(s, ctx, cmd, name = null, extra = {}) {
     const row = name ? planRow(s, name) : null;
@@ -2463,7 +2467,7 @@ const CLOSED_HINT = (s, n) => `plan ${n} is closed (${closedOf(s, n).at}): writi
 // a removed mirror (published_to = MIRROR_REMOVED) is outside the lists: its journal rows stay (triggers), and a repeated aiplan mirror brings it back
 export const MIRROR_REMOVED = "mirror-removed";
 // a mirror whose access is lost is also outside the views (only plans/mirror with a mark and an explicit ls/show)
-export const planNames = (s, ctx) => smemo(s.db, `pn|${actorKey(ctx)}`, () => s.db.prepare(`select name, owner_user_id, visibility, ${coCol()} from plans where published_to is distinct from ? and mirror_lost_at is null order by created_at`).all(MIRROR_REMOVED).filter((p) => visible(ctx.actor, p)).map((r) => r.name));
+export const planNames = (s, ctx) => smemo(s.db, `pn|${actorKey(ctx)}`, () => s.db.prepare(`select name, owner_user_id, visibility, ${coCols()} from plans where published_to is distinct from ? and mirror_lost_at is null order by created_at`).all(MIRROR_REMOVED).filter((p) => vis(s, ctx, p)).map((r) => r.name));
 // plans that are not closed: Hanging, /all, people's load; Done and report go over all (planNames), minus drafts
 const openNames = (s, ctx) => smemo(s.db, `on|${actorKey(ctx)}`, () => {
     const names = new Set(planNames(s, ctx));
@@ -2569,10 +2573,10 @@ export function lookupName(s, addr, place = null) {
 // a plan by address (name, uuid, former name) → { name, uid, by: name|uid|alias } or null (missing or not visible to the account)
 export function resolvePlan(s, ctx, addr) {
     if (typeof addr !== "string" || !addr) return null;
-    let row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(addr), by = "name";
-    if (!row && UUID_RE.test(addr)) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where uid = ?`).get(addr.toLowerCase()); by = "uid"; }
-    if (!row) { const u = aliasUid(s.db, "plan", "", addr); if (u) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCol()} from plans where uid = ?`).get(u); by = "alias"; } }
-    return row && visible(ctx.actor, row) ? { name: row.name, uid: row.uid, by } : null;
+    let row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCols()} from plans where name = ?`).get(addr), by = "name";
+    if (!row && UUID_RE.test(addr)) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCols()} from plans where uid = ?`).get(addr.toLowerCase()); by = "uid"; }
+    if (!row) { const u = aliasUid(s.db, "plan", "", addr); if (u) { row = s.db.prepare(`select name, uid, owner_user_id, visibility, ${coCols()} from plans where uid = ?`).get(u); by = "alias"; } }
+    return row && vis(s, ctx, row) ? { name: row.name, uid: row.uid, by } : null;
 }
 // a (live) stage of the plan by address: key, uuid, former key → current key or null
 export function resolveItem(s, plan, addr) {
@@ -2620,7 +2624,7 @@ export function resolveAny(s, ctx, addr) {
     }
     if (!UUID_RE.test(addr)) { const r = resolvePlan(s, ctx, addr); return r ? { kind: "plan", plan: r.name, uid: r.uid } : null; }
     const u = addr.toLowerCase();
-    const seen = (name) => { const r = s.db.prepare(`select name, owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(name); return r && visible(ctx.actor, r) ? r.name : null; };
+    const seen = (name) => { const r = s.db.prepare(`select name, owner_user_id, visibility, ${coCols()} from plans where name = ?`).get(name); return r && vis(s, ctx, r) ? r.name : null; };
     const p0 = s.db.prepare("select name from plans where uid = ?").get(u);
     if (p0) { const n = seen(p0.name); return n ? { kind: "plan", plan: n, uid: u, title: s.db.prepare("select title from plans where uid = ?").get(u).title } : null; }
     for (const t of ["items", "tracks"]) {
@@ -3640,8 +3644,8 @@ function ganttView(s, ctx, p, evs, logSuffix) {
 // ── views (read only) ──────────────────────────────────────────────────────────────────────────────────
 // plans: a plan's id is its name; closed ones only with all
 function listPlans0(s, ctx, { all = false } = {}) {
-    return s.db.prepare(`select p.name, p.title, p.goal, p.milestone, p.area, p.owner_user_id, p.visibility, ${coCol("p")} , p.source_uid, p.draft_of, p.mirror_of, p.mirror_at, p.mirror_lost_at, (select count(*) from items i where i.plan = p.name and i.removed_at is null) n, (select count(*) from events_live e where e.plan_uid = p.uid) ev, p.uid from plans p where p.published_to is distinct from ? order by p.created_at`).all(MIRROR_REMOVED)
-        .filter((p) => visible(ctx.actor, p))
+    return s.db.prepare(`select p.name, p.title, p.goal, p.milestone, p.area, p.owner_user_id, p.visibility, ${coCols("p")} , p.source_uid, p.draft_of, p.mirror_of, p.mirror_at, p.mirror_lost_at, (select count(*) from items i where i.plan = p.name and i.removed_at is null) n, (select count(*) from events_live e where e.plan_uid = p.uid) ev, p.uid from plans p where p.published_to is distinct from ? order by p.created_at`).all(MIRROR_REMOVED)
+        .filter((p) => vis(s, ctx, p))
         .map((p) => ({ ...p, parked: parksOf(s, p.name).plan }))
         .map((p) => ({ name: p.name, title: p.title, milestone: p.milestone ?? p.goal, goal: p.milestone ?? p.goal, area: p.area ?? null, items: p.n, events: p.ev, closed: closedOf(s, p.name), source_uid: p.source_uid ?? null, draft_of: p.draft_of ?? null,
             own: ownsPlan(p, ctx.actor), uid: p.uid, ...(p.mirror_of ? { mirror: { of: p.mirror_of, at: p.mirror_at, lost: p.mirror_lost_at ?? null } } : {}),
@@ -4158,7 +4162,7 @@ function refErrors(db, name, ctx = { actor: null }) {
     const out = [];
     const own = !!db.prepare(`select 1 from plans where name = ? and name in (${OWN_PLANS})`).get(name);
     const bad = (what, rows, f) => { for (const r of rows) out.push(`uid link differs from the key: ${what} ${f(r)}`); };
-    const seen = (pl) => { const b = pl && db.prepare(`select owner_user_id, visibility, ${coCol()} from plans where name = ?`).get(pl); return !!b && visible(ctx.actor, b); };
+    const seen = (pl) => { const b = pl && db.prepare(`select owner_user_id, visibility, ${coCols()} from plans where name = ?`).get(pl); return !!b && vis(s, ctx, b); };
     const cross = (r) => (r.bp != null ? r.bp !== r.ap : isCross(r.waits));
     bad("«waits»", db.prepare(`select w.key, w.waits, w.item_uid, w.waits_uid, a.key ak, a.plan ap, a.removed_at ag, b.removed_at bg, b.plan bp, ${WAITS_ADDR("a", "b")} bk from waits w
         left join items a on a.uid = w.item_uid left join items b on b.uid = w.waits_uid where w.plan = ? or a.plan = ?`).all(name, name)
@@ -4389,7 +4393,7 @@ function upsertPlanTx(s, ctx, { name, plan: src, events: evs = [], logs = [], ba
     for (const x of [...evs, ...logs, ...closes, ...parks, ...questions, ...question_events, ...nows, ...pilots, ...pilot_events, ...pilot_marks, ...fixes, ...clinks]) if (!isStr(x.uid)) fail("invalid", "publish: every journal record needs a uid");
     uniqueUids({ events: evs, logs, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, item_cards: clinks });
     return tx(s.db, () => {
-        const row = s.db.prepare(`select name, owner_user_id, ${coCol()} from plans where uid = ?`).get(uid);
+        const row = s.db.prepare(`select name, owner_user_id, ${coCols()} from plans where uid = ?`).get(uid);
         let created = false, added = 0, at = name;
         if (!row) {
             if (planRow(s, name)) fail("conflict", `name ${name} is taken by another plan`);
@@ -4583,7 +4587,7 @@ function createDraftTx(s, ctx, src, { as, source = null } = {}) {
 }
 // a taken name: one text for all cases except your own visible draft: an invisible foreign plan (including a draft) cannot be told from any taken one
 const nameTaken = (name) => fail("conflict", `name ${name} is taken: another name: --as <name>`);
-const ownDraft = (s, ctx, r) => !!r.draft_of && visible(ctx.actor, r) && (!ctx.actor || r.owner_user_id === ctx.actor.id);
+const ownDraft = (s, ctx, r) => !!r.draft_of && vis(s, ctx, r) && (!ctx.actor || r.owner_user_id === ctx.actor.id);
 // your own name (--as): "<plan>~<key>" is the space of the account with this key: with ~ only <source>~<your key>[~…] (without an account, no limit)
 function draftAs(s, ctx, src, as) {
     planName(as);
@@ -5956,13 +5960,13 @@ function outcomeComputed(o, f, pts, today = todayTz(), u = null) {
 function outItems(s, ctx, uids) {
     const out = [];
     if (!uids.length) return out;
-    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCol("p")}
+    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCols("p")}
         from items i join plans p on p.name = i.plan where i.uid in (${uids.map(() => "?").join(", ")})`).all(...uids);
     const byUid = new Map(rows.map((r) => [r.uid, r])), cache = new Map();
     for (const uid of uids) {
         const r = byUid.get(uid);
         if (!r) continue;
-        if (!visible(ctx.actor, r)) { out.push({ hidden: true }); continue; }
+        if (!vis(s, ctx, r)) { out.push({ hidden: true }); continue; }
         const key = r.removed_at ? r.removed_key ?? r.key : r.key;
         if (r.removed_at) { out.push({ id: `${r.plan}/${key}`, title: r.title || null, removed: true }); continue; }
         let rs = cache.get(r.plan);
@@ -5977,13 +5981,13 @@ function outItems(s, ctx, uids) {
 function outUnitItemMap(s, ctx, uids) {
     const map = new Map();
     if (!uids.length) return map;
-    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCol("p")}
+    const rows = s.db.prepare(`select i.uid, i.key, i.removed_at, i.removed_key, i.title, p.name plan, p.visibility, p.owner_user_id, ${coCols("p")}
         from items i join plans p on p.name = i.plan where i.uid in (${uids.map(() => "?").join(", ")})`).all(...uids);
     const byUid = new Map(rows.map((r) => [r.uid, r])), cache = new Map();
     for (const uid of uids) {
         const r = byUid.get(uid);
         if (!r) continue;
-        if (!visible(ctx.actor, r)) { map.set(uid, { hidden: true }); continue; }
+        if (!vis(s, ctx, r)) { map.set(uid, { hidden: true }); continue; }
         const key = r.removed_at ? r.removed_key ?? r.key : r.key;
         if (r.removed_at) { map.set(uid, { id: `${r.plan}/${key}`, title: r.title || null, removed: true }); continue; }
         let rs = cache.get(r.plan);
@@ -6215,13 +6219,13 @@ function outStage(s, ctx, o, item, { forLink = true } = {}) {
     const pname = str.slice(0, i), k = str.slice(i + 1);
     const isOwner = !o.owner_user_id || !ctx.actor || String(o.owner_user_id) === ctx.actor.id;
     const row = planRow(s, pname);
-    if (!row || !visible(ctx.actor, row)) {
+    if (!row || !vis(s, ctx, row)) {
         if (!isOwner) fail("not_found", `no plan ${pname}`);
     } else if (forLink) {
         if (row.mirror_of) fail("conflict", `plan ${pname} is a mirror — a goal is linked to a stage of a plan in this base`);
         if (closedOf(s, pname)) fail("conflict", CLOSED_HINT(s, pname));
     }
-    const stageVisible = !!row && visible(ctx.actor, row) && !row.mirror_of && !closedOf(s, pname);
+    const stageVisible = !!row && vis(s, ctx, row) && !row.mirror_of && !closedOf(s, pname);
     allow(s, ctx, forLink ? "outcome-link" : "outcome-unlink", null, { outcomeOwner: o.owner_user_id, stageVisible });
     if (!row) fail("not_found", `no plan ${pname}`);
     const r = s.db.prepare("select uid, removed_at from items where plan = ? and (key = ? or removed_key = ?) order by removed_at is null desc limit 1").get(pname, k, k);
@@ -6271,7 +6275,7 @@ function outUnitsParse(s, ctx, items, what) {
         const i = str.indexOf("/"), pname = str.slice(0, i), k = str.slice(i + 1);
         const row = s.db.prepare("select uid from items where plan = ? and key = ? and removed_at is null").get(pname, k);
         const prow = row ? planRow(s, pname) : null;
-        if (row && (!ctx.actor || visible(ctx.actor, prow ?? { visibility: "shared" }))) uidOf.set(str, row.uid); else unknown.push(str);
+        if (row && (!ctx.actor || vis(s, ctx, prow ?? { visibility: "shared" }))) uidOf.set(str, row.uid); else unknown.push(str);
     }
     if (unknown.length) fail("invalid", `${what}: unknown stage — ${unknown.slice(0, 5).join(", ")}${unknown.length > 5 ? ` … and ${unknown.length - 5} more` : ""} (aiplan ls --plan <plan>)`);
     for (const x of out) x.item_uid = x.item ? uidOf.get(x.item) : null;
@@ -6915,7 +6919,7 @@ export function cardUnlinkApi(s, ctx, name, key, { why = null } = {}) {
 function cardRecorderOk(s, ctx, cardUid) {
     for (const { plan } of s.db.prepare("select distinct i.plan plan from item_cards j join items i on i.uid = j.item_uid where j.card_uid = ?").all(cardUid)) {
         const p = planRow(s, plan);
-        if (p && !p.draft_of && p.published_to !== MIRROR_REMOVED && visible(ctx.actor, p)) return true;
+        if (p && !p.draft_of && p.published_to !== MIRROR_REMOVED && vis(s, ctx, p)) return true;
     }
     return false;
 }
@@ -7030,7 +7034,7 @@ function cardStages(s, ctx, cardUid) {
     const A = authors(s), foldOf = new Map(), out = [];
     for (const r of rows) {
         const p = planRow(s, r.plan);
-        if (!p || p.draft_of || p.published_to === MIRROR_REMOVED || !visible(ctx.actor, p)) continue;
+        if (!p || p.draft_of || p.published_to === MIRROR_REMOVED || !vis(s, ctx, p)) continue;
         // removedAt is the time of aiplan rm: a stage removed this way has no done/drop events, and "Hanging" counts the mismatch from the removal (cardHangRows)
         if (r.removed_at) { out.push({ plan: r.plan, key: r.key, id: `${r.plan}/${r.key}`, itemUid: r.item_uid, title: r.title, dropped: true, at: r.at, removedAt: r.removed_at, by: A.of(r) }); continue; }
         let st = foldOf.get(r.plan);
@@ -7090,8 +7094,8 @@ export function cardView(s, ctx, ref) {
 // linked cards: a card has a link in force from at least one stage of a plan visible to the reader
 export function cardsView(s, ctx, { open = false, plan = null } = {}) {
     if (plan) openPlan(s, ctx, "ls", plan);
-    const vis = new Map();
-    const isVisible = (name) => { if (!vis.has(name)) { const p = planRow(s, name); vis.set(name, !!p && !p.draft_of && p.published_to !== MIRROR_REMOVED && visible(ctx.actor, p)); } return vis.get(name); };
+    const seenPl = new Map();
+    const isVisible = (name) => { if (!seenPl.has(name)) { const p = planRow(s, name); seenPl.set(name, !!p && !p.draft_of && p.published_to !== MIRROR_REMOVED && vis(s, ctx, p)); } return seenPl.get(name); };
     const links = s.db.prepare(`select j.card_uid, i.plan from item_cards j join items i on i.uid = j.item_uid
         where j.card_uid is not null and j.id = (select max(x.id) from item_cards x where x.item_uid = j.item_uid)${plan ? " and i.plan = ?" : ""}`).all(...(plan ? [plan] : []));
     const rows = [];

@@ -3549,6 +3549,14 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     SP.spaceRevoke(k, adm, "team", { person: "srd", why: "left" });
     assert.throws(() => SP.spaceRevoke(k, adm, "team", { person: "srd", why: "again" }), code("conflict"));
     assert.throws(() => SP.spaceRemove(k, adm, "root", { why: "x" }), code("conflict"), "spaces: the root stays");
+    // a plan in a closed space: seen with a role on the path (and by its owner), hidden from the others in lists and by name
+    SP.spaceAdd(k, adm, { parent: "team", key: "vault", title: "Vault", visibility: "closed" });
+    initPlan(k, pm, { name: "vp", title: "V" }); SP.planMoveSpace(k, pm, "vp", "team/vault", { why: "secret" });
+    assert.equal(SP.planNames(k, pm).includes("vp"), true, "spaces: a role on the path sees the plan in a closed space");
+    assert.equal(SP.planNames(k, dev).includes("vp"), false, "spaces: without a role the closed space's plan is not in the list");
+    assert.equal(resolvePlan(k, dev, "vp"), null, "spaces: nor by name");
+    SP.spaceGrant(k, adm, "team/vault", { person: "sdev", role: "reader", why: "peek" });
+    assert.equal(SP.planNames(k, dev).includes("vp"), true, "spaces: a grant at the closed space opens it");
     assert.ok(k.db.prepare("select count(*) n from space_marks").get().n >= 6, "spaces: changes are journaled");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from

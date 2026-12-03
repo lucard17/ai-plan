@@ -204,9 +204,9 @@ console.log("authz ok");
     assert.deepEqual(ROLE_RIGHTS.reader, ["read", "log", "ask"]); assert.equal(can("DEV", "event"), true); assert.equal(can("DEV", "structure"), false); assert.equal(can(null, "read"), false);
     for (const cmd of ["start", "done", "now", "pilot", "park-item"]) {
         assert.equal(A(other, cmd, undefined), null, `${cmd}: no role asked = as before`); assert.equal(A(other, cmd, "DEV"), null, `${cmd}: DEV`);
-        assert.match(A(other, cmd, "reader"), /needs the space role with "event"/, `${cmd}: reader refused`); assert.match(A(other, cmd, null), /no rights/, `${cmd}: no role`);
+        assert.match(A(other, cmd, "reader"), /needs the space role with "event"/, `${cmd}: reader refused`); assert.match(A(other, cmd, null), /no plan spc/, `${cmd}: no role is no plan`);
     }
-    assert.equal(A(other, "log", "reader"), null); assert.equal(A(other, "ask", "reader"), null); assert.match(A(other, "log", null), /"log"/);
+    assert.equal(A(other, "log", "reader"), null); assert.equal(A(other, "ask", "reader"), null); assert.match(A(other, "log", null), /no plan spc/);
     assert.match(A(other, "add", "DEV"), /needs the space role/, "DEV is not the structure");
     assert.equal(A(other, "add", "PM"), null, "PM: the structure of any plan"); assert.equal(A(owner, "add", "reader"), null, "the owner keeps the structure of their own plan");
     assert.match(A(other, "add", "DEV"), /structure/);

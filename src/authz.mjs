@@ -55,6 +55,8 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     if (plan && !visible(actor, plan)) return `no plan ${plan.name}`;
     // roles of the plan's space (plan-spaces): ctx.spaceRole is the actor's role there; undefined = the space model is not asked (local mode, a caller
     // without a space), and the rights are as before the roles (DEV). A role only NARROWS: what the owner checks below allow, a role that lacks the flag still refuses
+    // a closed space with no role on the path does not exist for the actor, but the plan's owner sees their plan anyway
+    if (plan && ctx.spaceRole === null && !ownsPlan(plan, actor)) return `no plan ${plan.name}`;
     if (plan && ctx.spaceRole !== undefined) {
         const role = ctx.spaceRole, no = (what, right) => `no rights: ${what} in plan ${plan.name} needs the space role with "${right}" (now: ${role ?? "none"})`;
         if (EVENT_CMDS.has(cmd) && !can(role, "event")) return no(cmd, "event");
