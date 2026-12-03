@@ -18,7 +18,7 @@ if (!url) { console.log("pgschema SKIP: PLAN_TEST_PG_URL is not set"); process.e
 const TABLES = ["access_grants", "access_marks", "baselines", "card_links", "card_snaps", "cards", "days_off", "event_fixes", "events", "item_cards",
     "item_mr", "item_now", "items", "logs", "names", "outcome_marks", "outcome_points", "outcome_state_marks", "outcome_unit_marks", "outcome_units",
     "outcomes", "people", "people_off", "pilot_events", "pilot_marks", "pilots", "plan_closes", "plan_gen", "plan_owner_marks", "plan_parks", "plan_schema", "plans",
-    "question_events", "questions", "tracks", "waits"];
+    "question_events", "questions", "space_grants", "space_marks", "spaces", "tracks", "waits"];
 const VIEWS = ["events_live"];
 // journal → [update trigger, delete trigger] (null: the event is allowed, baselines are erased together with the plan)
 const NO = (t) => [`${t}_no_update`, `${t}_no_delete`], APPEND = (t) => [`${t}_append_update`, `${t}_append_delete`];
@@ -26,7 +26,7 @@ const JOURNALS = {
     plan_closes: NO("plan_closes"), logs: NO("logs"), baselines: ["baselines_no_update", null], events: NO("events"), plan_parks: NO("plan_parks"),
     questions: NO("questions"), question_events: NO("question_events"), item_now: NO("item_now"), pilots: NO("pilots"), pilot_events: NO("pilot_events"),
     ...Object.fromEntries(["pilot_marks", "outcomes", "outcome_marks", "outcome_points", "outcome_units", "outcome_unit_marks", "outcome_state_marks",
-        "event_fixes", "access_grants", "access_marks", "plan_owner_marks", "cards", "card_snaps", "item_cards", "card_links"].map((t) => [t, APPEND(t)])),
+        "event_fixes", "access_grants", "access_marks", "plan_owner_marks", "space_grants", "space_marks", "cards", "card_snaps", "item_cards", "card_links"].map((t) => [t, APPEND(t)])),
 };
 const MSG = (t) => (t === "baselines" ? "baselines: append-only" : `${t}: journal is append-only`);
 

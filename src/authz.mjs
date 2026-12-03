@@ -1,5 +1,20 @@
 // Rights in the shared plan service. One function is the single point that a future role model will replace.
 // actor = null is the local mode: the owner of the database, everything is allowed.
+// roles of a space (plan-spaces), from the weakest to the strongest: reader ⊂ DEV ⊂ PM ⊂ writer ⊂ admin. A right is a separate flag, a role is a set
+// of flags (ROLE_RIGHTS, the only table): a new role or another set is an edit of this table, not of the model or of the grants already given
+// (a grant stores the role's NAME; the flags come from here).
+export const ROLES = ["reader", "DEV", "PM", "writer", "admin"];
+// read: see a plan · log: log entries · ask: questions · event: stage events · plan-create: new plans in the space · card-move: moving cards (kanban) ·
+// structure: the structure of any plan of the subtree · history: fixes of other people's events ("edit history") · board: boards ·
+// subspace: subspaces · grant: granting and revoking roles · space-admin: close/open, rename, move, remove the space
+export const RIGHTS = ["read", "log", "ask", "event", "plan-create", "card-move", "structure", "history", "board", "subspace", "grant", "space-admin"];
+const READER_R = ["read", "log", "ask"];
+const DEV_R = [...READER_R, "event", "plan-create", "card-move"];
+const PM_R = [...DEV_R, "structure", "history", "board"];
+const WRITER_R = [...PM_R, "subspace"];
+export const ROLE_RIGHTS = { reader: READER_R, DEV: DEV_R, PM: PM_R, writer: WRITER_R, admin: [...WRITER_R, "grant", "space-admin"] };
+// whether the role has the flag; a null role (a closed space, no role) has none
+export const can = (role, right) => !!role && (ROLE_RIGHTS[role]?.includes(right) ?? false);
 // park / unpark: a parked plan (plan owner); a parked stage is park-item / unpark-item, like stage events (anyone who can see the plan)
 export const STRUCT_CMDS = new Set(["track", "add", "about", "describe", "set", "set-plan", "drop", "rm", "goal", "milestone", "area", "apply", "rebaseline", "close", "reopen", "park", "unpark", "rename", "rekey"]);
 // questions: ask is like events; answer (and changing an answer) / redirect / drop-question / reopen-question go by the question (addressee,
@@ -19,6 +34,9 @@ export const OUTCOME_CMDS = new Set(["outcome-add", "outcome-amend", "outcome-cl
 // cards: linking a stage to a card and unlinking (card-link / card-unlink) is like changing a stage: the stage holder
 // (ctx.holder is the account of the stage's assignee) or the plan owner; not the chat bridge (there is no route in BRIDGE_ROUTES)
 export const CARD_CMDS = new Set(["card-link", "card-unlink"]);
+// stage events (the flag "event", DEV and up): a stage's journal, "remaining" (now), a pilot and its status operations, a stage "without a date" (park-item /
+// unpark-item); a review reaches authorize only as the question "ask"
+export const EVENT_CMDS = new Set(["start", "review", "wait", "mr", "deployed", "done", "shift", "drop", "hitch", "now", "pilot", "pilot-check", "pilot-pause", "pilot-resume", "pilot-next", "park-item", "unpark-item"]);
 // not run on the server: reading/writing the server's files and access to the database past visibility. The client (plan.mjs), by the same set,
 // does not send them to the server: for a server plan sql/serve/migrate-identity/publish are refused, build makes the page itself from the server's view
 export const REMOTE_DENY = new Set(["serve", "sql", "build", "migrate-identity", "publish"]);
