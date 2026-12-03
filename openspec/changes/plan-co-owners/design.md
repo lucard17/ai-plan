@@ -29,7 +29,7 @@ check at its end, `ownDraft` (a co-owner of the *source* applies; a draft's own 
 and `own` flags (`core.mjs` plan view and plan list), `owns` in `whoami`, and the name-conflict check of an import.
 
 `owner add|rm` themselves: the primary owner, a co-owner, or `admin`. A co-owner cannot revoke the primary owner (it is not in the
-journal) and cannot be the last... there is no "last": the primary owner always remains.
+journal), so a plan always keeps its primary owner.
 
 A plan without an owner keeps "everyone may" and takes no co-owners (there is nobody to share with).
 
