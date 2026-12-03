@@ -3627,7 +3627,7 @@ function ganttView(s, ctx, p, evs, logSuffix) {
     const estimate = estimateOf(rs);
     // inputs from other plans are the Gantt's ghost bars: the target's title, status and dates (an available target is seen by every reader of the plan)
     const external = X ? [...new Set(p.items.flatMap((i) => (i.waits ?? []).filter(isCross)))].sort().map((w) => X.item(w)).filter(Boolean) : [];
-    return { kind: "gantt", plan: p.name, title: p.title, note: p.note, today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), tracks: p.tracks, items, mrUrl: MR_URL,
+    return { kind: "gantt", plan: p.name, title: p.title, note: p.note, ...ownersField(s, p.name), today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), tracks: p.tracks, items, mrUrl: MR_URL,
         milestone: gmv, goal: gmv,
         ...(pk.plan ? { parked: parkInfo(A, pk.plan) } : {}), ...(estimate ? { estimate } : {}), ...(external.length ? { external } : {}) };
 }
@@ -6543,6 +6543,13 @@ function ownerWrite(s, ctx, ev, name, { person, why } = {}) {
 }
 export const ownerAdd = locked((s, ctx, name, b) => ownerWrite(s, ctx, "grant", name, b));
 export const ownerRemove = locked((s, ctx, name, b) => ownerWrite(s, ctx, "revoke", name, b));
+// the plan view's field owners: the primary owner and the co-owners by directory key; only when the plan has co-owners (readers of a single-owner plan see nothing new)
+function ownersField(s, name) {
+    const r = planRow(s, name), ids = coOwnerIds(r);
+    if (!ids.length || !r.owner_user_id) return {};
+    const k = (id) => s.db.prepare("select key from people where account_id = ?").get(String(id))?.key ?? null;
+    return { owners: { owner: k(r.owner_user_id), co: ids.map(k).filter(Boolean) } };
+}
 // view: the primary owner, the current co-owners (who granted, when, why) and whether the viewer may grant and revoke
 export function ownerList(s, ctx, name) {
     const row = ownerPlan(s, ctx, name, "ls");

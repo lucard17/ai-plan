@@ -165,12 +165,14 @@ export function renderGantt(container, view, state = {}) {
     }
     const stats = `${T("as of ")}${fmt(today)}${T(" · stages ")}${items.length}${T(", done ")}${done}${crit.length ? `${T(" · critical path ")}${crit.length}${T(" stages")}` : ""}${view.estimate ? `${T(" · parked: ≈ ")}${view.estimate}${T(" working days if started")}` : ""}`;
     const parkedEl = view.parked ? h("span", { class: "closed park", title: `${T("parked since ")}${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""}${T(" · to bring back — aiplan unpark ")}${view.plan}` }, `${T("parked · ≈ ")}${view.estimate ?? 0}${T(" working days")}`) : null;
+    const pn = (k) => (view.people ?? []).find((x) => x.key === k)?.name ?? k;
     const about = h("div", { class: "aboutbox", hidden: state.about ? null : "" },
         view.closed ? h("div", { class: "closed-why" }, T("plan closed: "), mdNode(view.closed.why, view, { view, go: (p, k) => go(p, k) }),
             view.closed.forced ? `${T(" · closed with open stages: ")}${view.closed.forced.join(", ")}` : "", T(" · to bring back — aiplan reopen")) : null,
         view.parked ? h("div", { class: "closed-why" }, `${T("parked since ")}${fmtS(view.parked.at)} · ${authorLine(view, view.parked)}`, view.parked.why ? [": ", mdInline(view.parked.why, view)] : "",
             ` · ≈ ${view.estimate ?? 0}${T(" working days if started · to bring back — aiplan unpark ")}${view.plan}${T(" (or the first start of a stage)")}`) : null,
         view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, T("the plan has no description — it is unclear what this program is and why (aiplan about)")),
+        view.owners ? h("div", { class: "m" }, `${T("owner: ")}${pn(view.owners.owner)} · ${T("co-owners: ")}${view.owners.co.map((k) => pn(k)).join(", ")}`) : null,
         h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats));
     const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? T("description, milestone, summary") : T("the plan has no description"),
         onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? T("summary") : T("about the plan")}`; } },
