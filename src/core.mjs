@@ -2,6 +2,7 @@
 // State lives only in store (base + calendars + assignees); who acts is ctx = { actor, via, agent? }. Every operation and every view
 // checks rights itself (authz.mjs). A refusal is PlanError(code, text): bad_request · forbidden · not_found · conflict · invalid;
 // a refusal writes nothing. The CLI (plan.mjs) parses argv and prints on top of these functions; so does the shared service.
+import { roleIn, loadSpaceModel } from "./spaces.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2420,7 +2421,7 @@ function agentTake(s, ctx, name, g, at) {
 export const TAKE_TEXT = "took the stage from agent ";
 const agentOut = (g, t) => ({ ...(g?.note ? { agent_note: g.note } : {}), ...(t ? { took: t } : {}) });
 const actorKey = (ctx) => (ctx.actor ? `u:${ctx.actor.id}` : "local"); // the slot key, as in memo: the view depends on the account
-const PLAN_ROW_COLS = ["name", "uid", "draft_of_uid", "owner_user_id", "visibility", "draft_of", "draft_src", "published_to", "source_uid", "publish_pending", "mirror_of", "mirror_cursor", "mirror_at", "mirror_actor", "mirror_lost_at", "area"];
+const PLAN_ROW_COLS = ["name", "uid", "draft_of_uid", "owner_user_id", "visibility", "draft_of", "draft_src", "published_to", "source_uid", "publish_pending", "mirror_of", "mirror_cursor", "mirror_at", "mirror_actor", "mirror_lost_at", "area", "space_uid"];
 const PLAN_ROW_SELECT = `${PLAN_ROW_COLS.join(", ")}, ${coCol()}`;
 export const planRow = (s, name) => smemo(s.db, `pr|${name}`, () => s.db.prepare(`select ${PLAN_ROW_SELECT} from plans where name = ?`).get(name) ?? null);
 // plans rows for a list of plans in one query into the readScope cache (pr| is the same set of columns as planRow)
@@ -2433,8 +2434,13 @@ function warmPlanRows(s, names) {
     for (const n of miss) if (!seen.has(n) && !c.has(`pr|${n}`)) c.set(`pr|${n}`, null);
 }
 // the right to command cmd (command names are in authz.mjs); "no plan X" is an invisible plan, which for the service does not exist
+// the spaces and the actor's grants (spaces.mjs), through the readScope cache: they depend on the actor and on the base generation
+const spaceModel = (s, ctx) => smemo(s.db, `sm|${actorKey(ctx)}`, () => loadSpaceModel(s.db, ctx.actor));
 export function allow(s, ctx, cmd, name = null, extra = {}) {
-    const e = authorize(ctx.actor, cmd, name ? planRow(s, name) : null, extra);
+    const row = name ? planRow(s, name) : null;
+    // the actor's role in the plan's space (a plan without a space is in the root); no actor (local mode): roles are not asked
+    if (ctx.actor && row && extra.spaceRole === undefined) extra = { ...extra, spaceRole: roleIn(spaceModel(s, ctx), ctx.actor, row.space_uid) };
+    const e = authorize(ctx.actor, cmd, row, extra);
     if (e) fail(e.startsWith("no plan ") ? "not_found" : "forbidden", e, { authz: true });
 }
 // whether the plan is closed: the last plan_closes record is close (→ { at, why, forced }), otherwise null

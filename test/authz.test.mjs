@@ -194,3 +194,23 @@ console.log("authz ok");
     assert.equal(ownsPlan(none, stranger), false, "ownsPlan: no owner belongs to nobody"); assert.equal(ownsPlan(epic, second), true); assert.equal(ownsPlan(epic, null), false);
     assert.equal(authorize(null, "add", epic, {}), null, "local: everything");
 }
+
+// ── spaces: the role of the plan's space (ctx.spaceRole) only narrows; undefined = as before the roles ──
+{
+    const { can, ROLE_RIGHTS } = await import("../src/authz.mjs");
+    const owner = { id: "1", key: "me", roles: [] }, other = { id: "2", key: "bob", roles: [] };
+    const pl = { name: "spc", owner_user_id: "1", visibility: "shared" };
+    const A = (actor, cmd, role, ctx = {}) => authorize(actor, cmd, pl, role === undefined ? ctx : { ...ctx, spaceRole: role });
+    assert.deepEqual(ROLE_RIGHTS.reader, ["read", "log", "ask"]); assert.equal(can("DEV", "event"), true); assert.equal(can("DEV", "structure"), false); assert.equal(can(null, "read"), false);
+    for (const cmd of ["start", "done", "now", "pilot", "park-item"]) {
+        assert.equal(A(other, cmd, undefined), null, `${cmd}: no role asked = as before`); assert.equal(A(other, cmd, "DEV"), null, `${cmd}: DEV`);
+        assert.match(A(other, cmd, "reader"), /needs the space role with "event"/, `${cmd}: reader refused`); assert.match(A(other, cmd, null), /no rights/, `${cmd}: no role`);
+    }
+    assert.equal(A(other, "log", "reader"), null); assert.equal(A(other, "ask", "reader"), null); assert.match(A(other, "log", null), /"log"/);
+    assert.match(A(other, "add", "DEV"), /needs the space role/, "DEV is not the structure");
+    assert.equal(A(other, "add", "PM"), null, "PM: the structure of any plan"); assert.equal(A(owner, "add", "reader"), null, "the owner keeps the structure of their own plan");
+    assert.match(A(other, "add", "DEV"), /structure/);
+    assert.equal(A(other, "fix-event", "PM", { eventActor: "9" }), null, "PM fixes others' events"); assert.match(A(other, "fix-event", "DEV", { eventActor: "9" }), /no rights/);
+    assert.equal(A(other, "answer", "PM", { to: "9" }), null, "PM answers for the addressee"); assert.match(A(other, "answer", "DEV", { to: "9" }), /no rights/);
+    assert.equal(A(null, "add", "reader"), null, "local mode: no actor, no roles");
+}

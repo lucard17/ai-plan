@@ -53,6 +53,19 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     if (!actor) return null;
     if (REMOTE_DENY.has(cmd)) return `${cmd} does not run on the server`;
     if (plan && !visible(actor, plan)) return `no plan ${plan.name}`;
+    // roles of the plan's space (plan-spaces): ctx.spaceRole is the actor's role there; undefined = the space model is not asked (local mode, a caller
+    // without a space), and the rights are as before the roles (DEV). A role only NARROWS: what the owner checks below allow, a role that lacks the flag still refuses
+    if (plan && ctx.spaceRole !== undefined) {
+        const role = ctx.spaceRole, no = (what, right) => `no rights: ${what} in plan ${plan.name} needs the space role with "${right}" (now: ${role ?? "none"})`;
+        if (EVENT_CMDS.has(cmd) && !can(role, "event")) return no(cmd, "event");
+        if (cmd === "log" && !can(role, "log")) return no("log", "log");
+        if (cmd === "ask" && !can(role, "ask")) return no("ask", "ask");
+        if (STRUCT_CMDS.has(cmd) && !isPlanOwner(plan, actor)) return can(role, "structure") ? null : no(cmd, "structure");
+        // a PM may answer and redirect questions and fix events of others, like the owner
+        const pm = (r) => can(role, r);
+        if (["answer", "redirect", "drop-question", "reopen-question"].includes(cmd) && pm("structure")) return null;
+        if (cmd === "fix-event" && pm("history")) return null;
+    }
     if (["init", "import", "draft"].includes(cmd)) return null;
     // access to the service (plan-access): the access_grants journal is granted, revoked (and read) only by an admin
     if (cmd === "access") return isAdmin(actor) ? null : "no rights: access to plan is granted by an admin (role admin)";
