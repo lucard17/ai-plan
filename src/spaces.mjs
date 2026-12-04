@@ -1,6 +1,6 @@
 // Spaces above plans (plan-spaces): the tree, the actor's role in a space and who sees a closed space. Pure functions over rows loaded once
 // (loadSpaceModel); the callers keep the model in the readScope cache (it depends on the actor and on the base generation).
-// The role in a space is the STRONGEST role granted to the actor on the path from the space up to root (a role is inherited downwards);
+// The role in a space is the role of the NEAREST grant of the actor on the path from the space up to root (a role is inherited downwards, a narrower grant overrides a wider one);
 // no grant on the path: DEV (an open space) or none (a closed node on the path: the space does not exist for the actor);
 // a gateway admin is admin everywhere. A closed node on the path hides the space from someone with no grant on the path; a grant below the closed node opens only the space it is on.
 import { ROLES, isAdmin } from "./authz.mjs";
@@ -32,7 +32,7 @@ export function roleIn(model, actor, uid) {
     let best = null, closed = false;
     for (const n of chain) {
         const g = model.grants.get(n.uid);
-        if (g && (best === null || rank(g) > rank(best))) best = g;
+        if (g && best === null) best = g; // the nearest grant wins (the chain goes from the space up), the narrower one overrides the wider
         if (n.visibility === "closed") closed = true;
     }
     // a closed node on the path hides the space unless the actor has a grant somewhere on the path (at the space itself, above it, or on a closed

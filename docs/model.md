@@ -51,7 +51,7 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   co-owners. A question addressed to `owner` still goes to the primary owner; any co-owner may answer it by right. Rights to code are never
   touched. An empty journal is exactly the single-owner behaviour.
 - **Spaces and roles.** Plans sit in a tree of spaces (`root/team/sub`; a plan with no space is in `root`). A role is granted on a space
-  (journal `space_grants`, the last entry per person applies, with a reason) and is inherited downwards; the strongest grant on the path
+  (journal `space_grants`, the last entry per person applies, with a reason) and is inherited downwards; the nearest grant on the path (a narrower grant overrides a wider one)
   counts. Roles only **narrow** the stage rights: `reader` (see, `log`, `ask`) ⊂ `DEV` (+ stage events, create plans, move one's own
   plan in) ⊂ `PM` (+ structure of any plan, history fixes, move plans) ⊂ `writer` (+ subspaces) ⊂ `admin` (+ grants, close/open, rename,
   move, remove). Without a grant: an open space gives `DEV` (as before roles existed), a closed one is invisible, so is every plan in it, unless the actor has a grant on the path; a grant on a nested space opens only that space (the closed parent and its neighbours stay hidden and show as `…` in addresses, as with GitLab groups)

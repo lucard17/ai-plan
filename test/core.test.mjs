@@ -3583,6 +3583,13 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => SP.spaceShow(k, out, "deep"), code("not_found"), "spaces: ... not the closed parent");
     assert.throws(() => SP.spaceShow(k, out, "deep/other"), code("not_found"), "spaces: ... nor the neighbour");
     assert.deepEqual(SP.spaceList(k, out).map((x) => x.space).filter((x) => x.includes("deep") || x.includes("…")), ["root/…/leaf"], "spaces: the list names the closed parent as …");
+    // the nearest grant wins: writer on the parent, reader on the child → reader in the child, writer elsewhere; reader above, writer below → writer below
+    SP.spaceAdd(k, adm, { parent: "root", key: "nest", title: "Nest" }); SP.spaceAdd(k, adm, { parent: "nest", key: "kid", title: "Kid" });
+    SP.spaceGrant(k, adm, "nest", { person: "sdev", role: "writer", why: "w" }); SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "reader", why: "r" });
+    assert.equal(SP.spaceShow(k, dev, "nest").role, "writer", "spaces: the parent grant");
+    assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "reader", "spaces: a narrower grant overrides a wider one, down as well");
+    SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "PM", why: "pm" });
+    assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "PM", "spaces: re-granting the child changes the role there");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
