@@ -2,7 +2,7 @@
 // (loadSpaceModel); the callers keep the model in the readScope cache (it depends on the actor and on the base generation).
 // The role in a space is the STRONGEST role granted to the actor on the path from the space up to root (a role is inherited downwards);
 // no grant on the path: DEV (an open space) or none (a closed node on the path: the space does not exist for the actor);
-// a gateway admin is admin everywhere. A closed node is seen only by someone with a grant at it or above it.
+// a gateway admin is admin everywhere. A closed node on the path hides the space from someone with no grant on the path; a grant below the closed node opens only the space it is on.
 import { ROLES, isAdmin } from "./authz.mjs";
 
 export const ROOT_UID = "00000000-0000-4000-8000-000000000001";
@@ -29,11 +29,14 @@ export function spaceChain(model, uid) {
 export function roleIn(model, actor, uid) {
     if (isAdmin(actor)) return "admin";
     const chain = spaceChain(model, uid); // from the space up
-    let best = null, granted = false; // granted: a grant seen on the part of the path from the node up to root (going from root down)
-    for (let i = chain.length - 1; i >= 0; i--) {
-        const n = chain[i], g = model.grants.get(n.uid);
-        if (g) { granted = true; if (best === null || rank(g) > rank(best)) best = g; }
-        if (n.visibility === "closed" && !granted) return null;
+    let best = null, closed = false;
+    for (const n of chain) {
+        const g = model.grants.get(n.uid);
+        if (g && (best === null || rank(g) > rank(best))) best = g;
+        if (n.visibility === "closed") closed = true;
     }
+    // a closed node on the path hides the space unless the actor has a grant somewhere on the path (at the space itself, above it, or on a closed
+    // node in between): a grant on a nested space opens that space only, not the closed parent or its neighbours (the way groups of GitLab work)
+    if (closed && best === null) return null;
     return best ?? "DEV";
 }

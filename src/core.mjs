@@ -6587,6 +6587,14 @@ function spaceAddr(db, uid) {
     for (let i = 0; cur && i < 64; i++) { const r = db.prepare("select key, parent_uid from spaces where uid = ?").get(cur); if (!r) break; keys.unshift(r.key); cur = r.parent_uid; }
     return keys.join("/");
 }
+// the address as the actor may see it: an ancestor that is closed to them is shown as "…" (a grant on a nested space does not reveal its parent)
+function spaceAddrFor(s, ctx, uid) {
+    if (!ctx.actor) return spaceAddr(s.db, uid);
+    const m = spaceModel(s, ctx), keys = [];
+    let cur = uid ?? ROOT_UID;
+    for (let i = 0; cur && i < 64; i++) { const r = spaceByUid(s.db, cur); if (!r) break; keys.unshift(roleIn(m, ctx.actor, cur) == null ? "…" : r.key); cur = r.parent_uid; }
+    return keys.join("/");
+}
 // the space by address; an invisible one is not found
 function spaceFind(s, ctx, addr) {
     const parts = String(addr ?? "").trim().replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
@@ -6689,7 +6697,7 @@ export function spaceList(s, ctx) {
         if (vis(s, ctx, r)) cnt.set(r.u, (cnt.get(r.u) ?? 0) + 1);
     for (const r of s.db.prepare("select uid, title, visibility from spaces where removed_at is null").all()) {
         const role = ctx.actor ? roleIn(model, ctx.actor, r.uid) : "admin";
-        if (role != null) out.push({ space: spaceAddr(s.db, r.uid), title: r.title, visibility: r.visibility, role, plans: cnt.get(r.uid) ?? 0 });
+        if (role != null) out.push({ space: spaceAddrFor(s, ctx, r.uid), title: r.title, visibility: r.visibility, role, plans: cnt.get(r.uid) ?? 0 });
     }
     return out.sort((a, b) => a.space.localeCompare(b.space));
 }
@@ -6699,8 +6707,9 @@ export function spaceShow(s, ctx, addr) {
         and g.id = (select max(x.id) from space_grants x where x.space_uid = g.space_uid and x.person_uid = g.person_uid) order by g.id`).all(sp.uid);
     // the journal carries addresses and plan names: only for those who administer the space
     const log = can(role, "space-admin") || !ctx.actor ? s.db.prepare("select ev, value, why, at from space_marks where space_uid = ? order by id").all(sp.uid) : [];
-    const subs = s.db.prepare("select uid from spaces where parent_uid = ? and removed_at is null").all(sp.uid).map((r) => spaceAddr(s.db, r.uid)).sort();
-    return { space: spaceAddr(s.db, sp.uid), title: sp.title, note: sp.note, visibility: sp.visibility, role, roles, subspaces: subs, log,
+    const subs = s.db.prepare("select uid from spaces where parent_uid = ? and removed_at is null").all(sp.uid)
+        .filter((r) => !ctx.actor || roleIn(spaceModel(s, ctx), ctx.actor, r.uid) != null).map((r) => spaceAddrFor(s, ctx, r.uid)).sort();
+    return { space: spaceAddrFor(s, ctx, sp.uid), title: sp.title, note: sp.note, visibility: sp.visibility, role, roles, subspaces: subs, log,
         plans: s.db.prepare(`select name, owner_user_id, visibility, space_uid, ${coCol("p").replace(/ as co_owners$/, "")} as co_owners from plans p where coalesce(space_uid, ?) = ? order by created_at`).all(ROOT_UID, sp.uid)
             .filter((r) => vis(s, ctx, r)).map((r) => r.name) };
 }

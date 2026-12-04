@@ -54,7 +54,7 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   (journal `space_grants`, the last entry per person applies, with a reason) and is inherited downwards; the strongest grant on the path
   counts. Roles only **narrow** the stage rights: `reader` (see, `log`, `ask`) ⊂ `DEV` (+ stage events, create plans, move one's own
   plan in) ⊂ `PM` (+ structure of any plan, history fixes, move plans) ⊂ `writer` (+ subspaces) ⊂ `admin` (+ grants, close/open, rename,
-  move, remove). Without a grant: an open space gives `DEV` (as before roles existed), a closed one is invisible, so is every plan in it
+  move, remove). Without a grant: an open space gives `DEV` (as before roles existed), a closed one is invisible, so is every plan in it, unless the actor has a grant on the path; a grant on a nested space opens only that space (the closed parent and its neighbours stay hidden and show as `…` in addresses, as with GitLab groups)
   (its owner still sees their own). The plan owner keeps the owner's rights over their plan whatever the role; a gateway admin is `admin`
   everywhere; locally (no actor) nothing is checked. Rights are flags (`RIGHTS`, `ROLE_RIGHTS` in `authz.mjs`), the role of a plan's space
   is passed to `authorize` as `ctx.spaceRole` (`undefined` = no roles, the old behaviour). Moving a plan: `PM` in both spaces, or the plan

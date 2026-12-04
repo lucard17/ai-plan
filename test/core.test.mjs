@@ -3574,6 +3574,15 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => initPlan(k, rd, { name: "ip5", title: "I" }), code("forbidden"), "spaces: a reader creates no plan in the root either");
     assert.throws(() => SP.spaceSetVisibility(k, adm, "team", "x", { why: "x" }), code("invalid"), "spaces: visibility is open or closed");
     assert.throws(() => SP.spaceSetVisibility(k, adm, "root", "closed", { why: "x" }), code("conflict"), "spaces: the root is not closed");
+    // a grant on a nested space opens that space only (not the closed parent or its neighbours); the closed parent is shown as "…"
+    SP.spaceAdd(k, adm, { parent: "root", key: "deep", title: "Deep", visibility: "closed" });
+    SP.spaceAdd(k, adm, { parent: "deep", key: "leaf", title: "Leaf" }); SP.spaceAdd(k, adm, { parent: "deep", key: "other", title: "Other" });
+    assert.throws(() => SP.spaceShow(k, out, "deep/leaf"), code("not_found"), "spaces: no grant, no leaf");
+    SP.spaceGrant(k, adm, "deep/leaf", { person: "sout", role: "DEV", why: "just the leaf" });
+    assert.equal(SP.spaceShow(k, out, "deep/leaf").role, "DEV", "spaces: a grant on the leaf opens the leaf");
+    assert.throws(() => SP.spaceShow(k, out, "deep"), code("not_found"), "spaces: ... not the closed parent");
+    assert.throws(() => SP.spaceShow(k, out, "deep/other"), code("not_found"), "spaces: ... nor the neighbour");
+    assert.deepEqual(SP.spaceList(k, out).map((x) => x.space).filter((x) => x.includes("deep") || x.includes("…")), ["root/…/leaf"], "spaces: the list names the closed parent as …");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
