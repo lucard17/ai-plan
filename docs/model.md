@@ -59,6 +59,11 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   everywhere; locally (no actor) nothing is checked. Rights are flags (`RIGHTS`, `ROLE_RIGHTS` in `authz.mjs`), the role of a plan's space
   is passed to `authorize` as `ctx.spaceRole` (`undefined` = no roles, the old behaviour). Moving a plan: `PM` in both spaces, or the plan
   owner with `DEV` in the target. Migration `003` (additive).
+- **Boards and cards.** A board (`boards`, `board_marks`) lives in a space and keeps its own columns; a card `K-<n>` (`kcards`, `kcard_marks`,
+  `kcard_comments`) is its own entity, not a stage: a plan stage is the dated planning unit, a card is a looser unit of work. Everything is
+  append-only: columns and fields are folded from marks in journal order (the last mark wins), a move is one `place` mark with a fractional rank
+  (neighbours untouched). A card may point at a stage (`stage`), nothing requires it. Rights come from the role of the board's space (`card-move`
+  for cards, `board` for the board and columns); a board of a closed space is hidden like its plans. Migration `004` (additive).
 - **Directories** (people, the shared calendar): a person edits their own row and their own days off; other people's rows and shared
   entries are edited by `admin`. Owning a plan gives no rights over directories: otherwise anyone who created a plan could rename people
   and move the shared calendar. This is a temporary rule until there is a role model.

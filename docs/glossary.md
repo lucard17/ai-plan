@@ -12,6 +12,8 @@ English word. Code identifiers are already English and stay as they are.
 | key | the changeable address of a stage, track or person; identity is the `uid` | `key` | ключ |
 | assignee | the person responsible for a stage (`--who`) | `who` | исполнитель |
 | plan owner | the account that may change a plan's structure | `owner` | владелец плана |
+| board | a kanban board in a space with its own columns (any set, any order, optional WIP) | `boards`, `board_marks` | доска |
+| board card | `K-<n>`, a work card of a board (title, body, assignee, due, labels, comments); not a plan stage | `kcards`, `kcard_marks` | карточка |
 | space | a node of the tree above plans (`root/team/sub`); carries roles and visibility (open/closed) | `spaces`, `space_grants` | пространство |
 | space role | `reader` ⊂ `DEV` ⊂ `PM` ⊂ `writer` ⊂ `admin` on a space, inherited downwards; only narrows rights | `space_grants` | роль в пространстве |
 | co-owner | an account granted the owner's rights on one plan (journal, revocable; the primary owner stays) | `plan_owner_marks` | совладелец плана |

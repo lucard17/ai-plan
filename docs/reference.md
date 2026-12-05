@@ -90,6 +90,24 @@ co-owner, an admin. Refused (`conflict`): a draft, a mirror, a plan without an o
 REST: `GET /api/spaces`, `GET /api/spaces/show?space=`, `POST /api/spaces` (`{parent?, key, title?, visibility?, note?}`), `POST /api/spaces/{grant,revoke,visibility,rename,move,rm}`
 (the address in `space`), `POST /api/plans/<p>/move` (`{space, why}`), `space` in the body of plan creation. A space you cannot see is `not_found`.
 
+## Boards and cards
+
+A board lives in a space and has its own columns; a board card (`K-<n>`) is its own entity (not a stage of a plan; the `card` command is the Kaiten mirror).
+Role of the space: `reader` reads, `DEV` creates, edits, moves and comments on cards, `PM` makes boards and manages columns. The position in a column is a fractional rank.
+
+| Command | |
+| --- | --- |
+| `board ls [--archived]` | boards you see, with the card count |
+| `board add <space>/<key> ["<title>"] [--cols "To do,Doing,Done"]` | a board (default columns To do, Doing, Done) |
+| `board show <board> [--col C] [--assignee P\|me] [--label L] [--due-before D] [--overdue] [--q "text"] [--archived] [--json]` | columns with cards; search over title, body, comments; `⚠️ over WIP` |
+| `board set <board> [--title T] [--archive\|--restore]` · `board col add\|rename\|move\|wip\|rm <board> …` | the board and its columns (a column with cards is not removed) |
+| `kcard add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n\|--before K-n] [--stage plan/key]` | a card (to the end of the column by default) |
+| `kcard show K-n` · `kcard set K-n [--title …] [--add-label L] [--rm-label L] …` (`-` clears) | read / edit; one mark per changed field |
+| `kcard move K-n <col> [--after K-n\|--before K-n]` · `kcard comment K-n "text"` · `kcard archive\|restore K-n` | move (one mark), comment, archive |
+
+REST: `GET /api/boards`, `GET /api/boards/view?board=&assignee=&label=&due_before=&overdue=&q=&archived=`, `POST /api/boards`, `/api/boards/set`, `/api/boards/col`,
+`POST /api/kcards`, `GET /api/kcards/K-n`, `POST /api/kcards/K-n/{set,move,comment,archive}`. Migration `004` (additive).
+
 ## Environment variables
 
 | Variable | Where | What |
