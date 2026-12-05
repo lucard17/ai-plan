@@ -64,6 +64,7 @@ function renderBoards(container, view, state = {}) {
 }
 
 function renderBoard(container, view, state = {}) {
+    state.kdrag = null; // a drag cannot outlive the page it started on (a redraw drops the dragged card)
     const { root, work, stage: pane } = page(view, state);
     const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
     const can = !!writer && !!view.can?.card && !view.archived;
@@ -164,7 +165,7 @@ function renderBoard(container, view, state = {}) {
     const go = (patch) => { const f = { ...fq, ...patch }, n = new URLSearchParams();
         for (const k of ["q", "assignee", "label"]) if (f[k]) n.set(k, f[k]);
         if (f.overdue) n.set("overdue", "1");
-        location.assign(`${location.pathname}${n.toString() ? `?${n}` : ""}`); };
+        location.assign(`${boardHref(view, view.board)}${n.toString() ? `?${n}` : ""}`); }; // built from the board address, not from location.pathname (a path starting with // would leave the site)
     const total = cols.reduce((a, c) => a + c.cards.length, 0);
     work.append(h("div", { class: "top" }, h("h1", {}, view.title ?? view.board), h("code", {}, view.board), view.archived ? h("span", { class: "closed" }, T("archived")) : null,
         h("span", { class: "m" }, `${total}${T(" cards")}`), h("span", { class: "fill" }), h("a", { class: "tb", href: `${B(view)}/boards` }, T("← boards"))));
@@ -181,7 +182,7 @@ function renderBoard(container, view, state = {}) {
         h("label", {}, T("label"), h("select", { "data-f": "label", onchange: (ev) => go({ label: ev.target.value }) },
             h("option", { value: "" }, T("any")), opts(all.flatMap((k) => k.labels ?? []), fq.label))),
         h("label", {}, h("input", { type: "checkbox", "data-f": "overdue", checked: fq.overdue ? "" : null, onchange: (ev) => go({ overdue: ev.target.checked }) }), T("overdue")),
-        fq.q || fq.assignee || fq.label || fq.overdue ? h("a", { class: "tb", href: location.pathname }, T("reset")) : null));
+        fq.q || fq.assignee || fq.label || fq.overdue ? h("a", { class: "tb", href: boardHref(view, view.board) }, T("reset")) : null));
     if (writer && !view.can?.card) work.append(h("div", { class: "knote" }, T("read only: your role in the space does not change cards")));
     if (view.unplaced?.length) work.append(h("div", { class: "knote" }, `${T("not placed (their column was removed): ")}${view.unplaced.join(", ")}`));
     if (state.kerr) work.append(h("div", { class: "kerr", role: "alert" }, state.kerr));
@@ -198,7 +199,7 @@ function renderBoard(container, view, state = {}) {
             list.ondragover = (ev) => { if (!state.kdrag) return; ev.preventDefault(); ev.dataTransfer.dropEffect = "move";
                 const { i, ks } = slotOf(list, ev.clientY); marks(); if (i < ks.length) ks[i].classList.add("dropb"); else list.classList.add("dropz"); };
             list.ondragleave = (ev) => { if (!list.contains(ev.relatedTarget)) marks(); };
-            list.ondrop = (ev) => { if (!state.kdrag) return; ev.preventDefault(); const key = state.kdrag, { i } = slotOf(list, ev.clientY); state.kdrag = null; marks(); moveTo(key, c.key, i); };
+            list.ondrop = (ev) => { if (!state.kdrag) return; if (ev.dataTransfer?.getData("text/plain") !== state.kdrag) { state.kdrag = null; marks(); return; } ev.preventDefault(); const key = state.kdrag, { i } = slotOf(list, ev.clientY); state.kdrag = null; marks(); moveTo(key, c.key, i); };
         }
         c.cards.forEach((k, i) => {
             const el = h("div", { class: `kc${k.overdue ? " late" : ""}${state.kp?.card === k.card ? " on" : ""}`, role: "listitem", tabindex: "0", "data-k": k.card, "data-keep": `kc:${k.card}`,

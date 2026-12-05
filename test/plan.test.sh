@@ -2665,6 +2665,13 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: a read by another Host (DNS rebinding) — 421" "421" curl -s -o /dev/null -w '%{http_code}' -H "host: evil.example:$qport" "$QU/questions"
     expect "serve: broken percent-encoding in a write path — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1}' "$QU/api/plans/%E0/questions/Q-1/answer"
     expect "serve: /api/questions?plan=none — 404" "404" curl -s -o /dev/null -w '%{http_code}' "$QU/api/questions?plan=nope"
+    # the card writes of the boards page go through the same write check as answers
+    expect "serve: a card write without the token — 403"  "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: http://$QU" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
+    expect "serve: a card write, another Origin — 403"    "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://evil.example" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
+    expect "serve: a card write as a form — 403"          "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
+    expect "serve: a card write, an extra field — 400"    "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t","junk":1}' "$QU/api/kcards"
+    expect "serve: card archive is not a page write — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{}' "$QU/api/kcards/K-1/archive"
+    expect "serve: boards are not a page write — 404"     "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"space":"root","key":"x","title":"t"}' "$QU/api/boards"
     [ "$have_browser" = 1 ] && browser "http://$QU" questions /questions qp/Q-8 qp/Q-9 dropped=qp/Q-2
     kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
     # serve not on loopback (--host 0.0.0.0): any network client would get the page — it has no write token, a write is 403
