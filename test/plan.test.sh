@@ -416,6 +416,24 @@ expect "move: a plan"       "moved: root/dept → root/dept/sec" "$P" move spc d
 expect "space close/open"   "now open" "$P" space open dept/sec --why "ok"
 expect "space rename"       "space renamed: root/dept/sec2" "$P" space rename dept/sec --key sec2 --why "r"
 expect "space ls: all of them" "root/dept/sec2" "$P" space ls
+# boards in the CLI (local base): the board's own columns, K-n cards, rank order, filters, WIP
+expect "board add"           "board root/dept/sprint created" "$P" board add dept/sprint "Sprint" --cols "Backlog,Doing,Done"
+expect "board add: duplicate" "already exists" "$P" board add dept/sprint "Again"
+expect "card add"            "card K-1 added" "$P" card add dept/sprint "First card" --labels bug,ui --due 2999-01-01
+expect "card add: column"    "card K-2 added to root/dept/sprint [local] (doing)" "$P" card add dept/sprint "Second" --col doing
+"$P" card add dept/sprint "Third" >/dev/null
+expect "card move: after"    "card K-3 → backlog" "$P" card move K-3 backlog --before K-1
+expect "board show: order"   "K-3  Third" "$P" board show dept/sprint
+expect "board show: search"  "K-2  Second" "$P" board show dept/sprint --q second
+"$P" board show dept/sprint --label bug | grep -q "K-2" && bad "board show: label filter leaks" || ok "board show: label filter"
+expect "card set"            "card K-1 updated: title, labels" "$P" card set K-1 --title "First!" --add-label urgent
+expect "card comment"        "comment added to K-1 (1)" "$P" card comment K-1 "check the footer"
+expect "card show"           "check the footer" "$P" card show K-1
+expect "board col wip"       "updated" "$P" board col wip dept/sprint doing 1
+expect "card move: wip"      "over WIP" "$P" card move K-1 doing
+expect "board col rm: held"  "holds" "$P" board col rm dept/sprint doing
+expect "card archive"        "card K-1 archived" "$P" card archive K-1
+expect "board ls"            "root/dept/sprint" "$P" board ls
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights
 A1='{"id":"101","email":"me@x.ru","name":"Me","roles":["admin"]}'; A2='{"id":"102","email":"bob2@x.ru","name":"Bob","roles":["support_read"]}'
 PLAN_ACTOR="$A1" "$P" init shr "Shared" --inbox >/dev/null; PLAN_ACTOR="$A1" "$P" track T "Track" --plan shr >/dev/null
@@ -4090,6 +4108,15 @@ if ready "$coport" "$copid" "serve --shared (co-owners)"; then
     expect "spaces: ann sees the closed space now" '"role":"reader"' curl -s "${COA[@]}" "$CU/api/spaces/show?space=team/vault"
     expect "spaces: the owner moves their plan" '"was":"root"' curl -s "${COA[@]}" -d '{"space":"team","why":"to the team"}' "$CU/api/plans/epic/move"
     expect "spaces: revoke" '"revoked":true' curl -s "${COADM[@]}" -d '{"space":"team/vault","person":"ann","why":"done"}' "$CU/api/spaces/revoke"
+    # boards over REST: roles of the space decide (a reader reads, DEV writes cards, admin makes boards), a closed space hides its board
+    expect "boards: DEV cannot make a board" '"code":"forbidden"' curl -s "${COA[@]}" -d '{"space":"team","key":"b1","title":"B"}' "$CU/api/boards"
+    expect "boards: admin makes a board" '"board":"root/team/b1"' curl -s "${COADM[@]}" -d '{"space":"team","key":"b1","title":"B"}' "$CU/api/boards"
+    expect "boards: DEV adds a card" '"card":"K-1"' curl -s "${COA[@]}" -d '{"board":"team/b1","title":"From REST"}' "$CU/api/kcards"
+    expect "boards: a move" '"column":"doing"' curl -s "${COA[@]}" -d '{"col":"doing"}' "$CU/api/kcards/K-1/move"
+    expect "boards: the view" '"title":"From REST"' curl -s "${COA[@]}" "$CU/api/boards/view?board=team/b1"
+    expect "boards: search" '"card":"K-1"' curl -s "${COA[@]}" "$CU/api/boards/view?board=team/b1&q=rest"
+    expect "boards: comment" '"comments":1' curl -s "${COA[@]}" -d '{"text":"hello"}' "$CU/api/kcards/K-1/comment"
+    expect "boards: the closed space's board is hidden" '"code":"not_found"' curl -s "${COB[@]}" "$CU/api/boards/view?board=team/vault/none"
     kill "$copid" 2>/dev/null; wait "$copid" 2>/dev/null
 fi
 # summary: on PG the run's bases leave the server before the summary (the fallback for a crash/signal is plan_tmpdir_hook in cleanup, tmpdir.sh);

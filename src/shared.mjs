@@ -287,6 +287,15 @@ const B = {
     // access to the service (plan-access): gateway account ids and a reason
     // co-owners of a plan: a person of the directory (key, email or account id) and a reason
     owner: V.obj({ person: V.text, why: V.text }),
+    // boards and cards (plan-kanban): the board is "<space>/<key>", a card is K-<n>; the meaning and the rights are the core's
+    boardAdd: V.obj({ "space?": V.text, key: V.text, "title?": V.text, "columns?": V.arr(V.text, 30) }),
+    boardSet: V.obj({ board: V.text, "title?": V.text, "archive?": V.bool, "why?": V.text }),
+    boardCol: V.obj({ board: V.text, op: V.text, "col?": V.text, "title?": V.text, "after?": V.null(V.text), "wip?": V.null((v, f) => (Number.isInteger(v) && v >= 1 && v <= 999 ? v : bad(`${f}: integer 1…999`))) }),
+    kcardAdd: V.obj({ board: V.text, title: V.text, "body?": V.text, "col?": V.text, "assignee?": V.text, "due?": V.text, "labels?": V.arr(V.text, 20), "after?": V.text, "before?": V.text, "stage?": V.text }),
+    kcardSet: V.obj({ "title?": V.text, "body?": V.null(V.text), "assignee?": V.null(V.text), "due?": V.null(V.text), "labels?": V.arr(V.text, 20), "addLabels?": V.arr(V.text, 20), "rmLabels?": V.arr(V.text, 20), "stage?": V.null(V.text), "why?": V.text }),
+    kcardMove: V.obj({ "col?": V.text, "after?": V.text, "before?": V.text, "why?": V.text }),
+    kcardComment: V.obj({ text: V.text }),
+    kcardArchive: V.obj({ "restore?": V.bool, "why?": V.text }),
     // spaces: an address is root/team/…; a role is checked by the core
     spaceAdd: V.obj({ "parent?": V.text, key: V.text, "title?": V.text, "visibility?": V.text, "note?": V.text }),
     spaceGrant: V.obj({ space: V.text, person: V.text, "role?": V.text, why: V.text }),
@@ -318,6 +327,12 @@ const Q = {
     open: (v) => (v === "1" || v === "0" ? v === "1" : bad("open: 1 | 0")),
     all_agents: (v) => (v === "1" || v === "0" ? v === "1" : bad("all_agents: 1 | 0")),
     agent: (v) => V.key(v, "agent"),
+    board: (v) => V.text(v, "board"),
+    assignee: (v) => V.text(v, "assignee"),
+    label: (v) => V.text(v, "label"),
+    due_before: (v) => V.date(v, "due_before"),
+    overdue: (v) => (v === "1" || v === "0" ? v === "1" : bad("overdue: 1 | 0")),
+    archived: (v) => (v === "1" || v === "0" ? v === "1" : bad("archived: 1 | 0")),
     space: (v) => V.text(v, "space"),
     for: (v) => V.key(v, "for"),
     dry: (v) => (v === "1" || v === "0" ? v === "1" : bad("dry: 1 | 0")),
@@ -398,6 +413,23 @@ const ROUTES = [
     // co-owners of a plan: view, grant, revoke (the plan owner, a co-owner or admin; core, authz "owner")
     ["GET", new RegExp(`^${P}/owners$`), {}, (s, ctx, { p }) => core.ownerList(s, ctx, p[0])],
     ["POST", new RegExp(`^${P}/owners$`), { body: B.owner }, (s, ctx, { p, b }) => core.ownerAdd(s, ctx, p[0], b)],
+    // boards and cards (plan-kanban); the address of a board has slashes: in the query or the body. /api/kcards, since /api/cards are the Kaiten mirrors
+    ["GET", /^\/api\/boards$/, { query: ["archived"] }, (s, ctx, { q }) => core.boardList(s, ctx, { archived: !!q.archived })],
+    ["GET", /^\/api\/boards\/view$/, { query: ["board", "assignee", "label", "due_before", "overdue", "q", "archived"] }, (s, ctx, { q }) =>
+        core.boardView(s, ctx, q.board, { assignee: q.assignee, label: q.label, dueBefore: q.due_before, overdue: !!q.overdue, q: q.q, archived: !!q.archived })],
+    ["POST", /^\/api\/boards$/, { body: B.boardAdd }, (s, ctx, { b }) => core.boardAdd(s, ctx, b)],
+    ["POST", /^\/api\/boards\/set$/, { body: B.boardSet }, (s, ctx, { b }) => core.boardSet(s, ctx, b.board, b)],
+    ["POST", /^\/api\/boards\/col$/, { body: B.boardCol }, (s, ctx, { b }) => {
+        const f = { add: () => core.colAdd(s, ctx, b.board, b), rename: () => core.colRename(s, ctx, b.board, b.col, b), move: () => core.colMove(s, ctx, b.board, b.col, b),
+            wip: () => core.colWip(s, ctx, b.board, b.col, b), rm: () => core.colRemove(s, ctx, b.board, b.col) }[b.op];
+        if (!f) bad("op: add | rename | move | wip | rm"); return f();
+    }],
+    ["POST", /^\/api\/kcards$/, { body: B.kcardAdd }, (s, ctx, { b }) => core.cardAdd(s, ctx, b.board, b)],
+    ["GET", /^\/api\/kcards\/(K-\d+)$/i, {}, (s, ctx, { p }) => core.cardShow(s, ctx, p[0])],
+    ["POST", /^\/api\/kcards\/(K-\d+)\/set$/i, { body: B.kcardSet }, (s, ctx, { p, b }) => core.cardSet(s, ctx, p[0], b)],
+    ["POST", /^\/api\/kcards\/(K-\d+)\/move$/i, { body: B.kcardMove }, (s, ctx, { p, b }) => core.cardMove(s, ctx, p[0], b)],
+    ["POST", /^\/api\/kcards\/(K-\d+)\/comment$/i, { body: B.kcardComment }, (s, ctx, { p, b }) => core.cardComment(s, ctx, p[0], b.text)],
+    ["POST", /^\/api\/kcards\/(K-\d+)\/archive$/i, { body: B.kcardArchive }, (s, ctx, { p, b }) => core.cardArchive(s, ctx, p[0], b)],
     // spaces: a tree above plans (the address is in the query or the body: it contains slashes)
     ["GET", /^\/api\/spaces$/, {}, (s, ctx) => core.spaceList(s, ctx)],
     ["GET", /^\/api\/spaces\/show$/, { query: ["space"] }, (s, ctx, { q }) => core.spaceShow(s, ctx, q.space ?? "root")],

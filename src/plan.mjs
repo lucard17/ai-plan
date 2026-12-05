@@ -15,6 +15,7 @@
 //   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
 //   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
+//   aiplan board ls|show|add|set|col …  ·  card add|show|set|move|comment|archive|restore   boards with their own columns and K-<n> cards (filters, search, WIP; a board is <space>/<key>)
 //   aiplan space ls|show|add|grant|revoke|close|open|rename|move|rm …   the tree of spaces above plans (roles reader < DEV < PM < writer < admin; a closed space is seen by those with a role)
 //   aiplan move <plan> <space> --why "…"               move a plan to a space (PM in both, or the plan owner with DEV in the target) · init … --space <addr>
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
@@ -405,6 +406,21 @@ const REST = {
     ownerList: (n) => ["GET", `${pp(n)}/owners`],
     ownerAdd: (n, b) => ["POST", `${pp(n)}/owners`, b],
     ownerRemove: (n, b) => ["POST", `${pp(n)}/owners/rm`, b],
+    boardList: ({ archived } = {}) => ["GET", `/api/boards${qs({ archived: archived ? 1 : null })}`],
+    boardView: (a, f = {}) => ["GET", `/api/boards/view${qs({ board: a, assignee: f.assignee, label: f.label, due_before: f.dueBefore, overdue: f.overdue ? 1 : null, q: f.q, archived: f.archived ? 1 : null })}`],
+    boardAdd: (b) => ["POST", "/api/boards", noNull(b)],
+    boardSet: (a, b) => ["POST", "/api/boards/set", noNull({ ...b, board: a })],
+    colAdd: (a, b) => ["POST", "/api/boards/col", noNull({ op: "add", board: a, title: b.title, after: b.after, wip: b.wip })],
+    colRename: (a, c, b) => ["POST", "/api/boards/col", { op: "rename", board: a, col: c, title: b.title }],
+    colMove: (a, c, b) => ["POST", "/api/boards/col", noNull({ op: "move", board: a, col: c, after: b.after })],
+    colWip: (a, c, b) => ["POST", "/api/boards/col", { op: "wip", board: a, col: c, wip: b.wip ?? null }],
+    colRemove: (a, c) => ["POST", "/api/boards/col", { op: "rm", board: a, col: c }],
+    cardAdd: (a, b) => ["POST", "/api/kcards", noNull({ ...b, board: a })],
+    cardShow: (r) => ["GET", `/api/kcards/${enc(r)}`],
+    cardSet: (r, b) => ["POST", `/api/kcards/${enc(r)}/set`, Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined))],
+    cardMove: (r, b) => ["POST", `/api/kcards/${enc(r)}/move`, noNull(b)],
+    cardComment: (r, text) => ["POST", `/api/kcards/${enc(r)}/comment`, { text }],
+    cardArchive: (r, b) => ["POST", `/api/kcards/${enc(r)}/archive`, noNull(b)],
     spaceList: () => ["GET", "/api/spaces"],
     spaceShow: (a) => ["GET", `/api/spaces/show${qs({ space: a })}`],
     spaceAdd: (b) => ["POST", "/api/spaces", noNull(b)],
@@ -2213,6 +2229,82 @@ if (cmd === "serve") {
     await new Promise(() => {});
 }
 
+// boards and cards: board ls|add|show|set|col … · card add|show|set|move|comment|archive|restore (a board is <space>/<key>, a card is K-<n>)
+if (cmd === "board" || cmd === "card") {
+    const place = flags.local ? "local" : URL_ ? "remote" : "local";
+    if (place === "local" && !LOCAL) die(NO_LOCAL);
+    const X = executor(place), tag = PLACE[place].tag, [sub, a1, a2, a3] = pos;
+    const str = (k) => (flags[k] === true ? die(`--${k} needs a value`) : flags[k] == null ? undefined : String(flags[k]));
+    const clr = (k) => { const v = str(k); return v === undefined ? undefined : v === "-" ? null : v; };
+    const USAGE = cmd === "board"
+        ? 'board ls [--archived] · show <board> [--col C] [--assignee P|me] [--label L] [--due-before D] [--overdue] [--q "text"] [--archived] [--json] · add <board> ["<title>"] [--cols "To do,Doing,Done"] · set <board> [--title T] [--archive|--restore] · col add|rename|move|wip|rm <board> …'
+        : 'card add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n|--before K-n] [--stage plan/key] · show K-n · set K-n [--title T] [--body T] [--assignee P] [--due D] [--labels a,b] [--add-label L] [--rm-label L] [--stage plan/key] ("-" clears) · move K-n <col> [--after K-n|--before K-n] · comment K-n "text" · archive|restore K-n';
+    const split = (addr) => { const i = String(addr).lastIndexOf("/"); return i < 0 ? { space: "root", key: addr } : { space: addr.slice(0, i), key: addr.slice(i + 1) }; };
+    const show = (v) => {
+        console.log(`board ${v.board} [${tag}] — ${v.title}${v.archived ? " (archived)" : ""}`);
+        for (const c of v.columns) {
+            console.log(`  ${c.title} (${c.key})${c.wip ? `  ${c.cards.length}/${c.wip}${c.over ? " ⚠️ over WIP" : ""}` : `  ${c.cards.length}`}`);
+            for (const k of c.cards) console.log(`    ${k.card}  ${k.title}${k.assignee ? `  @${k.assignee}` : ""}${k.due ? `  ${k.overdue ? "⏰ " : ""}${k.due}` : ""}${k.labels.length ? `  [${k.labels.join(", ")}]` : ""}${k.comments ? `  💬${k.comments}` : ""}${k.stage ? "  ⛓" : ""}`);
+        }
+        if (v.unplaced) console.log(`  not placed: ${v.unplaced.join(", ")}`);
+    };
+    if (cmd === "board") {
+        if (sub === "ls" || sub === undefined) { for (const b of await X.boardList({ archived: !!flags.archived })) console.log(`${b.board.padEnd(28)} ${String(b.cards).padStart(3)} cards  ${b.title}  [${b.columns.join(" · ")}]${b.archived ? " (archived)" : ""}`); process.exit(0); }
+        if (!a1) die(USAGE);
+        if (sub === "show") {
+            const v = await X.boardView(a1, { assignee: str("assignee"), label: str("label"), dueBefore: str("due-before"), overdue: !!flags.overdue, q: str("q"), archived: !!flags.archived });
+            if (flags.json) console.log(JSON.stringify(v, null, 2)); else show(v); process.exit(0);
+        }
+        if (sub === "add") {
+            const { space, key } = split(a1), cols = str("cols");
+            const r = await X.boardAdd({ space, key, title: a2 ?? key, columns: cols ? cols.split(",").map((x) => x.trim()).filter(Boolean) : null });
+            console.log(`board ${r.board} created [${tag}] — columns: ${r.columns.join(", ")}`); process.exit(0);
+        }
+        if (sub === "set") {
+            if (flags.archive && flags.restore) die(USAGE);
+            const r = await X.boardSet(a1, { title: str("title"), archive: flags.archive ? true : flags.restore ? false : undefined, why: str("why") });
+            console.log(`board ${r.board} updated [${tag}]`); process.exit(0);
+        }
+        if (sub === "col") {
+            const [op, bd, col, extra] = [a1, a2, a3, pos[4]];
+            if (!["add", "rename", "move", "wip", "rm"].includes(op) || !bd || !col) die('board col add <board> "<title>" [--after C] [--wip N] · rename <board> <col> "<title>" · move <board> <col> [--after C] · wip <board> <col> <N|-> · rm <board> <col>');
+            const num = (x) => (x === undefined || x === "-" ? null : /^\d+$/.test(x) ? Number(x) : die("wip: a number or -"));
+            const r = op === "add" ? await X.colAdd(bd, { title: col, after: str("after") ?? null, wip: flags.wip == null ? null : num(str("wip")) })
+                : op === "rename" ? await X.colRename(bd, col, { title: extra }) : op === "move" ? await X.colMove(bd, col, { after: str("after") ?? null })
+                : op === "wip" ? await X.colWip(bd, col, { wip: num(extra) }) : await X.colRemove(bd, col);
+            console.log(`board ${r.board} column ${op === "add" ? `${r.column} added` : `${col} ${op === "rm" ? "removed" : "updated"}`} [${tag}]`); process.exit(0);
+        }
+        die(USAGE);
+    }
+    if (!sub || !a1) die(USAGE);
+    if (sub === "add") {
+        if (!a2) die(USAGE);
+        const r = await X.cardAdd(a1, { title: a2, col: str("col"), body: str("body"), assignee: str("assignee"), due: str("due"), labels: str("labels") ? str("labels").split(",") : undefined, after: str("after"), before: str("before"), stage: str("stage") });
+        console.log(`card ${r.card} added to ${r.board} [${tag}] (${r.column})${r.wip_exceeded ? " ⚠️ over WIP" : ""}`); process.exit(0);
+    }
+    if (sub === "show") {
+        const v = await X.cardShow(a1);
+        if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+        console.log(`${v.card} [${tag}] ${v.title}${v.archived ? " (archived)" : ""}\n  board ${v.board} · ${v.column}${v.assignee ? ` · @${v.assignee}` : ""}${v.due ? ` · due ${v.due}` : ""}${v.labels.length ? ` · [${v.labels.join(", ")}]` : ""}${v.stage ? " · linked to a stage" : ""}`);
+        if (v.body) console.log(`  ${v.body.replace(/\n/g, "\n  ")}`);
+        for (const c of v.comments) console.log(`  💬 ${c.at} ${c.by ?? c.via}: ${c.text}`);
+        process.exit(0);
+    }
+    if (sub === "set") {
+        const lab = str("labels");
+        const r = await X.cardSet(a1, { title: str("title"), body: clr("body"), assignee: clr("assignee"), due: clr("due"), stage: clr("stage"), labels: lab === undefined ? undefined : lab === "-" ? [] : lab.split(","),
+            addLabels: str("add-label") ? str("add-label").split(",") : undefined, rmLabels: str("rm-label") ? str("rm-label").split(",") : undefined, why: str("why") });
+        console.log(`card ${r.card} updated: ${r.changed.join(", ")} [${tag}]`); process.exit(0);
+    }
+    if (sub === "move") {
+        if (!a2 && !str("after") && !str("before")) die(USAGE);
+        const r = await X.cardMove(a1, { col: a2, after: str("after"), before: str("before"), why: str("why") });
+        console.log(`card ${r.card} → ${r.column}${r.was && r.was !== r.column ? ` (was ${r.was})` : ""} [${tag}]${r.wip_exceeded ? " ⚠️ over WIP" : ""}`); process.exit(0);
+    }
+    if (sub === "comment") { if (!a2) die(USAGE); const r = await X.cardComment(a1, a2); console.log(`comment added to ${r.card} (${r.comments}) [${tag}]`); process.exit(0); }
+    if (sub === "archive" || sub === "restore") { const r = await X.cardArchive(a1, { restore: sub === "restore", why: str("why") }); console.log(r.unchanged ? `card ${r.card}: nothing to do` : `card ${r.card} ${sub}d [${tag}]`); process.exit(0); }
+    die(USAGE);
+}
 // spaces: a tree above plans. space ls|show [<addr>] · add <addr> ["<title>"] [--closed] · grant|revoke <addr> <person> [<role>] --why "…" · close|open <addr> --why "…"
 // rename <addr> [--key K] [--title T] --why · move <addr> <to> --why · rm <addr> --why; move-plan: aiplan move <plan> <space> --why "…"
 if (cmd === "space") {
