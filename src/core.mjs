@@ -6735,6 +6735,230 @@ export const planMoveSpace = locked((s, ctx, name, to, { why } = {}) => {
     return { plan: name, space: spaceAddr(s.db, dest.uid), was: spaceAddr(s.db, from) };
 });
 
+// ── boards and board cards (plan-kanban) ──────────────────────────────────────────────────────────
+// A board lives in a space and has its own columns; a card (K-<n>) is its own entity on a board. Everything is an append-only journal (migration 004):
+// the board's columns and the card's fields are folded from marks in journal order (the last mark of a field wins). The role of the space decides:
+// reading — any role, cards (create, edit, move, comment) — "card-move", the board and its columns — "board". The position in a column is a fractional
+// rank string inside the `place` mark (a move writes one mark and leaves the neighbours alone). A card may point at a stage of a plan (`stage`).
+export const KCARD_RE = /^K-([1-9]\d{0,8})$/i;
+const BOARD_KEY_RE = /^[a-z0-9][a-z0-9-]{0,39}$/, COL_KEY_RE = /^[a-z0-9][a-z0-9-]{0,29}$/, LABEL_RE = /^[^\s,][^,]{0,29}$/;
+const DEFAULT_COLS = ["To do", "Doing", "Done"], KTEXT_MAX = 20000, KDUE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30) || "col";
+// a rank strictly between a and b (null: no bound); digits 0-9a-z, a result never ends with the lowest digit
+const RANK_D = "0123456789abcdefghijklmnopqrstuvwxyz";
+export function rankMid(a, b) {
+    a = a ?? ""; let out = "", tight = b != null;
+    for (let i = 0; i < 200; i++) {
+        const lo = i < a.length ? RANK_D.indexOf(a[i]) : 0, hi = tight && i < b.length ? RANK_D.indexOf(b[i]) : RANK_D.length;
+        if (hi - lo > 1) return out + RANK_D[Math.floor((lo + hi) / 2)];
+        out += RANK_D[lo]; if (hi > lo) tight = false;
+    }
+    fail("conflict", "rank space exhausted: rebalance the column");
+}
+const wmark = (s, ctx, table, idcol, uid, ev, value, why) => { const who = authorOf(ctx);
+    s.db.prepare(`insert into ${table} (uid, ${idcol}, ev, value, why, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(randomUUID(), uid, ev, value == null ? null : typeof value === "string" ? value : JSON.stringify(value), why ?? null, nowTzMinute(), new Date().toISOString(), who.actor, who.via, who.agent); };
+const bmark = (s, ctx, buid, ev, value, why) => wmark(s, ctx, "board_marks", "board_uid", buid, ev, value, why);
+const kmark = (s, ctx, kuid, ev, value, why) => wmark(s, ctx, "kcard_marks", "kcard_uid", kuid, ev, value, why);
+const jparse = (v) => { try { return JSON.parse(v); } catch { return null; } };
+// the board's folded state: title, archived, columns in order
+function boardState(db, buid) {
+    const st = { title: null, archived: false, columns: [] };
+    for (const m of db.prepare("select ev, value from board_marks where board_uid = ? order by id").all(buid)) {
+        const v = m.ev === "title" || m.ev === "archive" || m.ev === "restore" ? m.value : jparse(m.value) ?? {};
+        if (m.ev === "title") st.title = v; else if (m.ev === "archive") st.archived = true; else if (m.ev === "restore") st.archived = false;
+        else if (m.ev === "col-add") { const c = { key: v.key, title: v.title, wip: v.wip ?? null }; const i = v.after ? st.columns.findIndex((x) => x.key === v.after) : -1; st.columns.splice(v.after && i >= 0 ? i + 1 : st.columns.length, 0, c); }
+        else if (m.ev === "col-rename") { const c = st.columns.find((x) => x.key === v.key); if (c) c.title = v.title; }
+        else if (m.ev === "col-wip") { const c = st.columns.find((x) => x.key === v.key); if (c) c.wip = v.wip ?? null; }
+        else if (m.ev === "col-move") { const i = st.columns.findIndex((x) => x.key === v.key); if (i >= 0) { const [c] = st.columns.splice(i, 1); const j = v.after ? st.columns.findIndex((x) => x.key === v.after) : -1; st.columns.splice(v.after && j >= 0 ? j + 1 : 0, 0, c); } }
+        else if (m.ev === "col-rm") st.columns = st.columns.filter((x) => x.key !== v.key);
+    }
+    return st;
+}
+// a board by "<space>/<key>" or "<key>" (in the root); one the actor cannot see is not found
+function boardFind(s, ctx, addr) {
+    const a = String(addr ?? "").trim().replace(/^\/+|\/+$/g, ""), i = a.lastIndexOf("/"), key = a.slice(i + 1);
+    if (!key) fail("invalid", "a board is <space>/<key>");
+    const sp = spaceFind(s, ctx, i < 0 ? "root" : a.slice(0, i));
+    const b = s.db.prepare("select uid, key, space_uid from boards where space_uid = ? and key = ?").get(sp.uid, key);
+    if (!b) fail("not_found", `no board ${spaceAddr(s.db, sp.uid)}/${key}`);
+    return { ...b, space: spaceAddr(s.db, sp.uid) };
+}
+const colOf = (st, ref) => { const r = String(ref ?? "").toLowerCase(); const c = st.columns.find((x) => x.key === r || x.title.toLowerCase() === r); if (!c) fail("not_found", `no column ${ref} (${st.columns.map((x) => x.key).join(", ")})`); return c; };
+export const boardAdd = locked((s, ctx, { space = "root", key, title, columns = null } = {}) => {
+    const sp = spaceFind(s, ctx, space); spaceNeed(s, ctx, sp.uid, "board", "creating a board");
+    if (!BOARD_KEY_RE.test(String(key ?? ""))) fail("invalid", "board key: lowercase letters, digits and dashes, up to 40");
+    if (s.db.prepare("select 1 from boards where space_uid = ? and key = ?").get(sp.uid, key)) fail("conflict", `board ${spaceAddr(s.db, sp.uid)}/${key} already exists`);
+    const cols = columns ?? DEFAULT_COLS; if (!Array.isArray(cols) || !cols.length || cols.length > 30) fail("invalid", "columns: 1…30 titles");
+    const keys = new Set(), list = cols.map((t) => { const title = npText("column title", String(t)); let k = slug(title), n = 2; while (keys.has(k)) k = `${slug(title)}-${n++}`; keys.add(k); return { key: k, title }; });
+    const uid = randomUUID(), who = authorOf(ctx);
+    s.db.prepare("insert into boards (uid, space_uid, key, created_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?)").run(uid, sp.uid, key, new Date().toISOString(), who.actor, who.via, who.agent);
+    bmark(s, ctx, uid, "title", npText("board title", title ?? key), null);
+    for (const c of list) bmark(s, ctx, uid, "col-add", c, null);
+    return { board: `${spaceAddr(s.db, sp.uid)}/${key}`, columns: list.map((c) => c.key) };
+});
+function boardRows(s, ctx) {
+    const out = [];
+    for (const b of s.db.prepare("select uid, key, space_uid from boards order by id").all()) {
+        if (ctx.actor && roleIn(spaceModel(s, ctx), ctx.actor, b.space_uid ?? ROOT_UID) == null) continue;
+        out.push(b);
+    }
+    return out;
+}
+export function boardList(s, ctx, { archived = false } = {}) {
+    const n = new Map(s.db.prepare("select board_uid u, count(*) c from kcards group by 1").all().map((r) => [r.u, Number(r.c)]));
+    return boardRows(s, ctx).map((b) => ({ b, st: boardState(s.db, b.uid) })).filter((x) => archived || !x.st.archived)
+        .map((x) => ({ board: `${spaceAddrFor(s, ctx, x.b.space_uid)}/${x.b.key}`, title: x.st.title, columns: x.st.columns.map((c) => c.key), cards: n.get(x.b.uid) ?? 0, ...(x.st.archived ? { archived: true } : {}) }));
+}
+function boardWrite(s, ctx, addr, fn) {
+    const b = boardFind(s, ctx, addr); spaceNeed(s, ctx, b.space_uid, "board", "changing a board");
+    const st = boardState(s.db, b.uid); return fn(b, st) ?? { board: `${b.space}/${b.key}` };
+}
+export const boardSet = locked((s, ctx, addr, { title, archive, why } = {}) => boardWrite(s, ctx, addr, (b) => {
+    if (title != null) bmark(s, ctx, b.uid, "title", npText("board title", title), why);
+    if (archive === true) bmark(s, ctx, b.uid, "archive", "1", why); if (archive === false) bmark(s, ctx, b.uid, "restore", "1", why);
+}));
+export const colAdd = locked((s, ctx, addr, { title, after = null, wip = null } = {}) => boardWrite(s, ctx, addr, (b, st) => {
+    title = npText("column title", title); let k = slug(title), n = 2; while (st.columns.some((c) => c.key === k)) k = `${slug(title)}-${n++}`;
+    if (st.columns.length >= 30) fail("conflict", "a board has up to 30 columns");
+    const w = wip == null ? null : Number.isInteger(wip) && wip >= 1 && wip <= 999 ? wip : fail("invalid", "wip: an integer 1…999");
+    bmark(s, ctx, b.uid, "col-add", { key: k, title, wip: w, after: after ? colOf(st, after).key : null }, null); return { board: `${b.space}/${b.key}`, column: k };
+}));
+export const colRename = locked((s, ctx, addr, col, { title } = {}) => boardWrite(s, ctx, addr, (b, st) => { bmark(s, ctx, b.uid, "col-rename", { key: colOf(st, col).key, title: npText("column title", title) }, null); }));
+export const colMove = locked((s, ctx, addr, col, { after = null } = {}) => boardWrite(s, ctx, addr, (b, st) => { const c = colOf(st, col); bmark(s, ctx, b.uid, "col-move", { key: c.key, after: after ? colOf(st, after).key : null }, null); }));
+export const colWip = locked((s, ctx, addr, col, { wip = null } = {}) => boardWrite(s, ctx, addr, (b, st) => {
+    const c = colOf(st, col); if (wip != null && !(Number.isInteger(wip) && wip >= 1 && wip <= 999)) fail("invalid", "wip: an integer 1…999");
+    bmark(s, ctx, b.uid, "col-wip", { key: c.key, wip }, null); }));
+export const colRemove = locked((s, ctx, addr, col) => boardWrite(s, ctx, addr, (b, st) => {
+    const c = colOf(st, col); if (st.columns.length <= 1) fail("conflict", "a board keeps at least one column");
+    const held = cardsOfBoard(s.db, b.uid).filter((k) => !k.archived && k.col === c.key);
+    if (held.length) fail("conflict", `column ${c.key} holds ${held.length} card(s): move them first`);
+    bmark(s, ctx, b.uid, "col-rm", { key: c.key }, null); }));
+// the cards of a board, folded: fields by the last mark, the place (column, rank), comment count
+function cardsOfBoard(db, buid, only = null) {
+    const rows = db.prepare(`select uid, n, created_at, actor_user_id, via from kcards where board_uid = ? ${only ? "and n = ?" : ""} order by id`).all(...(only ? [buid, only] : [buid]));
+    if (!rows.length) return [];
+    const byUid = new Map(rows.map((r) => [r.uid, { n: r.n, key: `K-${r.n}`, uid: r.uid, created_at: r.created_at, title: null, body: null, assignee: null, due: null, labels: [], col: null, rank: "", stage: null, mirror: null, archived: false, comments: 0 }]));
+    const ph = rows.map(() => "?").join(", ");
+    for (const m of db.prepare(`select kcard_uid u, ev, value from kcard_marks where kcard_uid in (${ph}) order by id`).all(...rows.map((r) => r.uid))) {
+        const c = byUid.get(m.u); if (!c) continue;
+        if (m.ev === "labels") c.labels = jparse(m.value) ?? []; else if (m.ev === "place") { const v = jparse(m.value) ?? {}; c.col = v.col ?? null; c.rank = v.rank ?? ""; }
+        else if (m.ev === "archive") c.archived = true; else if (m.ev === "restore") c.archived = false; else c[m.ev] = m.value;
+    }
+    for (const r of db.prepare(`select kcard_uid u, count(*) n from kcard_comments where kcard_uid in (${ph}) group by 1`).all(...rows.map((x) => x.uid))) byUid.get(r.u).comments = Number(r.n);
+    return [...byUid.values()];
+}
+function kcardFind(s, ctx, ref, right = "read") {
+    const m = KCARD_RE.exec(String(ref ?? "").trim()); if (!m) fail("invalid", "a card is K-<n>");
+    const r = s.db.prepare("select k.uid, k.board_uid, b.space_uid, b.key bkey from kcards k join boards b on b.uid = k.board_uid where k.n = ?").get(Number(m[1]));
+    if (!r || (ctx.actor && roleIn(spaceModel(s, ctx), ctx.actor, r.space_uid) == null)) fail("not_found", `no card K-${m[1]}`);
+    if (right !== "read") spaceNeed(s, ctx, r.space_uid, right, "changing a card");
+    const card = cardsOfBoard(s.db, r.board_uid, Number(m[1]))[0];
+    return { ...r, card, st: boardState(s.db, r.board_uid) };
+}
+const kDue = (v) => (v == null || v === "" || v === "-" ? null : KDUE_RE.test(String(v)) ? String(v) : fail("invalid", "due: YYYY-MM-DD"));
+function kLabels(v) {
+    const l = (Array.isArray(v) ? v : String(v ?? "").split(",")).map((x) => String(x).trim()).filter(Boolean);
+    if (l.length > 20 || l.some((x) => !LABEL_RE.test(x))) fail("invalid", "labels: up to 20, each up to 30 characters, no commas");
+    return [...new Set(l)];
+}
+function kAssignee(s, v) {
+    if (v == null || v === "" || v === "-") return null;
+    const p = s.db.prepare("select key from people where key = ?").get(String(v)); if (!p) fail("not_found", `no person ${String(v).slice(0, 40)} in the directory`);
+    return p.key;
+}
+// the rank at the end of a column, or after / before a given card
+function placeRank(s, cards, col, selfN, { after = null, before = null } = {}) {
+    const inCol = cards.filter((c) => !c.archived && c.col === col && c.n !== selfN).sort((x, y) => (x.rank < y.rank ? -1 : x.rank > y.rank ? 1 : x.n - y.n));
+    if (after != null || before != null) {
+        const ref = KCARD_RE.exec(String(after ?? before)); const i = ref ? inCol.findIndex((c) => c.n === Number(ref[1])) : -1;
+        if (i < 0) fail("not_found", `card ${after ?? before} is not in column ${col}`);
+        return after != null ? rankMid(inCol[i].rank, inCol[i + 1]?.rank ?? null) : rankMid(inCol[i - 1]?.rank ?? null, inCol[i].rank);
+    }
+    return rankMid(inCol.at(-1)?.rank ?? null, null);
+}
+export const cardAdd = locked((s, ctx, addr, { title, body = null, col = null, assignee = null, due = null, labels = null, after = null, before = null, stage = null } = {}) => {
+    const b = boardFind(s, ctx, addr); spaceNeed(s, ctx, b.space_uid, "card-move", "adding a card");
+    const st = boardState(s.db, b.uid); if (st.archived) fail("conflict", "the board is archived");
+    const c = col == null ? st.columns[0] : colOf(st, col); if (!c) fail("conflict", "the board has no columns");
+    const t = npText("card title", title), uid = randomUUID(), who = authorOf(ctx), n = s.db.prepare("select coalesce(max(n), 0) + 1 n from kcards").get().n;
+    const cards = cardsOfBoard(s.db, b.uid), held = cards.filter((k) => !k.archived && k.col === c.key).length;
+    s.db.prepare("insert into kcards (uid, n, board_uid, created_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?)").run(uid, n, b.uid, new Date().toISOString(), who.actor, who.via, who.agent);
+    kmark(s, ctx, uid, "title", t, null);
+    if (body != null) kmark(s, ctx, uid, "body", npText("card body", String(body), { max: KTEXT_MAX }), null);
+    const a = kAssignee(s, assignee), d = kDue(due), l = labels == null ? [] : kLabels(labels);
+    if (a) kmark(s, ctx, uid, "assignee", a, null); if (d) kmark(s, ctx, uid, "due", d, null); if (l.length) kmark(s, ctx, uid, "labels", l, null);
+    if (stage != null) kmark(s, ctx, uid, "stage", stageUid(s, ctx, stage), null);
+    kmark(s, ctx, uid, "place", { col: c.key, rank: placeRank(s, cards, c.key, -1, { after, before }) }, null);
+    return { card: `K-${n}`, board: `${b.space}/${b.key}`, column: c.key, ...(c.wip && held + 1 > c.wip ? { wip_exceeded: true } : {}) };
+});
+function stageUid(s, ctx, ref) {
+    const [plan, key] = String(ref).split("/"); if (!plan || !key) fail("invalid", "a stage is <plan>/<key>");
+    allow(s, ctx, "ls", plan);
+    const it = s.db.prepare("select uid from items where plan = ? and key = ? and removed_at is null").get(plan, key); if (!it) fail("not_found", `no stage ${ref}`);
+    return it.uid;
+}
+export const cardSet = locked((s, ctx, ref, { title, body, assignee, due, labels, addLabels, rmLabels, stage, why } = {}) => {
+    const k = kcardFind(s, ctx, ref, "card-move"), c = k.card, did = [];
+    if (title !== undefined) { kmark(s, ctx, k.uid, "title", npText("card title", title), why); did.push("title"); }
+    if (body !== undefined) { kmark(s, ctx, k.uid, "body", body === null || body === "-" ? "" : npText("card body", String(body), { max: KTEXT_MAX }), why); did.push("body"); }
+    if (assignee !== undefined) { kmark(s, ctx, k.uid, "assignee", kAssignee(s, assignee) ?? "", why); did.push("assignee"); }
+    if (due !== undefined) { kmark(s, ctx, k.uid, "due", kDue(due) ?? "", why); did.push("due"); }
+    if (labels !== undefined || addLabels || rmLabels) {
+        let l = labels !== undefined ? kLabels(labels) : c.labels; if (addLabels) l = [...new Set([...l, ...kLabels(addLabels)])]; if (rmLabels) { const r = new Set(kLabels(rmLabels)); l = l.filter((x) => !r.has(x)); }
+        if (l.length > 20) fail("invalid", "labels: up to 20"); kmark(s, ctx, k.uid, "labels", l, why); did.push("labels");
+    }
+    if (stage !== undefined) { kmark(s, ctx, k.uid, "stage", stage === null || stage === "-" ? "" : stageUid(s, ctx, stage), why); did.push("stage"); }
+    if (!did.length) fail("invalid", "card set: nothing to change (--title --body --assignee --due --labels --add-label --rm-label --stage)");
+    return { card: c.key, changed: did };
+});
+export const cardMove = locked((s, ctx, ref, { col, after = null, before = null, why } = {}) => {
+    const k = kcardFind(s, ctx, ref, "card-move"), c = k.card; if (c.archived) fail("conflict", `card ${c.key} is archived`);
+    const target = colOf(k.st, col ?? c.col), cards = cardsOfBoard(s.db, k.board_uid);
+    const rank = placeRank(s, cards, target.key, c.n, { after, before });
+    const held = cards.filter((x) => !x.archived && x.col === target.key && x.n !== c.n).length;
+    kmark(s, ctx, k.uid, "place", { col: target.key, rank }, why);
+    return { card: c.key, column: target.key, was: c.col, ...(target.wip && held + 1 > target.wip ? { wip_exceeded: true } : {}) };
+});
+export const cardComment = locked((s, ctx, ref, text) => {
+    const k = kcardFind(s, ctx, ref, "card-move"), who = authorOf(ctx);
+    s.db.prepare("insert into kcard_comments (uid, kcard_uid, text, at, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), k.uid, npText("comment", String(text ?? ""), { max: KTEXT_MAX }), nowTzMinute(), new Date().toISOString(), who.actor, who.via, who.agent);
+    return { card: k.card.key, comments: k.card.comments + 1 };
+});
+export const cardArchive = locked((s, ctx, ref, { restore = false, why } = {}) => {
+    const k = kcardFind(s, ctx, ref, "card-move"); if (k.card.archived === !restore) return { card: k.card.key, unchanged: true };
+    kmark(s, ctx, k.uid, restore ? "restore" : "archive", "1", why);
+    if (restore) { const cols = k.st.columns; const col = cols.some((c) => c.key === k.card.col) ? k.card.col : cols[0]?.key; kmark(s, ctx, k.uid, "place", { col, rank: placeRank(s, cardsOfBoard(s.db, k.board_uid), col, k.card.n) }, why); }
+    return { card: k.card.key, [restore ? "restored" : "archived"]: true };
+});
+// the board with its cards by columns; filters: col, assignee (key or "me"), label, dueBefore, overdue, q (text), archived
+export function boardView(s, ctx, addr, f = {}) {
+    const b = boardFind(s, ctx, addr), st = boardState(s.db, b.uid), today = todayTz();
+    const me = ctx.actor?.key ?? null, q = f.q ? String(f.q).toLowerCase() : null;
+    let cards = cardsOfBoard(s.db, b.uid).filter((c) => (f.archived ? c.archived : !c.archived));
+    if (q) {
+        const txt = new Map(); for (const r of s.db.prepare("select k.n, c.text from kcard_comments c join kcards k on k.uid = c.kcard_uid where k.board_uid = ?").all(b.uid)) txt.set(r.n, `${txt.get(r.n) ?? ""} ${r.text}`);
+        cards = cards.filter((c) => `${c.key} ${c.title} ${c.body ?? ""} ${txt.get(c.n) ?? ""}`.toLowerCase().includes(q));
+    }
+    if (f.assignee) { const a = f.assignee === "me" ? me : String(f.assignee); cards = cards.filter((c) => c.assignee === a); }
+    if (f.label) cards = cards.filter((c) => c.labels.includes(String(f.label)));
+    if (f.dueBefore) cards = cards.filter((c) => c.due && c.due < String(f.dueBefore));
+    if (f.overdue) cards = cards.filter((c) => c.due && c.due < today);
+    const cmp = (x, y) => (x.rank < y.rank ? -1 : x.rank > y.rank ? 1 : x.n - y.n);
+    const col = (k) => cards.filter((c) => c.col === k).sort(cmp).map((c) => ({ card: c.key, title: c.title, assignee: c.assignee || null, due: c.due || null, ...(c.due && c.due < today ? { overdue: true } : {}), labels: c.labels, comments: c.comments, stage: c.stage || null }));
+    const columns = st.columns.map((c) => { const list = col(c.key); return { key: c.key, title: c.title, wip: c.wip, cards: list, ...(c.wip && list.length > c.wip ? { over: true } : {}) }; });
+    const known = new Set(st.columns.map((c) => c.key)), lost = cards.filter((c) => !known.has(c.col));
+    return { board: `${spaceAddrFor(s, ctx, b.space_uid)}/${b.key}`, title: st.title, ...(st.archived ? { archived: true } : {}), columns, ...(lost.length ? { unplaced: lost.map((c) => c.key) } : {}), can: { card: !ctx.actor || can(roleIn(spaceModel(s, ctx), ctx.actor, b.space_uid), "card-move"), board: !ctx.actor || can(roleIn(spaceModel(s, ctx), ctx.actor, b.space_uid), "board") } };
+}
+export function cardShow(s, ctx, ref) {
+    const k = kcardFind(s, ctx, ref), c = k.card;
+    const marks = s.db.prepare(`select m.ev, m.value, m.why, m.at, p.key by, m.via, m.actor_agent agent from kcard_marks m left join people p on p.account_id = m.actor_user_id where m.kcard_uid = ? order by m.id`).all(k.uid);
+    const comments = s.db.prepare(`select c.text, c.at, p.key by, c.via from kcard_comments c left join people p on p.account_id = c.actor_user_id where c.kcard_uid = ? order by c.id`).all(k.uid);
+    const col = k.st.columns.find((x) => x.key === c.col);
+    return { card: c.key, board: k.bkey, title: c.title, body: c.body || null, column: col?.title ?? c.col, assignee: c.assignee || null, due: c.due || null, labels: c.labels, stage: c.stage || null, archived: c.archived, created_at: c.created_at, comments, history: marks };
+}
+
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
 // The core does not call Kaiten: the caller brings the snapshot (the CLI via kaiten.mjs with ITS OWN key, the REST route in the body, Kaiten by webhook),
 // the core checks the form, creates the card by (source, ext_id) and writes the journal. The right to link/unlink is like editing a stage: the holder

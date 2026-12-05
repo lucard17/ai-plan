@@ -3596,6 +3596,56 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => addItem(k, adm, "dp_open", { key: "w", track: "T", title: "W", dur: 1, waits: ["dp_closed/s"] }), (e) => /is in a closed space, readers of plan dp_open cannot see it/.test(e.message), "spaces: an open plan does not wait for a stage of a closed space");
     addItem(k, adm, "dp_closed2", { key: "w", track: "T", title: "W", dur: 1, waits: ["dp_closed/s"] });
 }
+// boards: columns of their own, cards K-n, rank order, filters, rights by the role of the space
+{
+    const BD = await import("../src/core.mjs");
+    const k = newStore("boards.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const adm = mk("50", "badm", ["admin"]), dev = mk("51", "bdev"), rd = mk("52", "brd"), out = mk("53", "bout");
+    for (const x of [adm, dev, rd, out]) upsertPerson(k, adm, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
+    BD.spaceAdd(k, adm, { parent: "root", key: "team", title: "Team" }); BD.spaceAdd(k, adm, { parent: "team", key: "vault", title: "V", visibility: "closed" });
+    BD.spaceGrant(k, adm, "team", { person: "brd", role: "reader", why: "ro" });
+    assert.throws(() => BD.boardAdd(k, dev, { space: "team", key: "main", title: "Main" }), code("forbidden"), "boards: DEV does not make boards");
+    assert.deepEqual(BD.boardAdd(k, adm, { space: "team", key: "main", title: "Main" }).columns, ["to-do", "doing", "done"], "boards: the default columns");
+    assert.throws(() => BD.boardAdd(k, adm, { space: "team", key: "main", title: "Dup" }), code("conflict"), "boards: the key is unique in the space");
+    const a = BD.cardAdd(k, dev, "team/main", { title: "First", labels: "bug,ui", due: "2020-01-01" }).card, b = BD.cardAdd(k, dev, "team/main", { title: "Second", assignee: "bdev" }).card;
+    const c = BD.cardAdd(k, dev, "team/main", { title: "Third", col: "doing" }).card;
+    assert.deepEqual([a, b, c], ["K-1", "K-2", "K-3"], "boards: card numbers");
+    assert.throws(() => BD.cardAdd(k, rd, "team/main", { title: "Nope" }), code("forbidden"), "boards: a reader adds no cards");
+    const order = (col) => BD.boardView(k, adm, "team/main").columns.find((x) => x.key === col).cards.map((x) => x.card);
+    assert.deepEqual(order("to-do"), ["K-1", "K-2"], "boards: new cards go to the end of the first column");
+    BD.cardMove(k, dev, "K-2", { col: "to-do", before: "K-1" }); assert.deepEqual(order("to-do"), ["K-2", "K-1"], "boards: before");
+    BD.cardMove(k, dev, "K-3", { col: "to-do", after: "K-2" }); assert.deepEqual(order("to-do"), ["K-2", "K-3", "K-1"], "boards: after puts it between neighbours, they stay");
+    BD.cardMove(k, dev, "K-1", { col: "done" }); assert.deepEqual(order("done"), ["K-1"], "boards: to another column");
+    assert.equal(k.db.prepare("select count(*) n from kcard_marks where ev = 'place'").get().n, 3 + 3, "boards: a move is one mark");
+    // wip, columns
+    BD.colWip(k, adm, "team/main", "doing", { wip: 1 }); assert.equal(BD.cardMove(k, dev, "K-2", { col: "doing" }).card, "K-2");
+    assert.equal(BD.cardMove(k, dev, "K-2", { col: "doing" }).wip_exceeded, undefined, "boards: moving within the column");
+    assert.equal(BD.cardAdd(k, dev, "team/main", { title: "Over", col: "doing" }).wip_exceeded, true, "boards: the WIP overflow is flagged");
+    assert.throws(() => BD.colRemove(k, adm, "team/main", "doing"), code("conflict"), "boards: a column with cards is not removed");
+    BD.colAdd(k, adm, "team/main", { title: "Review", after: "doing" }); BD.colRename(k, adm, "team/main", "review", { title: "In review" }); BD.colMove(k, adm, "team/main", "done", { after: "to-do" });
+    assert.deepEqual(BD.boardView(k, adm, "team/main").columns.map((x) => x.key), ["to-do", "done", "doing", "review"], "boards: columns add, move");
+    BD.colRemove(k, adm, "team/main", "review"); assert.equal(BD.boardView(k, adm, "team/main").columns.length, 3, "boards: an empty column is removed");
+    assert.throws(() => BD.colAdd(k, dev, "team/main", { title: "X" }), code("forbidden"), "boards: DEV does not manage columns");
+    // edit, comments, filters
+    BD.cardSet(k, dev, "K-1", { title: "First!", assignee: "brd", addLabels: "urgent", due: "2999-01-01" }); BD.cardComment(k, dev, "K-1", "needs a look at the footer");
+    assert.equal(BD.cardShow(k, rd, "K-1").comments.length, 1, "boards: a reader sees comments");
+    assert.deepEqual(BD.cardShow(k, rd, "K-1").labels, ["bug", "ui", "urgent"], "boards: labels add");
+    BD.cardSet(k, dev, "K-1", { rmLabels: "ui" }); assert.deepEqual(BD.cardShow(k, rd, "K-1").labels, ["bug", "urgent"]);
+    const find = (f) => BD.boardView(k, adm, "team/main", f).columns.flatMap((x) => x.cards.map((y) => y.card)).sort();
+    assert.deepEqual(find({ q: "footer" }), ["K-1"], "boards: search finds in comments"); assert.deepEqual(find({ assignee: "bdev" }), ["K-2"]); assert.deepEqual(find({ label: "urgent" }), ["K-1"]);
+    assert.deepEqual(find({ overdue: true }), [], "boards: overdue");
+    assert.throws(() => BD.cardSet(k, dev, "K-1", { assignee: "nobody" }), code("not_found"), "boards: the assignee is from the directory");
+    assert.throws(() => BD.cardSet(k, dev, "K-1", {}), code("invalid"), "boards: nothing to change");
+    BD.cardArchive(k, dev, "K-1", { why: "done" }); assert.deepEqual(find({}).includes("K-1"), false, "boards: archived cards are out of the view");
+    assert.deepEqual(find({ archived: true }), ["K-1"]); BD.cardArchive(k, dev, "K-1", { restore: true }); assert.equal(find({}).includes("K-1"), true, "boards: restore");
+    // closed space: a board of a closed space is invisible without a role
+    BD.boardAdd(k, adm, { space: "team/vault", key: "sec", title: "Secret" }); BD.cardAdd(k, adm, "team/vault/sec", { title: "Hidden" });
+    assert.deepEqual(BD.boardList(k, dev).map((x) => x.board), ["root/team/main"], "boards: the list hides the closed space's board");
+    assert.throws(() => BD.boardView(k, dev, "team/vault/sec"), code("not_found"), "boards: ... and by address"); assert.throws(() => BD.cardShow(k, dev, "K-5"), code("not_found"), "boards: ... and its cards");
+    assert.deepEqual(BD.rankMid(null, null) < BD.rankMid("i", null), true, "boards: ranks grow");
+    assert.ok(k.db.prepare("select count(*) n from board_marks").get().n >= 10 && k.db.prepare("select count(*) n from kcard_marks").get().n >= 20, "boards: everything is journaled");
+}
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
