@@ -2,7 +2,7 @@
 // State lives only in store (base + calendars + assignees); who acts is ctx = { actor, via, agent? }. Every operation and every view
 // checks rights itself (authz.mjs). A refusal is PlanError(code, text): bad_request · forbidden · not_found · conflict · invalid;
 // a refusal writes nothing. The CLI (plan.mjs) parses argv and prints on top of these functions; so does the shared service.
-import { roleIn, loadSpaceModel, ROOT_UID } from "./spaces.mjs";
+import { roleIn, loadSpaceModel, spaceChain, ROOT_UID } from "./spaces.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,7 +146,11 @@ const PERSON_OF = (o) => `coalesce(p.key, ${o}.person)`;
 // lost access or was removed, the plan was published from this base, the stage was removed, the target is not in this base, a mirror without the target plan): the link is kept
 // by uid but sets no dates; in views it is a key without a link, with a mark (to a reader who cannot see the target's plan, without the key)
 export const isCross = (w) => typeof w === "string" && w.includes("/");
-const reachable = (a, b) => !!a && !!b && !b.mirror_lost_at && !b.published_to
+// closed spaces: the target must not sit in a closed space that some reader of the source cannot see — every closed node on the target's path is also on
+// the source's path (cm: closedMap of the base; without it the check is skipped)
+const closedMap = (db) => { const m = loadSpaceModel(db, null), out = new Map(); for (const [uid] of m.spaces) out.set(uid, new Set(spaceChain(m, uid).filter((n) => n.visibility === "closed").map((n) => n.uid))); return out; };
+const closedHides = (cmf, a, b) => { const cm = typeof cmf === "function" ? cmf() : cmf; if (!cm) return false; const ca = cm.get(a?.space_uid ?? ROOT_UID) ?? new Set(); for (const u of cm.get(b?.space_uid ?? ROOT_UID) ?? []) if (!ca.has(u)) return true; return false; };
+const reachable = (a, b, cm) => !!a && !!b && !b.mirror_lost_at && !b.published_to && !closedHides(cm, a, b)
     && (b.visibility !== "private" || (a.visibility === "private" && (a.owner_user_id ?? null) === (b.owner_user_id ?? null)));
 const splitAddr = (w) => { const at = w.indexOf("/"); return [w.slice(0, at), w.slice(at + 1)]; };
 // "waits" of a plan: by the uids of stage and target, keys are current; a row without uid (old code, before the migration) goes by text. Order is by key and target
@@ -157,25 +161,25 @@ const splitAddr = (w) => { const at = w.indexOf("/"); return [w.slice(0, at), w.
 // is distinct from is NULL-safe "does not match"; whether the address has a "/" is position
 const WAITS_ROWS = (ph = "?", db) => `select a.plan g, a.key, w.waits_uid wu, w.waits wt, b.plan bp, b.removed_at bg, b.uid bu, b.removed_key brk,
         case when b.uid is null then w.waits when b.plan = a.plan then b.key else b.plan || '/' || b.key end waits,
-        pa.visibility av, pa.owner_user_id ao, pb.visibility bv, pb.owner_user_id bo, pb.mirror_lost_at bl, pb.published_to bpub
+        pa.visibility av, pa.owner_user_id ao, pa.space_uid asp, pb.space_uid bsp, pb.visibility bv, pb.owner_user_id bo, pb.mirror_lost_at bl, pb.published_to bpub
     from waits w join items a on a.uid = w.item_uid left join items b on b.uid = w.waits_uid left join plans pa on pa.name = a.plan left join plans pb on pb.name = b.plan
     where a.plan in (${ph}) and a.removed_at is null and (b.plan is distinct from a.plan or b.removed_at is null) and (b.uid is not null or position('/' in w.waits) > 0)
-    union all select plan, key, null, waits, null, null, null, null, waits, null, null, null, null, null, null from waits where plan in (${ph}) and (item_uid is null or waits_uid is null) order by 1, 2, 9`;
-const mapWait = (r) => {
+    union all select plan, key, null, waits, null, null, null, null, waits, null, null, null, null, null, null, null, null from waits where plan in (${ph}) and (item_uid is null or waits_uid is null) order by 1, 2, 9`;
+const mapWait = (r, cm) => {
     if (!r.wu || r.bp === r.g) return { key: r.key, waits: r.waits };
-    const ok = r.bu && !r.bg && reachable({ visibility: r.av, owner_user_id: r.ao }, { visibility: r.bv, owner_user_id: r.bo, mirror_lost_at: r.bl, published_to: r.bpub });
+    const ok = r.bu && !r.bg && reachable({ visibility: r.av, owner_user_id: r.ao, space_uid: r.asp }, { visibility: r.bv, owner_user_id: r.bo, space_uid: r.bsp, mirror_lost_at: r.bl, published_to: r.bpub }, cm);
     if (ok) return { key: r.key, waits: r.waits, uid: r.wu };
     // address for a view: a removed target has its last key (the derived <plan>/<uid> is stored), a missing one has the transfer text
     return { key: r.key, na: { uid: r.wu, text: r.bg ? `${r.bp}/${r.brk}` : r.wt, plan: r.bu ? r.bp : null, why: !r.bu ? "absent" : r.bg ? "removed" : r.bl ? "lost" : r.bpub === MIRROR_REMOVED ? "unmirrored" : r.bpub ? "moved" : "private" } };
 };
 // "waits" of several plans in one query: Map plan → entries in the former order
 function waitsGroups(db, names) {
-    const out = new Map();
+    const out = new Map(); let cmv = null; const cm = () => (cmv ??= closedMap(db));
     if (!names.length) return out;
     const ph = names.map(() => "?").join(", ");
     for (const r of db.prepare(WAITS_ROWS(ph, db)).all(...names, ...names)) {
         let l = out.get(r.g); if (!l) out.set(r.g, l = []);
-        l.push(mapWait(r));
+        l.push(mapWait(r, cm));
     }
     return out;
 }
@@ -283,7 +287,7 @@ function crossWrite(s, ctx, name, row, items, prev = new Map(), { keepNA = false
             if (!t || !b || !vis(s, ctx, b)) { errs.push(`${i.key}: waits for a nonexistent ${w0}${crossHint(s, ctx, w0)}`); continue; }
             if (b.draft_of) { errs.push(`${i.key}: waits for ${w0} — ${t.plan} is a draft: a plan does not depend on a draft (the target is a stage of the source ${b.draft_of})`); continue; }
             if (b.mirror_lost_at || b.published_to) { errs.push(`${i.key}: waits for ${w0} — plan ${t.plan} ${b.mirror_lost_at ? "— a mirror without access" : "was moved from this base"}: the target is unreachable`); continue; }
-            if (!reachable(row, b)) { errs.push(`${i.key}: waits for ${w0} — plan ${t.plan} is private, readers of plan ${name} cannot see it: the dependency would be unreachable`); continue; }
+            if (!reachable(row, b, () => closedMap(s.db))) { errs.push(`${i.key}: waits for ${w0} — plan ${t.plan} ${reachable(row, b) ? "is in a closed space" : "is private"}, readers of plan ${name} cannot see it: the dependency would be unreachable`); continue; }
             const st = fold(loadPlan(s.db, t.plan), loadEvents(s.db, t.plan)).get(t.key);
             if (st?.dropped) { errs.push(`${i.key}: waits for a dropped ${t.plan}/${t.key}`); continue; }
             const a = `${t.plan}/${t.key}`;
@@ -381,11 +385,11 @@ function crossOuts(s, ctx, name) {
     const rows = s.db.prepare(`select w.waits_uid u, a.plan, a.key, a.title from waits w join items a on a.uid = w.item_uid and a.removed_at is null
         where a.plan <> ? and w.waits_uid in (select uid from items where plan = ? and removed_at is null) order by a.plan, a.key`).all(name, name);
     if (!rows.length) return new Map();
-    const names = new Set(planNames(s, ctx)), me = planVis(s, name), out = new Map();
+    const names = new Set(planNames(s, ctx)), me = planVis(s, name), out = new Map(); let cmv = null; const cm = () => (cmv ??= closedMap(s.db));
     for (const r of rows) {
         const a = planVis(s, r.plan);
         if (!names.has(r.plan) || a.draft_of || a.published_to) continue;
-        (out.get(r.u) ?? out.set(r.u, []).get(r.u)).push({ key: `${r.plan}/${r.key}`, plan: r.plan, title: r.title, ...(reachable(a, me) ? {} : { unavailable: true }) });
+        (out.get(r.u) ?? out.set(r.u, []).get(r.u)).push({ key: `${r.plan}/${r.key}`, plan: r.plan, title: r.title, ...(reachable(a, me, cm) ? {} : { unavailable: true }) });
     }
     return out;
 }

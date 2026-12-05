@@ -3590,6 +3590,11 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "reader", "spaces: a narrower grant overrides a wider one, down as well");
     SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "PM", why: "pm" });
     assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "PM", "spaces: re-granting the child changes the role there");
+    // a dependency of a plan on a stage in a closed space readers of the source cannot see is refused (like on a private plan); inside the same closed space it is fine
+    for (const n of ["dp_open", "dp_closed", "dp_closed2"]) { initPlan(k, adm, { name: n, title: n }); upsertTrack(k, adm, n, { key: "T", title: "T" }); addItem(k, adm, n, { key: "s", track: "T", title: "S", dur: 1 }); }
+    SP.planMoveSpace(k, adm, "dp_closed", "deep/leaf", { why: "x" }); SP.planMoveSpace(k, adm, "dp_closed2", "deep/leaf", { why: "x" });
+    assert.throws(() => addItem(k, adm, "dp_open", { key: "w", track: "T", title: "W", dur: 1, waits: ["dp_closed/s"] }), (e) => /is in a closed space, readers of plan dp_open cannot see it/.test(e.message), "spaces: an open plan does not wait for a stage of a closed space");
+    addItem(k, adm, "dp_closed2", { key: "w", track: "T", title: "W", dur: 1, waits: ["dp_closed/s"] });
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
