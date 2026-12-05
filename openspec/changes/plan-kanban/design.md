@@ -1,32 +1,42 @@
-# Design (draft; depends on the spaces model)
+# Design (rebuilt 2026-12-05 on the maintainer's answers)
 
-## Storage (append-only)
-- `boards` — `uid, space_uid, key, title, at, recorded_at, actor…`; an edit of a board is `board_marks` (`amend` with fields: title,
-  scope, columns), folded in journal order. The scope is a list of plan uids or the whole space.
-- Columns live in the folded board: `[{ uid, title, base: 'plan'|'progress'|'observe'|'done', default?: true }]`; each `base` has
-  exactly one default column; removing a column that holds stages is refused (move them first).
-- `board_moves` — `uid, board_uid, item_uid, column_uid, why?, event_uid?, at, recorded_at, actor…`: the stage's current column on a
-  board is the last entry; an entry that crossed a status boundary carries the uid of the stage event written in the same step.
+Decisions of the maintainer: a **card is its own entity** (not a stage of a plan: stages are the denser, dated planning unit); **columns are
+the board's own** (any set, any order); first priorities: work from the CLI and for agents, the familiar Kaiten kit (assignee, due date,
+labels, comments), filters and search, dragging, and a page where the cards are seen. The Gantt stays the main tool; a card may point at a
+stage, nothing requires it.
 
-- `board_move_fixes` — `uid, move_uid, ev in ('at','column','annul'), at_new?, column_uid?, why, at, recorded_at, actor…`: a fix of a
-  move; for a move with a stage event, the fix writes a fix of the event in the same step (`fix-event`). The current column and the
-  history are a fold of moves with fixes; the card shows the history: the original move, the fix, who and why.
-- Rights: moving — as a stage event; editing history — the board right "edit history" (from the spaces rights model).
+## Names
+`cards` (`C-n`, migration 001) are mirrors of Kaiten cards linked to stages and stay as they are. The new entity is a **board card**,
+address `K-<n>`, tables `kcards*`. A board card may link to a mirror (`C-n`) and to a stage.
 
-## Computing the column
-A stage on a board: the last `board_moves` entry of this board, if its `base` matches the stage's current base status; otherwise (the
-status changed by an event past the board — CLI, a hook, another board) — the default column of the new status. This way a board
-never contradicts the status from events.
-"Waits for a decision / for something external" is a badge on the card, not a column: it is waiting, not a step of the life cycle.
+## Storage (append-only, folded in journal order, like owners and spaces)
+- `boards` — `uid, space_uid, key (unique in the space), title, created_at, actor…`. `board_marks` — `uid, board_uid, ev, value (json), why, at,
+  recorded_at, actor…`; ev: `title`, `col-add {uid,title,wip?}`, `col-rename`, `col-move {after}`, `col-wip`, `col-rm`, `archive`, `restore`.
+  A new board gets `To do · Doing · Done`; removing a column that holds cards is refused (move them first); at least one column stays.
+- `kcards` — `uid, n, board_uid, created_at, actor…` (identity only). `kcard_marks` — `uid, kcard_uid, ev, value, why, at, recorded_at, actor…`;
+  ev: `title`, `body`, `assignee` (a person key or null), `due`, `labels` (json list), `place {col, after}` (column and position; the position is a
+  fractional rank string kept in the mark), `stage` (item uid or null), `mirror` (card uid or null), `archive`, `restore`. The current value of a
+  field is its last mark; a move is a `place` mark; the history of a card is its marks.
+- `kcard_comments` — `uid, kcard_uid, text, at, recorded_at, actor…` append-only.
+- Agents write as agents (`via`, `actor_agent` as everywhere); every table is a journal with the append-only triggers and a `*_gen` trigger.
 
-## Dragging
-`aiplan board move <board> <plan>/<stage> <column> [--effect "…"] [--why]` and REST — one transaction: a check of event rights; if
-the column's `base` differs — the event (`start`/`deployed`/`done --effect`), then `board_moves`. Back to `plan` — refused with a hint.
+## Rights
+The board lives in a space; the role of the space decides: `reader` sees; `DEV` creates cards, edits them, moves, comments (the flag
+`card-move` exists); `PM` manages the board and its columns (`board` flag). Closed spaces hide their boards like plans. Local mode checks nothing.
 
-## View
-`boardView` — columns in order, stage cards: key, title, plan, assignee and agent, "remaining" and the forecast (overdue), badges (MR,
-pilot, questions, "works towards G-n"), "waits"; filters by plan, assignee, agent. The "Boards" window (`/boards`, `/b/<board>`):
-dragging by mouse and keyboard, a click opens the stage panel; the effect form on a move into "done".
+## Views and search
+`boardView(board, filters)` — columns in order with their cards (key `K-n`, title, assignee, due and overdue, labels, comment count, stage/mirror
+links, WIP overflow). Filters: `--col`, `--assignee`, `--label`, `--due-before`, `--overdue`, `--mine`, `--archived`, free text `-q` over title,
+body and comments. `kcardShow` — fields, links, history, comments.
 
-## Security
-As with the "Pilots" and "Goals" windows: only `h()`/text, writes through `PLAN_WRITE`, no data in `style`.
+## CLI and REST
+`aiplan board add|ls|show|set|col add|rename|move|wip|rm|archive`; `aiplan card add|show|set|move|comment|link|ls|archive|restore`
+(`card move K-3 doing [--after K-5]`). REST under `/api/boards` and `/api/cards`; the chat bridge has no route.
+
+## Page
+`/boards`, `/b/<space>/<board>`: columns and cards, filters and search, dragging with the mouse and the keyboard (a move is a `place` mark),
+a card panel with fields and comments, a quick "add a card" at the column foot. Only `h()`/text, writes through `PLAN_WRITE`, no data in `style`,
+CSP unchanged (D12: a review of the diff before the UI lands).
+
+## Not in v1
+Swimlanes, card types, checklists, attachments, automation rules, time tracking, a Kaiten import of boards.

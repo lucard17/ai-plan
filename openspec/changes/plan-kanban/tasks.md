@@ -1,15 +1,15 @@
-> No code yet, upstream or here: this change is specs only.
+## 0. Decisions
+- [x] 0.1 a card is its own entity; the board's own columns; priorities: CLI/agents, the familiar Kaiten kit, filters and search, dragging, a page (maintainer, 2026-12-03)
 
-## 0. Decisions (together with spaces)
-- [ ] 0.1 the open questions of proposal.md — together with the spaces model
+## 1. Core (migration 004)
+- [ ] 1.1 `boards`, `board_marks`, `kcards`, `kcard_marks`, `kcard_comments`, schema tests (pgschema, migrate CODE_VERSION 4)
+- [ ] 1.2 core: board add/show/ls/set and columns; card add/set/move/comment/link/archive; the fold; ranks; rights (space role, flag `board`)
+- [ ] 1.3 views: `boardView` with filters and search, `kcardShow`; closed spaces hide boards
+- [ ] 1.4 tests "boards: …" (core, authz, refusals write nothing)
 
-## 1. Core, CLI, REST
-- [ ] 1.1 `boards`, `board_marks`, `board_moves`; folding of columns and scope
-- [ ] 1.1a `board_move_fixes`, the fold with fixes, the card history; builds on `fix-event`
-- [ ] 1.2 computing a stage's column (falling back to the default column when the status changes past the board)
-- [ ] 1.3 `aiplan board add|set|move|ls|show`, REST, rights (from the space and the stage event)
-- [ ] 1.4 tests
+## 2. CLI and REST
+- [ ] 2.1 `aiplan board …`, `aiplan card …`, REST `/api/boards`, `/api/cards`; plan.test.sh piece; docs reference/model/glossary
 
-## 2. The "Boards" window
-- [ ] 2.1 columns, cards, filters, dragging (mouse and keyboard), the effect form
-- [ ] 2.2 browser tests, security review
+## 3. Page (diff review, D12)
+- [ ] 3.1 the boards list and the board: columns, cards, filters, search
+- [ ] 3.2 dragging (mouse and keyboard), card panel, comments; browser tests; security review
