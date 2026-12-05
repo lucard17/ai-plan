@@ -99,6 +99,7 @@ export function shellRoute(path, query, vocab) {
     // a permanent link inside the shell: the page address — with a token through /api/link (redirect view)
     const sl = p.match(/^\/s\/([^/]+)\/?$/);
     if (sl && UUID_RE.test(sl[1])) return { title: "Link", live: `/api/link/${sl[1].toLowerCase()}` };
-    if (/^(\/hanging)?\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" };
+    if (/^\/hanging\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" };
+    if (p === "/") return { title: "For me", live: "/api/for-me" };
     return null;
 }

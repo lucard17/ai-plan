@@ -34,6 +34,7 @@ const LISTS_CSS = `
 
 .pg .qs{overflow:auto;flex:1 1 auto}
 .pg .qs h3{color:var(--hi);font-size:15px;margin:16px 0 8px} .pg .qs h3 small{color:var(--muted);font-weight:400;margin-left:8px}
+.pg .me h4{color:var(--soft);font-size:13px;margin:12px 0 4px;font-weight:600} .pg .me h4 small{color:var(--muted);font-weight:400} .pg .me .sub .tb{margin-left:6px}
 .pg .qc{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;background:var(--panel);padding:10px 14px;margin:0 0 10px;scroll-margin-top:8px}
 .pg .qc.answered{border-left-color:#22c55e} .pg .qc.dropped{border-left-color:var(--dim)}
 .pg .qc:target{box-shadow:0 0 0 2px #60a5fa}
@@ -385,34 +386,14 @@ function stagePanel(view, state, root, pane) {
 // a plain click on a stage link in a screen — the panel right here; a non-left button or modifiers — normal link behaviour
 // (the middle one/"copy link" is not touched and preventDefault is not set)
 const panelClick = (panel, plan, key) => (ev) => { if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return; ev.preventDefault(); panel.open(plan, key); };
-export function renderQuestions(container, view, state = {}) {
-    const { root, work, stage: pane } = page(view, state);
-    const rows = view.rows ?? [], f = view.filter ?? {};
+// a question card with its answer forms — the "Questions" window and "For me" (ui/me.js) share it: one write path (PLAN_WRITE to the question's
+// REST route, the server decides rights; no PLAN_WRITE — no buttons). State keys qd/qerr/qbusy/qkeep/qedit/qmore are the screen's own; tab — where the
+// card is shown (keep: one worked with stays there until navigation); rerender — the screen's redraw, panel — the stage panel or null
+function qCards(view, state, rerender, panel, tab) {
     const drafts = (state.qd ??= new Map()), errs = (state.qerr ??= new Map()), busy = (state.qbusy ??= new Set()), keep = (state.qkeep ??= new Map()), edit = (state.qedit ??= new Set());
     const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
-    const rerender = () => renderQuestions(container, view, state);
-    const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
-    state.panelRerender = panel ? rerender : null;
-    const tab = (state.qtab ??= qTabFrom(rows));
-    const open = rows.filter((r) => r.state === "open"), past = rows.filter((r) => r.state !== "open");
     const today = toDate(view.today), age = (at) => Math.max(0, Math.round((+today - +toDate(at)) / DAY));
-    work.append(h("div", { class: "top" }, h("h1", {}, T("Questions")),
-        h("span", { class: "m" }, `${T("open ")}${open.length}${T(" · answered and dropped ")}${past.length}${f.plan ? `${T(" · plan ")}${f.plan}` : ""}${f.mine ? T(" · addressed to me") : ""}${f.to ? `${T(" · addressee ")}${f.to}` : ""}`)));
-    const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: qHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
-    work.append(h("nav", { class: "qtabs", "aria-label": T("question tabs") }, tabLink("open", T("Open"), open.length), tabLink("done", T("Answered and dropped"), past.length)));
-    const planOpts = [[null, T("all")], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
     const humans = (view.people ?? []).filter((p) => p.kind !== "agent");
-    const go = (patch) => location.assign(qHref(view, patch, tab));
-    const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => go({ [key]: ev.target.value || null }) },
-        ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
-    const on = [f.plan, f.who, f.to, f.mine].filter(Boolean).length;
-    work.append(h("div", { class: "ctl" },
-        h("label", {}, T("plan"), select(f.plan, planOpts, "plan")),
-        h("label", {}, T("addressee"), select(f.to, [[null, T("all")], ["owner", T("plan owner")], ...humans.map((p) => [p.key, p.name])], "to")),
-        h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), T("only to me")),
-        on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, T("reset")) : null,
-        writer ? null : h("span", { class: "m", title: T("build file and a page without writes") }, T("answer — with the aiplan answer command"))));
-    const box = h("div", { class: "qs", "data-keep": "list" });
     const who = (r) => h("span", { title: T("who recorded · through what") }, authorLine(view, r));
     const stage = (it) => (it.removed ? h("code", { title: T("stage removed") }, it.id)
         : h("a", { href: stageHref(view, it.id.split("/")[0], encodeURIComponent(it.key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, it.id.split("/")[0], it.key) : null }, it.id));
@@ -565,6 +546,33 @@ export function renderQuestions(container, view, state = {}) {
         if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
         return el;
     };
+    return { card, writer, age, keep, humans };
+}
+export function renderQuestions(container, view, state = {}) {
+    const { root, work, stage: pane } = page(view, state);
+    const rows = view.rows ?? [], f = view.filter ?? {};
+    const rerender = () => renderQuestions(container, view, state);
+    const panel = stagePanel(view, state, root, pane); // the stage panel on a link click (no PLAN_READ — null, links as before)
+    state.panelRerender = panel ? rerender : null;
+    const tab = (state.qtab ??= qTabFrom(rows));
+    const { card, writer, age, keep, humans } = qCards(view, state, rerender, panel, tab);
+    const open = rows.filter((r) => r.state === "open"), past = rows.filter((r) => r.state !== "open");
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Questions")),
+        h("span", { class: "m" }, `${T("open ")}${open.length}${T(" · answered and dropped ")}${past.length}${f.plan ? `${T(" · plan ")}${f.plan}` : ""}${f.mine ? T(" · addressed to me") : ""}${f.to ? `${T(" · addressee ")}${f.to}` : ""}`)));
+    const tabLink = (t, label, n) => h("a", { class: `tb qtab${tab === t ? " on" : ""}`, href: qHref(view, { state: t }), "data-tab": t, "aria-current": tab === t ? "page" : null }, `${label} (${n})`);
+    work.append(h("nav", { class: "qtabs", "aria-label": T("question tabs") }, tabLink("open", T("Open"), open.length), tabLink("done", T("Answered and dropped"), past.length)));
+    const planOpts = [[null, T("all")], ...(view.plans ?? []).filter((p) => !p.draft_of).map((p) => [p.name, `${p.title} · ${p.name}`])];
+    const go = (patch) => location.assign(qHref(view, patch, tab));
+    const select = (value, opts, key) => h("select", { "data-f": key, onchange: (ev) => go({ [key]: ev.target.value || null }) },
+        ...opts.map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (value ?? "") ? "" : null }, t)));
+    const on = [f.plan, f.who, f.to, f.mine].filter(Boolean).length;
+    work.append(h("div", { class: "ctl" },
+        h("label", {}, T("plan"), select(f.plan, planOpts, "plan")),
+        h("label", {}, T("addressee"), select(f.to, [[null, T("all")], ["owner", T("plan owner")], ...humans.map((p) => [p.key, p.name])], "to")),
+        h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), T("only to me")),
+        on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, T("reset")) : null,
+        writer ? null : h("span", { class: "m", title: T("build file and a page without writes") }, T("answer — with the aiplan answer command"))));
+    const box = h("div", { class: "qs", "data-keep": "list" });
     // on a tab — its own by state and those worked with from it (keep: an answered one stays among the open ones until you leave the page)
     const shown = (r) => (keep.has(r.id) ? keep.get(r.id) === tab : qTabOf(r) === tab);
     if (tab === "open") {

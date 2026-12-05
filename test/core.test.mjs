@@ -533,6 +533,10 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
     for (const p of ["/b/", "/b/a/b/c/d/e/f/g/h/i", "/b/..", "/b/team/../x", "/b/team//main", "/b/Team/main", "/b/team%2Fmain", "/b/team/ma.in", "/b/team/%2e%2e", `/b/${"a".repeat(41)}`, "/b/a?b"])
         assert.deepEqual(r(p).error?.[0], "invalid", `board: ${p} is refused`);
     assert.equal(r("/boards/x"), null, "boards: no such page"); assert.equal(r("/b"), null, "board: no address — no such page");
+    // the first page is "For me"; the full Hanging stays at /hanging
+    for (const p of ["", "/"]) assert.deepEqual(r(p), { title: "For me", live: "/api/for-me" }, `root ${JSON.stringify(p)}: For me`);
+    for (const p of ["/hanging", "/hanging/"]) assert.deepEqual(r(p), { title: "Hanging", live: "/api/hanging" }, `${p}: Hanging`);
+    assert.equal(r("/me"), null, "no /me alias: the root is the page");
 }
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──
@@ -1473,6 +1477,44 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(bad3([{ question_uid: xq, ev: "answer", reopen: true, text: "x", at: "2026-11-09" }]), code("invalid"), "transfer: reopen not on redirect");
     qs3.db.close();
     for (const x of [srv, mir]) x.db.close();
+}
+// ── "For me" (meView, the first page): questions to me, my stages by group, my open questions to others; without an account nothing is mine ──
+{
+    const C = await import("../src/core.mjs");
+    const ms = newStore("me.db");
+    const L0 = { actor: null, via: "cli" };
+    const own = { actor: C.withActor(ms, { id: "21", email: "own@x.ru", name: "Olga" }), via: "cli" };
+    const bob = { actor: C.withActor(ms, { id: "22", email: "bob@x.ru", name: "Bob" }), via: "ui" };
+    C.initPlan(ms, own, { name: "me", title: "Mine" }); C.upsertTrack(ms, own, "me", { key: "A", title: "A" });
+    for (const k of ["a", "b", "c", "d", "e"]) C.addItem(ms, own, "me", { key: k, track: "A", title: `stage ${k}`, dur: 1, who: "bob" });
+    const ago = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    C.addEvent(ms, bob, "me", "a", { ev: "start" });
+    C.addEvent(ms, bob, "me", "b", { ev: "start", at: ago });
+    C.addEvent(ms, bob, "me", "c", { ev: "start" }); C.addEvent(ms, bob, "me", "c", { ev: "deployed" });
+    const toOwn = C.askQuestion(ms, bob, "me", { text: "bob asks the owner about stage e", items: ["e"] });
+    const toBob = C.askQuestion(ms, own, "me", { text: "the owner asks bob, no stage", to: "bob" });
+    const none = C.meView(ms, L0);
+    assert.deepEqual([none.kind, none.me, none.questions, none.asked, none.stages], ["me", null, [], [], []], "me: without an account nothing is mine");
+    assert.ok(Array.isArray(none.plans) && none.plans.some((p) => p.name === "me"), "me: the sections panel still gets the plans");
+    const mb = C.meView(ms, bob);
+    assert.deepEqual(mb.questions.map((r) => r.id), [toBob.id], "me: questions addressed to me");
+    assert.equal(mb.questions[0].can.answer, true, "me: the card carries can, as in Questions");
+    assert.deepEqual(mb.asked.map((r) => r.id), [toOwn.id], "me: my open questions to others");
+    assert.deepEqual(Object.fromEntries(mb.stages.map((r) => [r.key, r.kind])), { a: "progress", b: "stale", c: "observe", e: "owner" }, "me: my stages by group, a planned one is not there");
+    const mo = C.meView(ms, own);
+    assert.deepEqual([mo.questions.map((r) => r.id), mo.asked.map((r) => r.id)], [[toOwn.id], [toBob.id]], "me: the owner — to the plan owner is to me");
+    assert.ok(!mo.stages.some((r) => r.key === "e"), "me: a stage waiting only for my answer is not repeated under my stages");
+    assert.ok(!C.hangingView(ms, bob, { mine: true }).rows.some((r) => r.kind === "progress"), "hanging --mine: no progress rows (unchanged)");
+    C.answerQuestion(ms, bob, "me", toBob.id.split("/")[1], { text: "done" });
+    assert.deepEqual([C.meView(ms, bob).questions, C.meView(ms, own).asked], [[], []], "me: an answered question leaves both lists");
+    // a third account sees nothing of the others' private plans, even with a stage assigned to them or a question addressed to them
+    const eve = { actor: C.withActor(ms, { id: "23", email: "eve@x.ru", name: "Eve" }), via: "ui" };
+    C.initPlan(ms, own, { name: "priv", title: "Private" }); C.upsertTrack(ms, own, "priv", { key: "A", title: "A" });
+    C.addItem(ms, own, "priv", { key: "p1", track: "A", title: "private stage", dur: 1, who: "eve" });
+    ms.db.prepare("update plans set visibility = 'private' where name = 'priv'").run();
+    const me3 = C.meView(ms, eve);
+    assert.ok(!me3.stages.some((r) => r.plan === "priv") && !me3.questions.some((r) => String(r.id).startsWith("priv/")), "me: a private plan of another is not in my view");
+    ms.db.close();
 }
 // ── chat bridge: the bridge's identity is a directory person by email (case-insensitive) with an account; via = chat in the journal and views ──
 {

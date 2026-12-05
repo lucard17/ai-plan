@@ -486,6 +486,8 @@ const ROUTES = [
     ["POST", new RegExp(`^${P}/items/([^/]+)/card$`), { body: B.cardLink }, (s, ctx, { p, b }) => core.cardLinkApi(s, ctx, p[0], p[1], { snap: b.snap, why: b.why, move: !!b.move })],
     ["DELETE", new RegExp(`^${P}/items/([^/]+)/card$`), { body: B.why }, (s, ctx, { p, b }) => core.cardUnlinkApi(s, ctx, p[0], p[1], b)],
     ["POST", new RegExp(`^${P}/logs$`), { body: B.log }, (s, ctx, { p, b }) => core.addLog(s, ctx, p[0], b)],
+    // "For me" (the first page): questions waiting for the account's answer, its stages, its open questions to others (core meView)
+    ["GET", /^\/api\/for-me$/, {}, (s, ctx) => core.meView(s, ctx)],
     // agent: the session's agent (short name or key): its own and nobody's, others' as a counter; all_agents: everything; for: only this agent
     ["GET", /^\/api\/hanging$/, { query: ["mine", "agent", "all_agents", "for"] }, (s, ctx, { q }) => core.hangingView(s, ctx, { mine: !!q.mine, agent: q.agent ?? null, allAgents: !!q.all_agents, only: q.for ?? null })],
     // questions: list (by default the open ones of non-closed plans), ask, one, answer, drop, redirect; the question in the path is

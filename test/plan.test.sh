@@ -200,7 +200,10 @@ s2=$("$P" show w2 | grep -o '"start": "[0-9-]*"' | cut -d'"' -f4); [ "$s2" \< "2
 expect "check: started before its input: a warning" "w4 started, but w3" "$P" check
 port=$(freeport); "$P" serve --port "$port" >/dev/null 2>&1 & spid=$!
 ready "$port" "$spid" "serve"
-expect "serve: home page is Hanging" "renderHanging"      curl -s "127.0.0.1:$port/"
+expect "serve: home page is For me" '"/api/for-me"'          curl -s "127.0.0.1:$port/"
+expect "serve: /hanging is the full Hanging" '"/api/hanging"' curl -s "127.0.0.1:$port/hanging"
+expect "serve: For me without an account — nothing is mine" '"kind":"me","title":"For me"' curl -s "127.0.0.1:$port/api/for-me"
+curl -s "127.0.0.1:$port/api/for-me" | grep -q '"me":null,"questions":\[\],"asked":\[\],"stages":\[\]' && ok "serve: For me without an account has empty lists" || bad "serve: For me without an account — $(curl -s "127.0.0.1:$port/api/for-me" | head -c 300)"
 expect "serve: hanging in the view" '"kind":"external"'   curl -s "127.0.0.1:$port/api/hanging"
 expect "serve: plan page"          "renderGantt"          curl -s "127.0.0.1:$port/p/ex"
 expect "serve: goal in the view"   '"goal":{"key":"c"'    curl -s "127.0.0.1:$port/api/p/ex"
@@ -253,12 +256,14 @@ for v in "../core.mjs" "%2e%2e/core.mjs" "..%2fcore.mjs" "README.md" "marked.LIC
 grep -q '"/ui/vendor/marked-18.1.3.umd.js"' <(curl -s "127.0.0.1:$port/p/ex") && ok "serve: the page takes marked from /ui/vendor" || bad "serve: the page without /ui/vendor"
 # the page's CSP: a header on every HTML response, the nonce is new on every response and matches the scripts' nonce; JSON gets default-src 'none'
 . "$here/lib/csp-check.sh"
-csp_check "serve" "127.0.0.1:$port/p/ex"; csp_check "serve: home page" "127.0.0.1:$port/"; csp_check "serve: feed" "127.0.0.1:$port/feed"
+csp_check "serve" "127.0.0.1:$port/p/ex"; csp_check "serve: home page" "127.0.0.1:$port/"; csp_check "serve: hanging" "127.0.0.1:$port/hanging"; csp_check "serve: feed" "127.0.0.1:$port/feed"
 curl -s -D - -o /dev/null "127.0.0.1:$port/api/hanging" | grep -qi "^content-security-policy: default-src 'none'; frame-ancestors 'none'" && ok "serve: JSON has CSP default-src 'none'" || bad "serve: JSON without CSP"
 curl -s -D - -o /dev/null "127.0.0.1:$port/nope" | grep -qi "^x-content-type-options: nosniff" && ok "serve: 404 has nosniff" || bad "serve: 404 without nosniff"
 # pages in the browser: a JS error (an undeclared variable and so on) gives an empty screen with a green HTML response; only this catches it
 if [ "$have_browser" = 1 ]; then
-    browser "http://127.0.0.1:$port" pages / /all /done /feed /p/ex "/p/ex#b"
+    browser "http://127.0.0.1:$port" pages / /hanging /all /done /feed /p/ex "/p/ex#b"
+    # "For me" without an account (local serve without PLAN_ACTOR): a note and the link to the full Hanging
+    browser "http://127.0.0.1:$port" me / anon
     browser "http://127.0.0.1:$port" feed /feed
     browser "http://127.0.0.1:$port" done "/done?since=2020-01-01"
     # a stage panel with a long journal and a line without spaces: it scrolls to the last entry and is not wider than itself
@@ -914,6 +919,10 @@ expect "without identity /api: 401" "401"  st -H @"$KH" "$U/api/hanging"
 expect "without identity, unknown /api: 401 (the route table is not visible)" "401" st -H @"$KH" "$U/api/nope/route"
 expect "a bad identity: 401"       "401"   st -H @"$KH" -H "x-acting-user-id: ../1" "$U/api/hanging"
 expect "with a key: reading"       '"kind":"hanging"' curl -s "${H[@]}" "$U/api/hanging"
+expect "without identity /api/for-me: 401" "401" st -H @"$KH" "$U/api/for-me"
+expect "REST: For me of the account" '"kind":"me","title":"For me","today":' curl -s "${H[@]}" "$U/api/for-me"
+expect "REST: For me — the account's key" '"me":"bob2"' curl -s "${H[@]}" "$U/api/for-me"
+expect "REST: For me takes no parameters: 400" "400" st "${H[@]}" "$U/api/for-me?mine=1"
 expect "REST: an event with an author" '"ev":"start"'  curl -s "${H[@]}" "${J[@]}" -H 'x-plan-via: agent' -d '{"ev":"start"}' "$U/api/plans/shr/items/k/events"
 expect "REST: author and via of the event" "'102/agent'" "$P" sql --plan shr "select actor_user_id || '/' || via a from my_events order by id desc limit 1"
 curl -s "${H[@]}" "${J[@]}" -H 'x-plan-via: root' -d '{"ev":"start"}' "$U/api/plans/shr/items/k/events" >/dev/null
@@ -1109,6 +1118,8 @@ expect "ui: polling /done with since" '"/api/done?since=2026-01-05"' curl -s -H 
 expect "ui: /done without since: the server counts the period start" '"/api/done"' curl -s -H @"$KH" "$U/ui/done?since=2026-02-31"
 expect "ui: the route table is in the page (soft navigation)" 'function shellRoute(' curl -s -H @"$KH" "$U/ui/"
 expect "ui: the Hanging tab"       '"/api/hanging"' curl -s -H @"$KH" "$U/ui/hanging"
+expect "ui: the first page is For me" '"/api/for-me"' curl -s -H @"$KH" "$U/ui/"
+expect "ui: /ui without a slash is For me too" '"/api/for-me"' curl -s -H @"$KH" "$U/ui"
 expect "ui: feed polling: filters from the address, bad ones dropped" '"/api/feed?plan=shr&actor=bob2&via=agent"' curl -s -H @"$KH" "$U/ui/feed?plan=shr&who=bob2&via=agent&ev=hack&junk=1&before=x&kind=hack"
 expect "ui: feed without filters"  '"/api/feed"' curl -s -H @"$KH" "$U/ui/feed"
 expect "ui: feed polling: kind"    '"/api/feed?kind=park"' curl -s -H @"$KH" "$U/ui/feed?kind=park"
@@ -1178,6 +1189,26 @@ expect "REST: no question: 404"      "404"                 st "${H[@]}" "$U/api/
 expect "REST: Hanging has the stage's question" '"questions":["shr/Q-3"]' curl -s "${H[@]}" "$U/api/hanging"
 expect "ui: the Questions window polls" '"/api/questions?state=all"' curl -s -H @"$KH" "$U/ui/questions"
 expect "ui: tab ?state=done polls all states" '"/api/questions?state=all"' curl -s -H @"$KH" "$U/ui/questions?state=done"
+# "For me" in the shell (the first page /ui/): the gateway's account A1 owns plan mez — its question to the plan owner (= to A1) waits for A1's decision,
+# its question to bob2 is "mine without an answer", its stage in progress is "my stage"; harmful markup in the question and the stage title stays text.
+# The plan is closed with --force after the check: closed plans are out of the open views of the checks below
+curl -s "${HOWN[@]}" "${J[@]}" -d '{"name":"mez","title":"For me <b>plan</b>"}' "$U/api/plans" >/dev/null
+curl -s "${HOWN[@]}" "${J[@]}" -d '{"key":"T","title":"Track"}' "$U/api/plans/mez/tracks" >/dev/null
+curl -s "${HOWN[@]}" "${J[@]}" -d '{"key":"h1","track":"T","title":"<img src=x onerror=window.__xss=3> my stage","dur":2,"who":"me"}' "$U/api/plans/mez/items" >/dev/null
+curl -s "${HOWN[@]}" "${J[@]}" -d '{"ev":"start"}' "$U/api/plans/mez/items/h1/events" >/dev/null
+meq1="$(curl -s "${HOWN[@]}" "${J[@]}" -d '{"text":"<img src=x onerror=window.__xss=4> for me: yes or no?","options":["yes","no"]}' "$U/api/plans/mez/questions" | grep -o '"id":"mez/Q-[0-9]*"' | cut -d'"' -f4)"
+meq2="$(curl -s "${HOWN[@]}" "${J[@]}" -d '{"text":"a question of mine to bob2, still without an answer","to":"bob2"}' "$U/api/plans/mez/questions" | grep -o '"id":"mez/Q-[0-9]*"' | cut -d'"' -f4)"
+curl -s "${HOWN[@]}" "$U/api/for-me" | node -e 'let b="";process.stdin.on("data",(d)=>b+=d).on("end",()=>{const v=JSON.parse(b),[q1,q2]=process.argv.slice(1);
+    process.exit(v.me==="me"&&v.questions.some((r)=>r.id===q1)&&v.asked.some((r)=>r.id===q2)&&!v.asked.some((r)=>r.id===q1)&&v.stages.some((r)=>r.plan==="mez"&&r.key==="h1"&&r.kind==="progress")?0:1)})' "$meq1" "$meq2" \
+    && ok "REST: For me — a question to me, my question to bob2, my stage in progress" || bad "REST: For me — $(curl -s "${HOWN[@]}" "$U/api/for-me" | head -c 600)"
+curl -s "${H[@]}" "$U/api/for-me" | grep -q "\"$meq1\"" && bad "REST: For me of bob2 has A1's question" || ok "REST: For me of bob2 has no question addressed to A1"
+if [ "$have_browser" = 1 ]; then
+    gport=$(freeport); GATE_PORT="$gport" GATE_UPSTREAM="$port" PLAN_SERVICE_KEY="$KEY" GATE_USER="$A1" node "$here/lib/gate.mjs" >/dev/null 2>&1 & gpid=$!
+    ready "$gport" "$gpid" "gateway stub (For me)" && browser "http://127.0.0.1:$gport" me / "$meq1" "$meq2" mez/h1 shell
+    kill "$gpid" 2>/dev/null; wait "$gpid" 2>/dev/null
+    expect "For me: the answer from the first page is A1's, via ui" "'101/ui/1'" "$P" sql --plan mez "select actor_user_id || '/' || via || '/' || option a from question_events where ev = 'answer'"
+fi
+curl -s "${HOWN[@]}" "${J[@]}" -d '{"why":"the For me check is over","force":true}' "$U/api/plans/mez/close" >/dev/null
 # the Questions window in the shell: an answer from the window goes with a Bearer through the gateway, the author is the gateway's account (A1 owns shr), via ui; in another
 # person's plan (Bob is the owner and the addressee) there are no write buttons
 curl -s "${HOWN[@]}" "${J[@]}" -d '{"text":"a question for the **shell** window: Saturday or Sunday, I recommend Saturday","items":["k"],"options":["Saturday","Sunday"]}' "$U/api/plans/shr/questions" >/dev/null
@@ -1246,7 +1277,7 @@ xssbody="$(curl -s "${HOWN[@]}" "$U/api/plans/evilx/build")"
 echo "$xssbody" | grep -q 'renderGantt' && ok "build: the plan page" || bad "build: no page — $xssbody"
 echo "$xssbody" | grep -q '</title><script>alert(1)</script>' && bad "build: the plan title is not escaped in <title>" || ok "build: the plan title is escaped in <title>"
 # CSP of the shared service: the shell and build (the view from the cache is the second request; the nonce is new anyway); JSON is default-src 'none'
-csp_check "shared: shell" -H @"$KH" "$U/ui/p/shr"; csp_check "shared: build (view cache)" "${HOWN[@]}" "$U/api/plans/evilx/build"
+csp_check "shared: shell" -H @"$KH" "$U/ui/p/shr"; csp_check "shared: For me" -H @"$KH" "$U/ui/"; csp_check "shared: build (view cache)" "${HOWN[@]}" "$U/api/plans/evilx/build"
 curl -s -D - -o /dev/null "${HOWN[@]}" "$U/api/plans/evilx" | grep -qi "^content-security-policy: default-src 'none'; frame-ancestors 'none'" && ok "shared: JSON has CSP default-src 'none'" || bad "shared: JSON without CSP"
 
 kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null

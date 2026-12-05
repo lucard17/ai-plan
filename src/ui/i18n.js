@@ -760,6 +760,23 @@ const PLAN_RU = {
     "⧉ link to the page": "⧉ ссылка на страницу",
     "⧉ report": "⧉ отчёт",
     "⧉ summary (markdown)": "⧉ сводка (markdown)",
-    "＋ save the current view": "＋ сохранить текущий вид"
+    "＋ save the current view": "＋ сохранить текущий вид",
+    // "For me" (ui/me.js)
+    "For me": "Мне",
+    "In progress": "В работе",
+    "Hanging for everyone": "Висит у всех",
+    "everything hanging across all plans": "всё, что висит, по всем планам",
+    "waits for my decision · my stages": "ждёт моего решения · мои этапы",
+    " · waits for my decision ": " · ждёт моего решения ",
+    " · my stages ": " · моих этапов ",
+    " · my questions ": " · моих вопросов ",
+    "Waits for my decision": "Ждёт моего решения",
+    "My stages": "Мои этапы",
+    "My questions without an answer": "Мои вопросы без ответа",
+    "no questions wait for your answer": "вопросов к вам нет",
+    "no stages of yours in progress": "ваших этапов в работе нет",
+    "all your questions are answered": "на все ваши вопросы ответили",
+    "This page has no account, so nothing here is \"mine\". Everything that hangs across the plans is on the Hanging page.": "У страницы нет учётной записи, поэтому «моего» здесь нет. Всё, что висит по планам, — на странице «Висит».",
+    "Nothing waits for you: no questions to answer, no stages of yours in progress, no questions of yours without an answer.": "Вас ничего не ждёт: вопросов к вам нет, ваших этапов в работе нет, ваши вопросы отвечены."
 };
 const T = (s) => (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru" && Object.hasOwn(PLAN_RU, s) ? PLAN_RU[s] : s);

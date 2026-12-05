@@ -17,7 +17,7 @@ documented bridge ([`embedding.md`](embedding.md)).
 | `shared.mjs` | `serve --shared`: REST over the core, the service key, identity, the field whitelist | the trust boundary is in one file, the core knows nothing about HTTP |
 | `remote.mjs` | the service client: config, token, the route `routeOf`, the call | secrets and network failures are in one place; the CLI prints the same for both places |
 | `plan.mjs` | CLI: argv → core or REST → output; local `serve` | a thin entry: the server has no argv and no file paths |
-| `ui/` | the page by screens (`frame.js`, `route.mjs`, `shell.js`, `gantt.js`, `panel.js`, `lists.js`, `boards.js`), glued by `renderPage`; `route.mjs` (shell route → view address, address formats) is imported by the server too | no bundler and no dependencies: the same page in local `serve`, in the service shell and in the `build` file; the mapping "route → view" is one for serving the shell and for a soft navigation inside the frame |
+| `ui/` | the page by screens (`frame.js`, `route.mjs`, `shell.js`, `gantt.js`, `panel.js`, `lists.js`, `boards.js`, `me.js`), glued by `renderPage`; `route.mjs` (shell route → view address, address formats) is imported by the server too | no bundler and no dependencies: the same page in local `serve`, in the service shell and in the `build` file; the mapping "route → view" is one for serving the shell and for a soft navigation inside the frame |
 
 The server is **REST over the core, not a replay of argv**: the body is JSON with checked fields, the server has no file paths and no
 CLI flags. `apply` and `import` read the file on the client and send its content. `sql`, `serve`, `build`, `migrate-identity`, `publish`

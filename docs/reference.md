@@ -15,7 +15,7 @@ journals import as before. `--structure` — the structure only, the input of `a
 **Layout.** `src/core.mjs` is the core: storage (Postgres through the synchronous adapter `src/pgsync.mjs`, the driver is vendored in `src/vendor/postgres`), calculation, write operations and views
 as functions `(store, ctx, …)`, rights through `src/authz.mjs`, a refusal is a `PlanError` with a code; `src/plan.mjs` is the CLI over the core (argv → function → print) and `serve`; the browser part is
 `src/ui/` by screen (`frame.js` — shared parts and the frame, `route.mjs` — the shell's routes (shared with the server), `shell.js` — the bridge to the host app's tab,
-`gantt.js` — the canvas, `panel.js` — the stage panel, `lists.js` — "Hanging", "Done", "Feed", "Questions", "Pilots", `boards.js` — "Boards" and one board); `renderPage` glues them into
+`gantt.js` — the canvas, `panel.js` — the stage panel, `lists.js` — "Hanging", "Done", "Feed", "Questions", "Pilots", `boards.js` — "Boards" and one board, `me.js` — "For me"); `renderPage` glues them into
 one page without a bundler or dependencies; what is on which screen — "Screens" below.
 It embeds into a web interface as it is ([`embedding.md`](embedding.md)). An example — `src/example/` (JSON for `import`).
 - `src/core.mjs` — the core: storage, operations and views; it checks rights and visibility itself (`authz.mjs`), the CLI and the service are thin entries on top.
@@ -1008,7 +1008,8 @@ core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, `boa
 
 | Screen | Route (after `<service>/ui`; in local `serve` — from the root) | Core view · view request |
 | ---- | ---- | ---- |
-| [Hanging](#hanging) | `/`, `/hanging` | `hangingView` · `GET /api/hanging` |
+| [For me](#for-me) | `/` | `meView` · `GET /api/for-me` |
+| [Hanging](#hanging) | `/hanging` | `hangingView` · `GET /api/hanging` |
 | [Plan Gantt](#plan-gantt) | `/p/<plan>[?who&show&hide][#<key>]` | `planView` · `GET /api/plans/<plan>` (locally `/api/p/<plan>`) |
 | [All plans](#all-plans-and-selected-ones) | `/all[?who&show]` | `allView` · `GET /api/all` |
 | [Selected plans](#all-plans-and-selected-ones) | `/all?plans=a,b,c` (up to 50 names) | `allView` · `GET /api/all?plans=…` |
@@ -1038,7 +1039,7 @@ The frame is laid out like VS Code, from left to right (`page`, `ui/frame.js`):
 **Rail sections** (`RAIL`; a new section is a line there). "Plans", "People", "Areas" and "Views" have no screen of their own: they are
 navigation:
 
-- **Hanging** — "Everything hanging" → `/hanging`; on "Hanging" itself — its groups as anchors `#k-<kind>`, on the other screens — the plans
+- **Hanging** — "For me" → `/`, "Everything hanging" → `/hanging`; on "Hanging" itself — its groups as anchors `#k-<kind>`, on the other screens — the plans
   where something hangs, → `/p/<plan>`. The counter on the icon is "waits for a decision", and without it — everything hanging.
 - **Plans** — search by title and id; "All plans" → `/all`; groups: mine · shared · parked · drafts without a visible plan · mirrors · closed
   (a draft is a line under its plan). Folded groups — `tools.plan.grp`, closed ones folded by default; during a search everything is unfolded.
@@ -1081,9 +1082,23 @@ navigation:
   `content-type: application/json`: a form and a foreign page cannot write; local `serve` takes no other writes; `serve --host` on a non-loopback
   address — no writes from the page. The `build` file — no writes.
 
+### For me
+
+`/` — the first screen: what is "mine". The view `meView` (`GET /api/for-me`, no parameters), three blocks from top to bottom:
+
+- **Waits for my decision** — open questions addressed to me (and to "the plan owner" in my plans), oldest on top: the same card and answer
+  forms as in the "Questions" window (`qCards`, `ui/lists.js`), the same write path (no write route of its own).
+- **My stages** — `hanging --mine` plus my stages in progress, by group: in progress (with "waits for something external" and "waits for
+  another's decision") · stale · deployed, not closed · late. Pilot, goal and card rows stay in "Hanging"; a stage whose open questions are all
+  in the first block is not repeated. A plain click on a stage opens the stage panel right here.
+- **My questions without an answer** — open questions I (or my agent) asked of others → the "Questions" window at the card.
+
+"Hanging for everyone" → `/hanging`. Without an account (local `serve` without `PLAN_ACTOR`) nothing is "mine": a note and the link; nothing
+waits — one line saying so.
+
 ### Hanging
 
-`/` and `/hanging` — the main screen. The view `hangingView` (`GET /api/hanging` without parameters): everything hanging across the open
+`/hanging` — everything hanging, for everyone. The view `hangingView` (`GET /api/hanging` without parameters): everything hanging across the open
 visible plans; there is no selection by the session's agent as in the CLI. Groups (`HANG_KINDS`) from top to bottom: waits for a decision ·
 pilots · waits for something external · deployed, not closed · stale (in progress, no events for 5+ working days) · late (the end by the
 baseline or the "remaining" date has passed, and there are no writes on the stage after it; "slicing" — below).

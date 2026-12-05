@@ -148,6 +148,10 @@
 //                                                                tab; "change answer" with own text (harmful markup did not run, the previous one is
 //                                                                visible) and "reopen" from the window; dropped=<id> is a dropped one on ?state=done: only
 //                                                                "reopen", reopening from the window
+//   node browser.mjs <base> me <path> anon | <id to me> <my id to another> <plan/key of my stage> [shell]   "For me" (ui/me.js), the first page:
+//                                                                anon — a note and the link to Hanging; otherwise the question card with option buttons,
+//                                                                my question without an answer, my stage under "In progress", harmful markup is text;
+//                                                                an answer by an option leaves the list; "Hanging for everyone" opens the full Hanging
 //
 // A page error is an exception (Runtime.exceptionThrown) or console.error; it also catches what the page would swallow in catch.
 // The browser is $CHROME or google-chrome; page polling is sped up by the parameter ?poll=<ms>.
@@ -1043,7 +1047,7 @@ try {
             blockOk(c) ? ok("mdall: the plan's close reason — markdown with mermaid; XSS did not pass") : bad(`mdall: close reason — ${JSON.stringify(c)}`);
             if (errors.length) bad(`mdall: Gantt — page error — ${errors[0].split("\n")[0]}`);
             // Hanging: why is whole; the description is truncated at 220, the full text in title
-            await go("/");
+            await go("/hanging");
             const row = `[...document.querySelectorAll('.hang tr')].find((t) => t.querySelector('td.p a')?.textContent === '${plan}/KEY')`;
             await check("Hanging — why", `${row.replace("KEY", "a")}?.querySelector('.why .mdi')`);
             const hn = await evalJs(`(() => { const e = ${row.replace("KEY", "d")}?.querySelector('.note .mdi'); return e && { len: e.textContent.length, end: e.textContent.endsWith('…'), cut2: !!e.querySelector('a[href$="cut2"]'), cut: !!e.querySelector('a[href$="/cut"]'), part: e.textContent.includes('long link'), title: e.title.includes('tail') && !e.title.includes('](') }; })()`);
@@ -1246,6 +1250,44 @@ try {
         }
         if (errors.length) bad(`questions${shell ? " (shell)" : ""}: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
         else ok(`questions${shell ? " (shell)" : ""}: no page errors and no CSP violations`);
+    } else if (mode === "me") {
+        // "For me" (ui/me.js): anon — the page without an account: a note and the link to the full Hanging; otherwise a question to me (a card with
+        // option buttons), my question without an answer, my stage in progress; harmful markup in the question and the stage title is text and did not run;
+        // an answer by an option button from the first page leaves the list; the link "Hanging for everyone" leads to the full Hanging
+        const [path, qMe, qAsked, stageId, shell] = args;
+        const D = shell ? "document.querySelector('iframe')?.contentDocument" : "document";
+        const P = `me${shell ? " (shell)" : ""}:`;
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
+        if (shell) { await page("Page.navigate", { url: "about:blank" }); await sleep(100); errors.length = 0; await page("Page.navigate", { url: `${base}/?path=${encodeURIComponent(path)}` }); }
+        else await go(path);
+        const drawn = await until(`!!${D}?.querySelector('.pg .me')`, 10000);
+        drawn ? ok(`${P} the first page is drawn`) : bad(`${P} the page is not drawn ${errors[0] ?? ""}`);
+        const link = await evalJs(`${D}?.querySelector('.pg .top a[data-act=hanging]')?.getAttribute('href') ?? ''`);
+        /\/hanging$/.test(link) ? ok(`${P} the link "Hanging for everyone" — ${link}`) : bad(`${P} no link to the full Hanging — ${JSON.stringify(link)}`);
+        if (qMe === "anon") {
+            const n = await evalJs(`(() => { const d = ${D}; return { note: !!d.querySelector('.me [data-me=anon] a[data-act=hanging]'), cards: d.querySelectorAll('.me .qc').length }; })()`);
+            n.note && !n.cards ? ok(`${P} without an account — the note "nothing is mine" with the link to Hanging`) : bad(`${P} without an account — ${JSON.stringify(n)}`);
+        } else {
+            const card = `${D}?.querySelector('.me [data-sec=decide] .qc[data-q="${qMe}"]')`;
+            const st = await evalJs(`(() => { const d = ${D}; const c = ${card}; return { card: !!c, btn: c ? c.querySelectorAll('button[data-act=option]').length : 0,
+                asked: !!d.querySelector('.me [data-sec=asked] tr[data-id="${qAsked}"]'), stage: d.querySelector('.me [data-sec=stages] tr[data-id="${stageId}"]')?.dataset.k ?? null,
+                group: d.querySelector('.me [data-sec=stages] h4[data-g=progress]') ? true : false, stageText: d.querySelector('.me [data-sec=stages] tr[data-id="${stageId}"] b')?.textContent ?? '',
+                qText: c?.textContent ?? '', bad: [...d.querySelectorAll('.me *')].filter((e) => /^(script|iframe|img|object|embed|form)$/i.test(e.localName) || [...e.attributes].some((a) => /^on/i.test(a.name))).length,
+                xss: (d.defaultView.__xss ?? window.__xss) ?? null }; })()`).catch((e) => ({ err: e.message }));
+            st.card && st.btn >= 2 ? ok(`${P} waits for my decision — ${qMe} with option buttons`) : bad(`${P} waits for my decision — ${JSON.stringify(st)}`);
+            st.asked ? ok(`${P} my question without an answer — ${qAsked}`) : bad(`${P} no ${qAsked} among my questions`);
+            st.stage === "progress" && st.group ? ok(`${P} my stage ${stageId} under "In progress"`) : bad(`${P} my stage — ${JSON.stringify(st)}`);
+            st.stageText.includes("<img src=x onerror=") && st.qText.includes("<img src=x onerror=") && !st.bad && st.xss === null
+                ? ok(`${P} harmful markup in the stage title and the question is text, not in the DOM, did not run`) : bad(`${P} harmful markup — ${JSON.stringify(st)}`);
+            // an answer from the first page: the same card and write path as "Questions"; after the refresh the question leaves "waits for my decision"
+            await evalJs(`${card}?.querySelector('button[data-act=option]')?.click()`);
+            (await until(`!${D}?.querySelector('.me .qc[data-q="${qMe}"].open')`, 8000)) ? ok(`${P} an answer by an option from the first page, ${qMe} no longer waits`)
+                : bad(`${P} ${qMe} still waits — ${await evalJs(`${D}?.querySelector('.me .qc[data-q="${qMe}"] .err')?.textContent ?? ''`)}`);
+            await evalJs(`${D}?.querySelector('.pg .top a[data-act=hanging]')?.click()`);
+            (await until(`${D}?.querySelector('.pg h1')?.textContent === 'What is hanging'`, 8000)) ? ok(`${P} "Hanging for everyone" opens the full Hanging`) : bad(`${P} the link did not open Hanging — ${await evalJs(`${D}?.querySelector('.pg h1')?.textContent ?? ''`)}`);
+        }
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
+        else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "now") {
         const [path, cur, past, path2, qid, hang] = args;
         await go(path);
@@ -1265,7 +1307,7 @@ try {
         qa && qa.text === qid && qa.href.endsWith(`/questions#q-${qid.replace("/Q-", "-")}`) ? ok(`remaining: "held by" ${qid} is a link to the question`) : bad(`remaining: link to the question — ${JSON.stringify(qa)}`);
         await evalJs("document.querySelector('.side.open .nowb a.qref').click()");
         (await until(`!!document.querySelector('.qc[data-q="${qid}"]') && location.pathname.endsWith('/questions')`, 8000)) ? ok(`remaining: following the link opens the Questions window, card ${qid}`) : bad(`remaining: following the link to the question — ${await evalJs("location.href")}`);
-        await go("/");
+        await go("/hanging");
         const hv = await evalJs("[...document.querySelectorAll('.hang .nw')].map((x) => x.textContent)");
         hv.some((x) => x.startsWith("remaining: ") && x.includes(hang)) ? ok(`remaining: Hanging has the row "remaining: ${hang}"`) : bad(`remaining: Hanging — ${JSON.stringify(hv)}`);
         if (errors.length) bad(`remaining: page error — ${errors[0].split("\n")[0]}`); else ok("remaining: no page errors and no CSP violations");
@@ -1370,7 +1412,7 @@ try {
         await evalJs(`${card(pClosed)}.querySelector('.qa a').click()`);
         const nx = c?.to?.[0];
         (await until(`document.activeElement !== null && !!${card(nx)} && Math.abs(${card(nx)}.getBoundingClientRect().top) < innerHeight`, 3000)) ? ok(`pilots: the link to the next one shows its card ${nx}`) : bad(`pilots: moving to the next ${nx} did not show the card`);
-        await go("/");
+        await go("/hanging");
         const hv = await evalJs("[...document.querySelectorAll('.hang tr.pl')].map((r) => ({ p: r.dataset.p, late: r.classList.contains('late'), href: r.querySelector('td.p a')?.getAttribute('href') ?? '', cov: r.querySelector('.pcov')?.textContent ?? '', th: r.querySelector('.th')?.textContent ?? '' }))");
         const iO = hv.findIndex((r) => r.p === pOpen), iL = hv.findIndex((r) => r.p === pLate);
         iO >= 0 && iL >= 0 && iL < iO && hv[iL].late && !hv[iO].late && hv[iO].href.endsWith(`/pilots?state=open#p-${pOpen.replace("/P-", "-")}`) && hv[iO].cov.includes("537 of 538 hosts") ? ok("pilots: Hanging — pilot rows with coverage, the nearest on top, the overdue one highlighted, a link into the window") : bad(`pilots: Hanging — ${JSON.stringify(hv)}`);
@@ -1420,7 +1462,7 @@ try {
         await evalJs(`(() => { const g = document.querySelector('svg g[data-key="${roKey}"]'); g.dispatchEvent(new MouseEvent('mousemove', { clientX: 300, clientY: 200, bubbles: true })); })()`);
         const rt = await evalJs(`({ text: (document.querySelector('.pg .tip .ro')?.textContent ?? '').replace(/\\u202f/g, ' '), bar: !!document.querySelector('.pg .tip .ro .cov'), excl: (document.querySelector('.pg .tip .ro')?.textContent ?? '').includes('a different unit') })`);
         rt.text.startsWith(`${RO_TEXT} · wave`) && !rt.bar && !rt.excl ? ok("rollout: Gantt tooltip — the total coverage as text, without a bar") : bad(`rollout: Gantt tooltip — ${JSON.stringify(rt)}`);
-        await go("/");
+        await go("/hanging");
         const hr = await evalJs(`[...document.querySelectorAll('.hang tr.pl')].map((r) => ({ ro: (r.querySelector('.roline')?.textContent ?? '').replace(/\\u202f/g, ' '), wave: (r.querySelector('td.d')?.textContent.match(/wave (\\d+) of (\\d+)/) ?? [])[1] ?? '' })).filter((x) => x.ro)`);
         if (hr.length === 4 && hr.every((x) => x.ro.startsWith(`${RO_TEXT} · wave 4 of 4`)) && hr.map((x) => x.wave).sort().join() === "1,2,3,4") ok("rollout: Hanging — pilot rows with the stage's total coverage and \"· wave k of n\"");
         else bad(`rollout: Hanging — ${JSON.stringify(hr)}`);
@@ -1478,7 +1520,7 @@ try {
         pz.paused && pz.badge === "paused" && pz.text.startsWith("waiting from cli <img src=x onerror=window.__xss=1>") && pz.late === false && !pz.label && !pz.img && pz.xss === null ? ok("pilot-ops page: pause in the card — the \"paused\" badge, the reason <why> with class paused, overdue and \"next check\" hidden, harmful markup not in the DOM and did not run") : bad(`pilot-ops page: pause in the card — ${JSON.stringify(pz)}`);
         pz.title.includes("is not counted") ? ok("pilot-ops page: the pause tooltip — the previous check date is not counted") : bad(`pilot-ops page: pause tooltip — "${pz.title}"`);
         // Hanging: a paused row has the "paused" badge (the reason in the tooltip) without highlighting; an overdue open one is highlighted as before
-        await go("/");
+        await go("/hanging");
         const hg = await evalJs(`(() => { const row = (id) => document.querySelector('.hang tr.pl[data-p="' + id + '"]'); const one = (r) => r && { paused: !!r.querySelector('td.d .pst-paused'), text: r.querySelector('td.d')?.textContent ?? '', title: r.querySelector('td.d .pst')?.getAttribute('title') ?? '', late: r.classList.contains('late') };
             return { pause: one(row('${pPaused}')), late: one(row('${pLate}')) }; })()`);
         hg.pause?.paused && hg.pause.text.includes("paused") && !hg.pause.text.includes("overdue") && hg.pause.title.includes("waiting from cli") && !hg.pause.late ? ok("pilot-ops page: Hanging — the \"paused\" badge instead of overdue, the reason in the tooltip, no highlighting") : bad(`pilot-ops page: Hanging — ${JSON.stringify(hg)}`);

@@ -1,6 +1,6 @@
 // ui/frame.js — shared by all screens: constants, dates, links, copying, DOM helpers, the page frame (section rail,
 // section panel, work area, stage panel slot), filters in the address, live refresh without losing state.
-// The page is glued from ui/frame.js, ui/gantt.js, ui/panel.js, ui/lists.js, ui/boards.js (core.mjs renderPage) — no bundler and no dependencies.
+// The page is glued from ui/frame.js, ui/gantt.js, ui/panel.js, ui/lists.js, ui/boards.js, ui/me.js (core.mjs renderPage) — no bundler and no dependencies.
 //
 // Inputs: renderGantt(el, view, state) — the Gantt of a plan and "All plans" (ui/gantt.js); renderHanging / renderDone / renderFeed — lists (ui/lists.js).
 // view = {
@@ -59,6 +59,8 @@
 //   asker: { actor, via }, to: { key, name, owner? }, mine, routes: [{ at, to, why?, actor, via }], answer?: { text, option?, at, actor, via },
 //   dropped?: { why, at, actor, via }, migrated?, can: { answer, redirect, drop } }] }. Writing — PLAN_WRITE (core.mjs renderPage).
 // renderBoards / renderBoard — "Boards" (ui/boards.js): the REST answers /api/boards and /api/boards/view, tagged with a kind by boardsTag.
+// renderMe — "For me" (ui/me.js, the first page): view = { kind: "me", today, me (account key | null), plans, people, mrUrl,
+//   questions: [rows as in renderQuestions — open, addressed to me], asked: [the same — open, asked by me], stages: [rows as in renderHanging, kind progress|external|owner|stale|observe|late] }.
 // In the description, effect and reason, URLs and repo!N are links. status: done | observe | progress | plan.
 
 const DAY = 86_400_000;
@@ -318,6 +320,7 @@ const tt = (title, sub) => h("span", { class: "tt" }, h("b", {}, title), sub ? h
 
 function secHanging(view) {
     const box = h("div");
+    box.append(navLink(view, "/", view.kind === "me", [tt(T("For me"), T("waits for my decision · my stages"))]));
     box.append(navLink(view, "/hanging", view.kind === "hanging", [tt(T("Everything hanging"), T("across all plans")), ...hangPills(kindsOf(view.plans ?? []))]));
     // on "Hanging" itself — its groups; on the others — by plan
     if (view.kind === "hanging") {
@@ -704,7 +707,7 @@ function drawView(container, v, state) {
     if (v.kind === "redirect") { const u = `${B(v)}${v.href}`; if (typeof SHELL !== "undefined" && SHELL.go) SHELL.go(u); else location.replace(u); return; }
     v = boardsTag(v);
     state.fresh = !state.drawn;
-    (v.kind === "boards" ? renderBoards : v.kind === "board" ? renderBoard : v.kind === "hanging" ? renderHanging : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : renderGantt)(container, v, state);
+    (v.kind === "boards" ? renderBoards : v.kind === "board" ? renderBoard : v.kind === "hanging" ? renderHanging : v.kind === "me" ? renderMe : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : renderGantt)(container, v, state);
     state.drawn = true; state.fresh = false;
     const d = document.documentElement.dataset; d.draws = String(Number(d.draws ?? 0) + 1);
 }

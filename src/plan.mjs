@@ -2160,6 +2160,7 @@ if (cmd === "serve") {
                     return m[1] ? json(res, v) : html(res, v, `/api/p/${encodeURIComponent(n)}`);
                 }
                 if (url.pathname === "/api/hanging") return json(res, core.hangingView(s, ctx));
+                if (url.pathname === "/api/for-me") return json(res, core.meView(s, ctx));
                 if (url.pathname === "/api/done" || url.pathname === "/done") {
                     const v = core.doneView(s, ctx, { since: url.searchParams.get("since") ?? undefined, logSuffix: LOG_SUFFIX });
                     return url.pathname === "/done" ? html(res, v, `/api/done?since=${v.since}`) : json(res, v);
@@ -2213,7 +2214,9 @@ if (cmd === "serve") {
                     const v = core.allView(s, ctx, { logSuffix: LOG_SUFFIX, plans: ps });
                     return url.pathname === "/all" ? html(res, v, ps ? `/api/all?plans=${encodeURIComponent(ps.join(","))}` : "/api/all") : json(res, v);
                 }
-                if (url.pathname === "/" || url.pathname === "/hanging") return html(res, core.hangingView(s, ctx), "/api/hanging");
+                // the first page is "For me" (without PLAN_ACTOR nothing is "mine": a note and the link to Hanging); Hanging is /hanging
+                if (url.pathname === "/") return html(res, core.meView(s, ctx), "/api/for-me");
+                if (url.pathname === "/hanging") return html(res, core.hangingView(s, ctx), "/api/hanging");
                 res.writeHead(404).end();
             } catch (e) { res.writeHead(e instanceof PlanError && ["invalid", "bad_request"].includes(e.code) ? 400 : 500, { "content-type": "text/plain; charset=utf-8" }).end(String(e?.message ?? e)); }
         });

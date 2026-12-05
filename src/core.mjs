@@ -3457,6 +3457,7 @@ export function itemView(s, ctx, name, key) { return readScope(s, () => { warmRe
 export function rows(s, ctx, name) { return readScope(s, () => { warmReads(s, [name]); return rows0(s, ctx, name); }); }
 export function findView(s, ctx, o = {}) { return readScope(s, () => findView0(s, ctx, o)); }
 export function hangingView(s, ctx, o = {}) { return readScope(s, () => hangingView0(s, ctx, o)); }
+export function meView(s, ctx) { return readScope(s, () => meView0(s, ctx)); }
 export function allView(s, ctx, o = {}) { return readScope(s, () => { warmReads(s, o.plans ?? openNames(s, ctx)); return allView0(s, ctx, o); }); }
 export function doneView(s, ctx, o = {}) { return readScope(s, () => doneView0(s, ctx, o)); }
 export function reportView(s, ctx, o = {}) { return readScope(s, () => reportView0(s, ctx, o)); }
@@ -3468,7 +3469,8 @@ export function outcomeView(s, ctx, ref) { return readScope(s, () => outcomeView
 function hanging(s, ctx, { mine = false } = {}) {
     return mine ? hangingRows(s, ctx, { mine }) : memo(s, ctx, "hanging", () => hangingRows(s, ctx, {}));
 }
-function hangingRows(s, ctx, { mine = false } = {}) {
+// progress (only "For me", meView): one's own stage in progress that hangs for nothing else gets a row of kind progress; hanging views never ask for it
+function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
     const out = [];
     // one's own: the assignee is the account or its agent (<key>.<name>), or the stage's last event is its; for a mirror the account is the one that
     // created it (mirror_actor; if none, nothing in the mirror is one's own)
@@ -3516,6 +3518,7 @@ function hangingRows(s, ctx, { mine = false } = {}) {
             else if (cuts?.length) row("late", iso(r.end), `cut: waits for ${cuts[0].id} (forecast ${dm(cuts[0].end)}), but itself ends ${dm(iso(r.end))}${cuts.length > 1 ? ` and ${cuts.length - 1} more` : ""}`, { cut: cuts });
             else if (x.status === "progress" && last && workBetween(after(d(last)), today) >= 5) row("stale", last, `no events for ${workBetween(after(d(last)), today)} working days`);
             else if (b && r.end > b.end && iso(b.end) < todayTz()) row("late", iso(b.end), `baseline ${iso(b.end)}, forecast ${iso(r.end)}`);
+            else if (progress && x.status === "progress") row("progress", last ?? null, null);
             // the stage's open pilots, one row per pilot: where, the next check (overdue; if none, "waits for a decision"), the criterion
             for (const pl of x.pilots ?? []) row("pilot", pl.at, pl.criterion, { pilot: { ...pilotBrief(pl, nowAt, rwp.get(i.uid)?.get(pl.uid)), where: pl.where, criterion: pl.criterion, since: pl.since, uid: pl.uid }, ...rolloutField(i, rw.get(i.uid)) });
         }
@@ -3773,6 +3776,20 @@ function hangingView0(s, ctx, { mine = false, agent = null, allAgents = false, o
     });
     return { kind: "hanging", title: "Hanging", today: todayTz(), rows, plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL,
         ...(me && !onlyKey ? { agent: me, ...(hidden.size ? { hidden: [...hidden.values()] } : {}) } : {}) };
+}
+// "For me" (the first page): questions waiting for the account's answer (open, addressed to it, "the plan owner" included when it owns the plan),
+// its stages (hanging --mine plus its stages in progress) — without pilot, goal and card rows and without a stage whose open questions are all
+// already in questions — and the open questions it (or its agent) asked of others. Without an account (local serve) nothing is "mine": empty lists
+const ME_KINDS = new Set(["progress", "external", "owner", "stale", "observe", "late"]);
+function meView0(s, ctx) {
+    const v = { kind: "me", title: "For me", today: todayTz(), me: ctx.actor?.key ?? null, questions: [], asked: [], stages: [], plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    if (!ctx.actor) return v;
+    v.questions = questionsView0(s, ctx, { mine: true }).rows;
+    const toMeIds = new Set(v.questions.map((r) => r.id));
+    v.asked = questionsView0(s, ctx, { who: ctx.actor.key }).rows.filter((r) => !toMeIds.has(r.id));
+    v.stages = hangingRows(s, ctx, { mine: true, progress: true })
+        .filter((r) => r.key != null && ME_KINDS.has(r.kind) && !(r.kind === "owner" && (r.questions ?? []).every((id) => toMeIds.has(id))));
+    return v;
 }
 // all plans in one Gantt: a plan is a group, a track is a lane inside it; keys with the plan prefix. plans is a set (?plans=a,b,c, ui/route.mjs
 // plansParam): only these of the open visible ones, in set order (groups on the canvas as in the address); invisible and nonexistent names
@@ -5624,7 +5641,7 @@ const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(
 // opts.live: the view address to poll (the page redraws); opts.shell: a shell without data (shared service, a token from the
 // parent window, links under opts.base); without them, a self-contained file
 // the browser part is the ui/ files by screen, glued into one <script> in order (shared code first)
-const UI_FILES = ["i18n.js", "frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js", "boards.js"];
+const UI_FILES = ["i18n.js", "frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js", "boards.js", "me.js"];
 // the page's libraries are in ui/vendor (source, licenses, sha256, updating: ui/vendor/README.md); the version is in the file name.
 // The server serves only these names (vendorAsset): the string from the request is compared with the list and never gets into a file path
 export const VENDOR = Object.freeze({ marked: "marked-18.1.3.umd.js", purify: "purify-3.4.17.min.js", mermaid: "mermaid-12.3.0.min.js" });
