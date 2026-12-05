@@ -298,8 +298,11 @@ if [ "$have_browser" = 1 ]; then
     CS log "$mcsp" --item cs/ev >/dev/null; CS review cs/ev --why "$mcsp" >/dev/null
     # a question with harmful markdown in all fields (text, options, recommendation, cost of waiting) and an answer: the "Questions" window
     CS ask cs/ev "$mcsp" --option "$mcsp" --option "second" --rec "$mcsp" --cost "$mcsp" >/dev/null; CS ask cs "$mcsp" >/dev/null; CS answer cs/Q-3 "$mcsp" >/dev/null
+    # a board with harmful text in the titles and a comment: the "Boards" pages put it as text (no markdown there)
+    bx='<img src=x onerror=window.__xss="board-img"> <script>window.__xss="board-script"</script> <a href="javascript:void(window.__xss=\x27board-link\x27)">x</a>'
+    CS space add x "X" >/dev/null; CS board add x/board "$bx" >/dev/null; CS kcard add x/board "$bx" --labels "<img src=x onerror=alert(1)>" >/dev/null; CS kcard comment K-1 "$mcsp" >/dev/null
     cspruns() { local want="$1" dir="$2" pt cpid; pt=$(freeport); PLAN_DB="$(newdb cs)" node "$dir/plan.mjs" serve --port "$pt" >/dev/null 2>&1 & cpid=$!
-        ready "$pt" "$cpid" "serve csp ($want)" && browser "http://127.0.0.1:$pt" csp "$want" "/p/cs#ev" / /feed /all /questions; kill "$cpid" 2>/dev/null; wait "$cpid" 2>/dev/null; }
+        ready "$pt" "$cpid" "serve csp ($want)" && browser "http://127.0.0.1:$pt" csp "$want" "/p/cs#ev" / /feed /all /questions /boards /b/x/board; kill "$cpid" 2>/dev/null; wait "$cpid" 2>/dev/null; }
     cspruns clean "$root/src"
     rm -rf "$T/mut1" "$T/mut2"; cp -r "$root/src" "$T/mut1"
     node -e 'const f=process.argv[1],fs=require("fs"),a="    return (MD = { md, pure, svg, inl, pureInl });",t=fs.readFileSync(f,"utf8");if(!t.includes(a))process.exit(1);
@@ -434,6 +437,18 @@ expect "kcard move: wip"      "over WIP" "$P" kcard move K-1 doing
 expect "board col rm: held"  "holds" "$P" board col rm dept/sprint doing
 expect "kcard archive"        "card K-1 archived" "$P" kcard archive K-1
 expect "board ls"            "root/dept/sprint" "$P" board ls
+# the "Boards" page on the loopback serve (its own base): columns, ranks, WIP, overdue, labels; Alt+arrows and drag and drop, "+", the card panel,
+# filters; harmful text in titles and a comment stays text (lib/browser.mjs boards)
+if [ "$have_browser" = 1 ]; then
+    KB() { PLAN_DB="$(newdb kb)" "$P" "$@"; }
+    KB space add dept "Dept" >/dev/null; KB board add dept/sprint "Sprint <img src=x onerror=window.__xss=1>" --cols "Backlog,Doing,Done" >/dev/null
+    KB kcard add dept/sprint "First <img src=x onerror=window.__xss=2>" --labels bug,ui --due 2020-01-01 >/dev/null
+    KB kcard add dept/sprint "Second" --col doing >/dev/null; KB kcard add dept/sprint "Third" >/dev/null
+    KB kcard comment K-1 "<img src=x onerror=window.__xss=3>" >/dev/null; KB board col wip dept/sprint doing 1 >/dev/null
+    kbp=$(freeport); PLAN_DB="$(newdb kb)" "$P" serve --port "$kbp" >/dev/null 2>&1 & kbpid=$!
+    ready "$kbp" "$kbpid" "serve (boards)" && browser "http://127.0.0.1:$kbp" boards /b/dept/sprint
+    kill "$kbpid" 2>/dev/null; wait "$kbpid" 2>/dev/null
+fi
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights
 A1='{"id":"101","email":"me@x.ru","name":"Me","roles":["admin"]}'; A2='{"id":"102","email":"bob2@x.ru","name":"Bob","roles":["support_read"]}'
 PLAN_ACTOR="$A1" "$P" init shr "Shared" --inbox >/dev/null; PLAN_ACTOR="$A1" "$P" track T "Track" --plan shr >/dev/null
@@ -1098,6 +1113,9 @@ expect "ui: feed polling: filters from the address, bad ones dropped" '"/api/fee
 expect "ui: feed without filters"  '"/api/feed"' curl -s -H @"$KH" "$U/ui/feed"
 expect "ui: feed polling: kind"    '"/api/feed?kind=park"' curl -s -H @"$KH" "$U/ui/feed?kind=park"
 expect "ui: name ../ is 422"       "422" st -H @"$KH" "$U/ui/p/..%2Fx"
+expect "ui: polling /boards"       '"/api/boards"' curl -s -H @"$KH" "$U/ui/boards"
+expect "ui: polling a board with filters" '"/api/boards/view?board=dept%2Fsprint&q=a+b&overdue=1"' curl -s -H @"$KH" "$U/ui/b/dept/sprint?q=a%20b&overdue=1&assignee=%3Cx%3E&junk=1"
+for b in "dept/..%2Fx" "dept/../x" "Dept/sprint" "dept//sprint" "a/b/c/d/e/f/g/h/i"; do expect "ui: board address $b is 422" "422" st --path-as-is -H @"$KH" "$U/ui/b/$b"; done
 # /ui/vendor of the shared service is under the same key as /ui/*; only names from the whitelist
 expect "ui: /ui/vendor without a key: 401" "401" st "$U/ui/vendor/purify-3.4.17.min.js"
 expect "ui: /ui/vendor with a key: 200" "200" st -H @"$KH" "$U/ui/vendor/purify-3.4.17.min.js"
@@ -1111,6 +1129,8 @@ if [ "$have_browser" = 1 ]; then
     # the aiplan-host bridge: the shell address follows navigation inside, the shell's "back", echo, a foreign source, "⧉ link" is the shell address;
     # navigation inside is soft (the same document, the screen does not go blank), a plan change goes to r1
     browser "http://127.0.0.1:$gport" sync shr k r1
+    # "Boards" in the shell: the board of the CLI checks above (K-3 in backlog, K-2 in doing), a move and the card panel through the gateway
+    browser "http://127.0.0.1:$gport" boardsshell /b/dept/sprint
     kill "$gpid" 2>/dev/null; wait "$gpid" 2>/dev/null
 fi
 # questions through REST: anyone who sees the plan may ask; the addressee or the owner may answer (otherwise 403); the asker may also drop;

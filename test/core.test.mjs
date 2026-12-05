@@ -519,6 +519,21 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
 assert.deepEqual(["ru", "ru-RU", "ru_RU", "RU", "en", "de", "", null, "rus", "russian"].map((x) => pageLang(x)), ["ru", "ru", "ru", "ru", "en", "en", "en", "en", "en", "en"], "pageLang: ru locales only");
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "ru-RU" }), /<html lang="ru">[\s\S]*PLAN_LANG = "ru"[\s\S]*const PLAN_RU = \{[\s\S]*"waits for a decision": "ждёт решения"/, "lang ru: the page is Russian, the catalog is in it");
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
+// "Boards" shell routes (ui/route.mjs): /boards, /b/<board address> — the address strictly by segments, filters only well-formed
+{
+    const { shellRoute } = await import("../src/ui/route.mjs");
+    const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
+    assert.deepEqual(r("/boards"), { title: "Boards", live: "/api/boards" }, "boards: the list");
+    assert.deepEqual(r("/boards/"), { title: "Boards", live: "/api/boards" }, "boards: a trailing slash");
+    assert.deepEqual(r("/b/team/main"), { title: "Board", live: "/api/boards/view?board=team%2Fmain" }, "board: an address with a slash");
+    assert.deepEqual(r("/b/main/"), { title: "Board", live: "/api/boards/view?board=main" }, "board: one segment (the root space)");
+    assert.equal(r("/b/root/a/b/c/d/e/f/g").live, "/api/boards/view?board=root%2Fa%2Fb%2Fc%2Fd%2Fe%2Ff%2Fg", "board: 8 segments");
+    assert.equal(r("/b/team/main", "q=a b&assignee=me&label=bug fix&overdue=1&junk=x").live, "/api/boards/view?board=team%2Fmain&q=a+b&assignee=me&label=bug+fix&overdue=1", "board: filters");
+    assert.equal(r("/b/team/main", "assignee=<x>&label=a,b&overdue=yes&q=" + "x".repeat(201)).live, "/api/boards/view?board=team%2Fmain", "board: malformed filters are dropped");
+    for (const p of ["/b/", "/b/a/b/c/d/e/f/g/h/i", "/b/..", "/b/team/../x", "/b/team//main", "/b/Team/main", "/b/team%2Fmain", "/b/team/ma.in", "/b/team/%2e%2e", `/b/${"a".repeat(41)}`, "/b/a?b"])
+        assert.deepEqual(r(p).error?.[0], "invalid", `board: ${p} is refused`);
+    assert.equal(r("/boards/x"), null, "boards: no such page"); assert.equal(r("/b"), null, "board: no address — no such page");
+}
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──
 {
@@ -3635,6 +3650,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const find = (f) => BD.boardView(k, adm, "team/main", f).columns.flatMap((x) => x.cards.map((y) => y.card)).sort();
     assert.deepEqual(find({ q: "footer" }), ["K-1"], "boards: search finds in comments"); assert.deepEqual(find({ assignee: "bdev" }), ["K-2"]); assert.deepEqual(find({ label: "urgent" }), ["K-1"]);
     assert.deepEqual(find({ overdue: true }), [], "boards: overdue");
+    assert.deepEqual(BD.boardView(k, { actor: null, via: "cli" }, "team/main", { assignee: "me" }).columns.flatMap((x) => x.cards), [], "boards: \"me\" without an account is nobody (not the unassigned cards)");
     assert.throws(() => BD.cardSet(k, dev, "K-1", { assignee: "nobody" }), code("not_found"), "boards: the assignee is from the directory");
     assert.throws(() => BD.cardSet(k, dev, "K-1", {}), code("invalid"), "boards: nothing to change");
     BD.cardArchive(k, dev, "K-1", { why: "done" }); assert.deepEqual(find({}).includes("K-1"), false, "boards: archived cards are out of the view");

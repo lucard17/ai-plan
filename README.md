@@ -3,8 +3,8 @@
 A work tracker for people and AI agents. A plan holds tracks and stages with durations in working days, dependencies, a
 milestone and a baseline. Stage events, log entries, questions, pilots and goals go into **append-only journals**, and each
 record carries its author: a person, or an agent acting for a person. Status, forecast dates, slack and the critical path are
-computed from those journals. The page draws a large Gantt chart and the screens Hanging, Done, Feed, Questions, Pilots and
-Goals. It is built to live **inside Mattermost**, next to [ai-most](https://github.com/lucard17/ai-most), the bridge between
+computed from those journals. The page draws a large Gantt chart and the screens Hanging, Done, Feed, Questions, Pilots,
+Goals and kanban Boards. It is built to live **inside Mattermost**, next to [ai-most](https://github.com/lucard17/ai-most), the bridge between
 Claude Code sessions and Mattermost.
 
 **Status:** being ported from the author's working version, which a team has used daily since November 2026. The code, the

@@ -15,7 +15,7 @@ journals import as before. `--structure` — the structure only, the input of `a
 **Layout.** `src/core.mjs` is the core: storage (Postgres through the synchronous adapter `src/pgsync.mjs`, the driver is vendored in `src/vendor/postgres`), calculation, write operations and views
 as functions `(store, ctx, …)`, rights through `src/authz.mjs`, a refusal is a `PlanError` with a code; `src/plan.mjs` is the CLI over the core (argv → function → print) and `serve`; the browser part is
 `src/ui/` by screen (`frame.js` — shared parts and the frame, `route.mjs` — the shell's routes (shared with the server), `shell.js` — the bridge to the host app's tab,
-`gantt.js` — the canvas, `panel.js` — the stage panel, `lists.js` — "Hanging", "Done", "Feed", "Questions", "Pilots"); `renderPage` glues them into
+`gantt.js` — the canvas, `panel.js` — the stage panel, `lists.js` — "Hanging", "Done", "Feed", "Questions", "Pilots", `boards.js` — "Boards" and one board); `renderPage` glues them into
 one page without a bundler or dependencies; what is on which screen — "Screens" below.
 It embeds into a web interface as it is ([`embedding.md`](embedding.md)). An example — `src/example/` (JSON for `import`).
 - `src/core.mjs` — the core: storage, operations and views; it checks rights and visibility itself (`authz.mjs`), the CLI and the service are thin entries on top.
@@ -995,7 +995,7 @@ an error text.
 ## Screens
 
 There is one page for all screens: `renderPage` glues `ui/*.js` together, and `drawView` (`ui/frame.js`) picks the screen by the `kind` of the
-core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, otherwise Gantt. Where it opens:
+core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, `boards`/`board` (tagged on the page), otherwise Gantt. Where it opens:
 
 - **Shared service** — a tab of the host app: an iframe with the page `<service>/ui/<route>` (the host bridge — [embedding.md](embedding.md)).
   The `/ui/*` shell does not touch the base: route → view address and title comes from the table `ui/route.mjs` (`shellRoute`, the server calls
@@ -1017,6 +1017,8 @@ core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, othe
 | [Questions](#questions-screen) | `/questions[?plan&state&who&to&mine][#q-<plan>-<n>]` | `questionsView` · `GET /api/questions?…&state=all` |
 | [Pilots](#pilots-screen) | `/pilots[?plan&state][#p-<plan>-<n>]` | `pilotsView` · `GET /api/pilots?…&state=all` |
 | [Permalink](#permalink-route) | `/s/<uuid>` | `permalink` · `GET /api/link/<uuid>` (view `redirect`) |
+| [Boards](#boards-screen) | `/boards` | `boardList` · `GET /api/boards` |
+| [Board](#boards-screen) | `/b/<space…>/<key>[?q&assignee&label&overdue]` | `boardView` · `GET /api/boards/view?board=…` |
 
 The stage panel is not a screen but a part of the Gantt ("[Stage panel](#stage-panel)"). A route that is not in the table gives 404 "no such
 page"; a malformed plan name or more than 50 plans in `plans` is refused by `shellRoute`. Filters in a wrong format do not get into the view
@@ -1210,6 +1212,21 @@ the tab, the page picks it, and the counters are needed for both. Model and righ
 - Writes from the page — the card's forms by the pilot's `can`: check, pause and continue, move, edit, accept / roll back / extend, reopen
   (`PLAN_WRITE`, as in the "Questions" window; without writes — the mark "with the aiplan … commands"). A pause shows "paused: <why>" instead
   of an overdue mark, edits — in the history, a reopened one — "reopened → P-m".
+
+### Boards screen
+
+`/boards` — the boards the reader sees (`boardList`); `/b/<space…>/<key>` — one board (`boardView`). The board address in the path is taken raw:
+1…8 segments of `a-z 0-9 -`, up to 40 characters each (`boardAddr`, `ui/route.mjs`), otherwise 422; a board the reader cannot see — "the page did
+not open" (404). The REST answers carry no `kind`: `boardsTag` (`ui/boards.js`) tags them for `drawView`. Entry — the "Boards" section of the rail.
+
+- **Columns** with the card count, `n/WIP` with a WIP limit, red when over it; cards — title, `K-n`, assignee, due date (overdue — red, by the
+  server's day), labels, comment count, ⛓ when linked to a stage. Filter bar — search (title, text, comments), assignee (incl. "me"), label,
+  overdue; the filters are in the page address and the server filters (`boardQueryOf`).
+- **Writes** (`PLAN_WRITE`, the space role "card-move"; without the right — "read only"): drag a card between and within columns, or Alt+←/→
+  (the neighbouring column) and Alt+↑/↓ (up/down) on a focused card — `POST /api/kcards/K-n/move` with `{ col, after | before }`, the same
+  place writes nothing; "+" at the foot of a column — `POST /api/kcards`; a click (or Enter) on a card opens the side panel: fields
+  (`/set`, only the changed ones) and comments (`/comment`); Esc or ✕ closes it, the focus goes back to the card. A refusal — the server's text
+  in an alert line. Local `serve` writes cards with its process token, like questions.
 
 ### Permalink route
 

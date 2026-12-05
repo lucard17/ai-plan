@@ -379,6 +379,8 @@ export function feedParams(query) {
 }
 // body of a question write from the local serve page (plan.mjs), the same whitelist as REST: answer · drop · redirect · reopen
 export const questionBody = (op, b) => ({ answer: B.answer, drop: B.unask, redirect: B.redirect, reopen: B.reopen })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
+// board card writes of the loopback page (aiplan serve): the same body schemas as the REST routes below
+export const kcardBody = (op, b) => ({ add: B.kcardAdd, set: B.kcardSet, move: B.kcardMove, comment: B.kcardComment })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // question list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const QUESTIONS_Q = ["plan", "state", "who", "to", "mine"];
 export function questionsParams(query) {

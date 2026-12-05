@@ -204,7 +204,8 @@
 //                                                       /questions — questions: the tabs "Open" (?state=open) and "Answered and dropped"
 //                                                       (?state=done); answering, changing the answer, reopening from the window — only with the page token,
 //                                                       /pilots — pilots: the tabs "Open" (?state=open) and "Closed" (?state=closed), without writes,
-//                                                       /s/<uuid> — a permanent link (plan, stage, entry, question, pilot) → the current address
+//                                                       /s/<uuid> — a permanent link (plan, stage, entry, question, pilot) → the current address,
+//                                                       /boards — boards, /b/<space>/<key> — a board: moving, adding, editing and commenting cards — only with the page token
 //   aiplan sql "<SQL>"                                   SQL over the base (read-only) + a temporary table state (the fold:
 //                                                       status, start, end, base_start, base_end, slack, critical, effect)
 //   aiplan import <plan.json> [--events f.jsonl] --plan <name> [--shared]   move a plan from JSON: takes all journals of the file (events,
@@ -227,7 +228,7 @@ import * as remote from "./remote.mjs";
 import { sessionAgent } from "./session.mjs";
 import { todayTz, tzDay, tzMinute } from "./tz.mjs";
 import { REMOTE_DENY } from "./authz.mjs";
-import { plansParam } from "./ui/route.mjs";
+import { plansParam, boardAddr, boardQueryOf } from "./ui/route.mjs";
 import { openPgSync } from "./pgsync.mjs";
 import { codeSchemaVersion, migrate as pgMigrate, migrationsIn, schemaVersion as pgSchemaVersion } from "./migrate.mjs";
 // output into a pipe — with a blocking write: commands print and call process.exit() right away, and an async write into a pipe then loses the tail
@@ -2093,7 +2094,7 @@ if (cmd === "serve") {
     // an invisible plan and a missing plan are the same for the page: null (→ 404)
     const found = (fn) => { try { return fn(); } catch (e) { if (e instanceof PlanError && e.code === "not_found") return null; throw e; } };
     if (!flags.shared) {
-        const { feedParams, questionsParams, pilotsParams, questionBody, keyOk, stopOnSignal } = await import("./shared.mjs");
+        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, keyOk, stopOnSignal } = await import("./shared.mjs");
         // Host: only the addresses of this loopback server; a page under a foreign name (DNS rebinding) is not served and does not write
         const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
         const hostOk = (req) => !LOOPBACK || (typeof req.headers.host === "string" && hosts.has(req.headers.host));
@@ -2102,13 +2103,21 @@ if (cmd === "serve") {
         const readJson = (req) => new Promise((done, fail) => { const c = []; let n = 0; req.on("data", (x) => { n += x.length; if (n > 65536) { fail(new PlanError("bad_request", "body larger than 64 KB")); req.destroy(); } else c.push(x); });
             req.on("end", () => { try { done(JSON.parse(Buffer.concat(c).toString("utf8") || "{}")); } catch { fail(new PlanError("bad_request", "body is not JSON")); } }); req.on("error", fail); });
         const CODE = { bad_request: 400, forbidden: 403, not_found: 404, conflict: 409, invalid: 422 };
-        // writes from the page: questions only (an answer and its change, drop, redirect, reopen); the same routes and body allow list as the shared service
+        // writes from the page: questions (an answer and its change, drop, redirect, reopen) and board cards (add, set, move, comment);
+        // the same routes and body allow list as the shared service
         const write = async (req, res, url) => {
             const m = url.pathname.match(/^\/api\/plans\/([^/]+)\/questions\/([^/]+)\/(answer|drop|redirect|reopen)$/);
-            if (!m) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
+            const km = url.pathname.match(/^\/api\/kcards(?:\/(K-\d{1,9})\/(set|move|comment))?$/i);
+            if (!m && !km) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
             if (!writeOk(req)) { res.writeHead(403, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "forbidden", message: "writes only from the page of this aiplan serve" } })); return; }
             try {
                 const dec = (x) => { try { return decodeURIComponent(x); } catch { throw new PlanError("bad_request", "path: broken percent-encoding"); } };
+                if (km) {
+                    const op = km[2] ?? "add", b = kcardBody(op, await readJson(req)), uctx = { actor: ctx.actor, via: "ui" };
+                    core.reloadStore(s);
+                    const r = op === "add" ? core.cardAdd(s, uctx, b.board, b) : op === "set" ? core.cardSet(s, uctx, km[1], b) : op === "move" ? core.cardMove(s, uctx, km[1], b) : core.cardComment(s, uctx, km[1], b.text);
+                    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r)); return;
+                }
                 const n = dec(m[1]), ref = dec(m[2]), uctx = { actor: ctx.actor, via: "ui" };
                 const b = questionBody(m[3], await readJson(req));
                 core.reloadStore(s);
@@ -2184,6 +2193,19 @@ if (cmd === "serve") {
                     const v = found(() => core.outcomesView(s, ctx, { state: new URLSearchParams(oq).get("state") ?? "open" }));
                     return url.pathname === "/goals" ? html(res, v, `/api/outcomes${oq}`) : json(res, v);
                 }
+                // boards: the list, one board by its address (/b/<space…>/<key>, ui/route.mjs boardAddr; filters — boardQueryOf), one card for the panel
+                if (url.pathname === "/api/boards" || url.pathname === "/boards") { const v = core.boardList(s, ctx); return url.pathname === "/boards" ? html(res, v, "/api/boards") : json(res, v); }
+                const bm = url.pathname.match(/^\/b\/(.*?)\/?$/);
+                if (url.pathname === "/api/boards/view" || bm) {
+                    const ba = bm ? boardAddr(bm[1]) : null;
+                    if (ba?.error) throw new PlanError(...ba.error);
+                    const bq = new URLSearchParams(bm ? boardQueryOf(ba.addr, url.searchParams) : url.search);
+                    const v = found(() => core.boardView(s, ctx, bq.get("board"), { assignee: bq.get("assignee") ?? undefined, label: bq.get("label") ?? undefined, overdue: bq.get("overdue") === "1", q: bq.get("q") ?? undefined }));
+                    if (!v) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such board"); return; }
+                    return bm ? html(res, v, `/api/boards/view?${bq}`) : json(res, v);
+                }
+                const kc = url.pathname.match(/^\/api\/kcards\/(K-\d{1,9})$/i);
+                if (kc) { const v = found(() => core.cardShow(s, ctx, kc[1])); return v ? json(res, v) : res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such card"); }
                 if (url.pathname === "/api/all" || url.pathname === "/all") {
                     // ?plans=a,b,c is a set of plans (ui/route.mjs plansParam); a bad one gives 400, as in REST
                     const ps = plansParam(url.searchParams.get("plans"));
