@@ -419,20 +419,20 @@ expect "space ls: all of them" "root/dept/sec2" "$P" space ls
 # boards in the CLI (local base): the board's own columns, K-n cards, rank order, filters, WIP
 expect "board add"           "board root/dept/sprint created" "$P" board add dept/sprint "Sprint" --cols "Backlog,Doing,Done"
 expect "board add: duplicate" "already exists" "$P" board add dept/sprint "Again"
-expect "card add"            "card K-1 added" "$P" card add dept/sprint "First card" --labels bug,ui --due 2999-01-01
-expect "card add: column"    "card K-2 added to root/dept/sprint [local] (doing)" "$P" card add dept/sprint "Second" --col doing
-"$P" card add dept/sprint "Third" >/dev/null
-expect "card move: after"    "card K-3 → backlog" "$P" card move K-3 backlog --before K-1
+expect "kcard add"            "card K-1 added" "$P" kcard add dept/sprint "First card" --labels bug,ui --due 2999-01-01
+expect "kcard add: column"    "card K-2 added to root/dept/sprint [local] (doing)" "$P" kcard add dept/sprint "Second" --col doing
+"$P" kcard add dept/sprint "Third" >/dev/null
+expect "kcard move: after"    "card K-3 → backlog" "$P" kcard move K-3 backlog --before K-1
 expect "board show: order"   "K-3  Third" "$P" board show dept/sprint
 expect "board show: search"  "K-2  Second" "$P" board show dept/sprint --q second
 "$P" board show dept/sprint --label bug | grep -q "K-2" && bad "board show: label filter leaks" || ok "board show: label filter"
-expect "card set"            "card K-1 updated: title, labels" "$P" card set K-1 --title "First!" --add-label urgent
-expect "card comment"        "comment added to K-1 (1)" "$P" card comment K-1 "check the footer"
-expect "card show"           "check the footer" "$P" card show K-1
+expect "kcard set"            "card K-1 updated: title, labels" "$P" kcard set K-1 --title "First!" --add-label urgent
+expect "kcard comment"        "comment added to K-1 (1)" "$P" kcard comment K-1 "check the footer"
+expect "kcard show"           "check the footer" "$P" kcard show K-1
 expect "board col wip"       "updated" "$P" board col wip dept/sprint doing 1
-expect "card move: wip"      "over WIP" "$P" card move K-1 doing
+expect "kcard move: wip"      "over WIP" "$P" kcard move K-1 doing
 expect "board col rm: held"  "holds" "$P" board col rm dept/sprint doing
-expect "card archive"        "card K-1 archived" "$P" card archive K-1
+expect "kcard archive"        "card K-1 archived" "$P" kcard archive K-1
 expect "board ls"            "root/dept/sprint" "$P" board ls
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights
 A1='{"id":"101","email":"me@x.ru","name":"Me","roles":["admin"]}'; A2='{"id":"102","email":"bob2@x.ru","name":"Bob","roles":["support_read"]}'

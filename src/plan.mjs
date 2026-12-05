@@ -15,7 +15,7 @@
 //   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
 //   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
-//   aiplan board ls|show|add|set|col …  ·  card add|show|set|move|comment|archive|restore   boards with their own columns and K-<n> cards (filters, search, WIP; a board is <space>/<key>)
+//   aiplan board ls|show|add|set|col …  ·  kcard add|show|set|move|comment|archive|restore   boards with their own columns and K-<n> cards (filters, search, WIP; a board is <space>/<key>)
 //   aiplan space ls|show|add|grant|revoke|close|open|rename|move|rm …   the tree of spaces above plans (roles reader < DEV < PM < writer < admin; a closed space is seen by those with a role)
 //   aiplan move <plan> <space> --why "…"               move a plan to a space (PM in both, or the plan owner with DEV in the target) · init … --space <addr>
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
@@ -2229,8 +2229,8 @@ if (cmd === "serve") {
     await new Promise(() => {});
 }
 
-// boards and cards: board ls|add|show|set|col … · card add|show|set|move|comment|archive|restore (a board is <space>/<key>, a card is K-<n>)
-if (cmd === "board" || cmd === "card") {
+// boards and cards: board ls|add|show|set|col … · kcard add|show|set|move|comment|archive|restore (a board is <space>/<key>, a card is K-<n>; `card` is the Kaiten mirror)
+if (cmd === "board" || cmd === "kcard") {
     const place = flags.local ? "local" : URL_ ? "remote" : "local";
     if (place === "local" && !LOCAL) die(NO_LOCAL);
     const X = executor(place), tag = PLACE[place].tag, [sub, a1, a2, a3] = pos;
@@ -2238,7 +2238,7 @@ if (cmd === "board" || cmd === "card") {
     const clr = (k) => { const v = str(k); return v === undefined ? undefined : v === "-" ? null : v; };
     const USAGE = cmd === "board"
         ? 'board ls [--archived] · show <board> [--col C] [--assignee P|me] [--label L] [--due-before D] [--overdue] [--q "text"] [--archived] [--json] · add <board> ["<title>"] [--cols "To do,Doing,Done"] · set <board> [--title T] [--archive|--restore] · col add|rename|move|wip|rm <board> …'
-        : 'card add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n|--before K-n] [--stage plan/key] · show K-n · set K-n [--title T] [--body T] [--assignee P] [--due D] [--labels a,b] [--add-label L] [--rm-label L] [--stage plan/key] ("-" clears) · move K-n <col> [--after K-n|--before K-n] · comment K-n "text" · archive|restore K-n';
+        : 'kcard add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n|--before K-n] [--stage plan/key] · show K-n · set K-n [--title T] [--body T] [--assignee P] [--due D] [--labels a,b] [--add-label L] [--rm-label L] [--stage plan/key] ("-" clears) · move K-n <col> [--after K-n|--before K-n] · comment K-n "text" · archive|restore K-n';
     const split = (addr) => { const i = String(addr).lastIndexOf("/"); return i < 0 ? { space: "root", key: addr } : { space: addr.slice(0, i), key: addr.slice(i + 1) }; };
     const show = (v) => {
         console.log(`board ${v.board} [${tag}] — ${v.title}${v.archived ? " (archived)" : ""}`);
