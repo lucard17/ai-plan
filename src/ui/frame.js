@@ -1,6 +1,6 @@
 // ui/frame.js — shared by all screens: constants, dates, links, copying, DOM helpers, the page frame (section rail,
 // section panel, work area, stage panel slot), filters in the address, live refresh without losing state.
-// The page is glued from ui/frame.js, ui/gantt.js, ui/panel.js, ui/lists.js (core.mjs renderPage) — no bundler and no dependencies.
+// The page is glued from ui/frame.js, ui/gantt.js, ui/panel.js, ui/lists.js, ui/boards.js (core.mjs renderPage) — no bundler and no dependencies.
 //
 // Inputs: renderGantt(el, view, state) — the Gantt of a plan and "All plans" (ui/gantt.js); renderHanging / renderDone / renderFeed — lists (ui/lists.js).
 // view = {
@@ -58,6 +58,7 @@
 //   rows: [{ id: "<plan>/Q-<n>", plan, planTitle, n, uid, state: open|answered|dropped, text, options, rec?, cost?, at, items: [{ id, key, title, removed? }],
 //   asker: { actor, via }, to: { key, name, owner? }, mine, routes: [{ at, to, why?, actor, via }], answer?: { text, option?, at, actor, via },
 //   dropped?: { why, at, actor, via }, migrated?, can: { answer, redirect, drop } }] }. Writing — PLAN_WRITE (core.mjs renderPage).
+// renderBoards / renderBoard — "Boards" (ui/boards.js): the REST answers /api/boards and /api/boards/view, tagged with a kind by boardsTag.
 // In the description, effect and reason, URLs and repo!N are links. status: done | observe | progress | plan.
 
 const DAY = 86_400_000;
@@ -283,6 +284,7 @@ const ICON = {
     questions: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM7.8 8a2.2 2.2 0 1 1 3 2c-.6.3-.8.7-.8 1.3v.4M10 14.2v.1",
     pilots: "M8 3h4M8.8 3v5L4.5 15.2A1.2 1.2 0 0 0 5.5 17h9a1.2 1.2 0 0 0 1-1.8L11.2 8V3M6.5 12.5h7",
     goals: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    boards: "M3.5 3.5h4v13h-4zM8 3.5h4v9H8zM12.5 3.5h4v6h-4z",
 };
 const icon = (k) => { const g = s("svg", { width: 20, height: 20, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }); g.append(s("path", { d: ICON[k] })); return g; };
 
@@ -307,6 +309,7 @@ const RAIL = [
     // a goal is not a plan's but above plans: the number of active goals is known only on the goals page itself (other views do not carry it);
     // goal states: active — set and paused (reached and cancelled are not counted)
     { id: "goals", title: T("Goals"), body: secGoals, count: (v) => { const n = v.kind === "outcomes" ? (v.rows ?? []).filter((r) => r.state === "set" || r.state === "paused").length : 0; return n ? { n, cls: "", title: `${T("set and paused: ")}${n}` } : null; } },
+    { id: "boards", title: T("Boards"), body: (view) => h("div", {}, navLink(view, "/boards", false, [tt(T("All boards"), T("kanban boards of the spaces"))])) },
     { id: "feed", title: T("Feed"), body: secFeed },
     { id: "done", title: T("Done"), body: secDone },
 ];
@@ -540,7 +543,7 @@ function closePops(state) {
 // page(view, state, { describe }) → { root, work, stage }; describe() — labels of the current filters for the saved view's name.
 // Without a list of plans (build file) — only the work area.
 function page(view, state, ctx = {}) {
-    const root = h("div", { class: `pg${state.linksHover ? " links-hover" : ""}` }, h("style", {}, CSS + GANTT_CSS + PANEL_CSS + LISTS_CSS));
+    const root = h("div", { class: `pg${state.linksHover ? " links-hover" : ""}` }, h("style", {}, CSS + GANTT_CSS + PANEL_CSS + LISTS_CSS + BOARDS_CSS));
     const work = h("div", { class: "wk" });
     const stage = h("aside", { class: "side", "data-keep": "panel" });
     ctx.describe ??= () => [];
@@ -699,8 +702,9 @@ function mount(container, root, state = {}) {
 function drawView(container, v, state) {
     // a permanent link (/ui/s/<uuid> of the shared service's shell): the view — where to go
     if (v.kind === "redirect") { const u = `${B(v)}${v.href}`; if (typeof SHELL !== "undefined" && SHELL.go) SHELL.go(u); else location.replace(u); return; }
+    v = boardsTag(v);
     state.fresh = !state.drawn;
-    (v.kind === "hanging" ? renderHanging : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : renderGantt)(container, v, state);
+    (v.kind === "boards" ? renderBoards : v.kind === "board" ? renderBoard : v.kind === "hanging" ? renderHanging : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : renderGantt)(container, v, state);
     state.drawn = true; state.fresh = false;
     const d = document.documentElement.dataset; d.draws = String(Number(d.draws ?? 0) + 1);
 }

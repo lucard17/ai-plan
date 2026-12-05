@@ -5624,7 +5624,7 @@ const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c").replace(
 // opts.live: the view address to poll (the page redraws); opts.shell: a shell without data (shared service, a token from the
 // parent window, links under opts.base); without them, a self-contained file
 // the browser part is the ui/ files by screen, glued into one <script> in order (shared code first)
-const UI_FILES = ["i18n.js", "frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js"];
+const UI_FILES = ["i18n.js", "frame.js", "route.mjs", "shell.js", "gantt.js", "panel.js", "lists.js", "boards.js"];
 // the page's libraries are in ui/vendor (source, licenses, sha256, updating: ui/vendor/README.md); the version is in the file name.
 // The server serves only these names (vendorAsset): the string from the request is compared with the list and never gets into a file path
 export const VENDOR = Object.freeze({ marked: "marked-18.1.3.umd.js", purify: "purify-3.4.17.min.js", mermaid: "mermaid-12.3.0.min.js" });
@@ -5699,12 +5699,13 @@ export function renderPage(v, opts = {}) {
     const vendorBoot = `const PLAN_TZ = ${jsonForScript(PLAN_TZ)}, PLAN_LANG = ${jsonForScript(lang)};
 const PLAN_VENDOR = ${jsonForScript(vendorUrl ? { base: vendorUrl, mermaid: VENDOR.mermaid } : null)};
 const PLAN_NONCE = document.currentScript?.nonce ?? "";
-let PLAN_WRITE = null, PLAN_READ = null;
+let PLAN_WRITE = null, PLAN_READ = null, PLAN_GET = null;
 const planPost = async (url, headers, body) => { const r = await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", credentials: "same-origin" });
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };
 // PLAN_READ(plan): the plan view for the stage panel in the "Questions"/"Pilots" windows (a click on a stage link stays in the window):
 // in the shell, GET /api/plans/<plan> with a Bearer from the parent, 401 handled like the view poll (drop the token and request a new one);
-// in local serve, GET /api/p/<plan>; in the build file null (the panel opens as a link to the Gantt)
+// in local serve, GET /api/p/<plan>; in the build file null (the panel opens as a link to the Gantt). PLAN_GET(path): the same read of another
+// /api/… address (a board card for the "Boards" panel): in the shell with the Bearer, in local serve as is, in the build file null
 const planGet = async (url, headers) => { const r = await fetch(url, { headers, cache: "no-store" });
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };`;
     // live updates and drawing are live() from ui/frame.js; here only where to get the view from
@@ -5718,14 +5719,15 @@ const pull = live(document.getElementById("g"), { base: base + "/ui", fetchText:
   if (r.status === 401) { token = null; parent.postMessage({ type: "tool-token-request" }, location.origin); return null; } return r.ok ? r.text() : { failed: r.status }; } });
 addEventListener("message", (e) => { if (e.origin !== location.origin || e.source !== parent || e.data?.type !== "tool-token") return; token = e.data.token; pull(); });
 PLAN_WRITE = async (path, body) => { if (!token) throw new Error("not signed in — refresh the page"); return planPost(base + path, { authorization: "Bearer " + token }, body); };
-PLAN_READ = async (plan) => { if (!token) throw new Error("not signed in — refresh the page");
-  const r = await fetch(base + "/api/plans/" + encodeURIComponent(plan), { headers: { authorization: "Bearer " + token }, cache: "no-store" });
+PLAN_GET = async (path) => { if (!token) throw new Error("not signed in — refresh the page");
+  const r = await fetch(base + path, { headers: { authorization: "Bearer " + token }, cache: "no-store" });
   if (r.status === 401) { token = null; parent.postMessage({ type: "tool-token-request" }, location.origin); throw new Error("not signed in — refresh the page"); }
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };
+PLAN_READ = (plan) => PLAN_GET("/api/plans/" + encodeURIComponent(plan));
 parent.postMessage({ type: "tool-token-request" }, location.origin);`
         : liveUrl
         ? `${opts.write ? `PLAN_WRITE = (path, body) => planPost(path, { "x-plan-write": ${jsonForScript(String(opts.write))} }, body);
-` : ""}PLAN_READ = (plan) => planGet("/api/p/" + encodeURIComponent(plan));
+` : ""}PLAN_READ = (plan) => planGet("/api/p/" + encodeURIComponent(plan)); PLAN_GET = (path) => planGet(path);
 live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-store" }); return r.ok ? r.text() : null; } });`
         : `renderGantt(document.getElementById("g"), ${jsonForScript(v)});`;
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -6944,7 +6946,7 @@ export function boardView(s, ctx, addr, f = {}) {
         const txt = new Map(); for (const r of s.db.prepare("select k.n, c.text from kcard_comments c join kcards k on k.uid = c.kcard_uid where k.board_uid = ?").all(b.uid)) txt.set(r.n, `${txt.get(r.n) ?? ""} ${r.text}`);
         cards = cards.filter((c) => `${c.key} ${c.title} ${c.body ?? ""} ${txt.get(c.n) ?? ""}`.toLowerCase().includes(q));
     }
-    if (f.assignee) { const a = f.assignee === "me" ? me : String(f.assignee); cards = cards.filter((c) => c.assignee === a); }
+    if (f.assignee) { const a = f.assignee === "me" ? me : String(f.assignee); cards = cards.filter((c) => a != null && c.assignee === a); } // "me" without an account — nobody's cards, not the unassigned ones
     if (f.label) cards = cards.filter((c) => c.labels.includes(String(f.label)));
     if (f.dueBefore) cards = cards.filter((c) => c.due && c.due < String(f.dueBefore));
     if (f.overdue) cards = cards.filter((c) => c.due && c.due < today);

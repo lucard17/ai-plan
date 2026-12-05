@@ -123,6 +123,11 @@
 //   node browser.mjs <base> goalunitsrights <path> <G-units>  rights on units in the gateway shell: a non-owner sees the "remaining"
 //                                                                list, but there is no "skip"/"return".
 //                                                                Checks are named "goal units ui: (shell) …"
+//   node browser.mjs <base> boards <path of a board>       "Boards" on the loopback page (ui/boards.js): /boards, the board's columns, ranks, WIP,
+//                                                                overdue, labels; Alt+arrows (the same place writes no mark), drag and drop, "+", the side
+//                                                                panel (edit, comment, a refusal), Esc and the focus, filters; harmful text is text
+//   node browser.mjs <base> boardsshell <path of a board>  the same board in the gateway shell (gate.mjs): a move through the gateway, the panel
+//                                                                reads through PLAN_GET, links under the prefix. Checks are named "boards ui: …"
 //   node browser.mjs <base> csp <clean|blocked|exec> <path>…harmful markdown (md-csp.md) on the pages: requests are intercepted (Fetch), none
 //                                                                goes out; javascript: links are clicked. clean: XSS did not run, zero CSP
 //                                                                violations; blocked (a copy without DOMPurify): did not run, CSP refused (script-src
@@ -1934,6 +1939,99 @@ try {
             gu: [...(c?.querySelectorAll('[data-gu]') ?? [])].map((x) => x.dataset.gu), txt: c?.textContent ?? "" }; })()`);
         rg.gu.join() === "u-1,u-2" && rg.txt.includes("remaining 3:") && rg.acts.every((a) => !/^(skip|unskip)/.test(a)) && !/\bskip\b/i.test(rg.txt) && !rg.txt.includes("Restore") ? ok(`goal units ui: (shell) ${gU} without ownership — "remaining" is visible (${rg.gu.join(", ")}), no "skip"/"restore"`) : bad(`goal units ui: (shell) rights on units of ${gU} — ${JSON.stringify(rg)?.slice(0, 300)}`);
         if (errors.length) bad(`goal units ui: (shell) page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok("goal units ui: (shell) no page errors and no CSP violations");
+    } else if (mode === "boards" || mode === "boardsshell") {
+        // "Boards" (ui/boards.js): boards = the loopback page (its process token writes cards), boardsshell = the gateway shell (gate.mjs, the Bearer
+        // over postMessage, PLAN_GET for the panel). A board with the fixture of plan.test.sh; harmful text in a title and a comment stays text
+        const [path] = args, shell = mode === "boardsshell", P = shell ? "boards ui: (shell)" : "boards ui:";
+        const D = shell ? "document.querySelector('iframe')?.contentDocument" : "document";
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
+        const nav = async (p) => { await page("Page.navigate", { url: "about:blank" }); await sleep(100); errors.length = 0;
+            await page("Page.navigate", { url: shell ? `${base}/?path=${encodeURIComponent(p)}` : base + p }); await until(`!!${D}?.querySelector('.pg .wk h1')`, 10000); await sleep(300); };
+        // the card's journal from the server (the place marks): the loopback page reads its own /api, the shell — through the gateway with its token
+        const places = (k) => evalJs(`fetch('${shell ? "/api/tools/plan" : ""}/api/kcards/${k}', ${shell ? "{ headers: { authorization: 'Bearer test' } }" : "{}"}).then((r) => r.json()).then((v) => v.history.filter((m) => m.ev === 'place').length)`);
+        const col = (c) => `[...(${D}?.querySelectorAll('.kl[data-col="${c}"] .kc') ?? [])].map((x) => x.dataset.k).join()`;
+        const cols = async () => evalJs(`Object.fromEntries([...${D}.querySelectorAll('.kl')].map((l) => [l.dataset.col, [...l.querySelectorAll('.kc')].map((x) => x.dataset.k).join()]))`);
+        const key = (k, name) => evalJs(`(() => { const el = ${D}.querySelector('.kc[data-k="${k}"]'); el.focus();
+            el.dispatchEvent(new (${D}.defaultView.KeyboardEvent)('keydown', { key: '${name}', altKey: true, bubbles: true, cancelable: true })); })()`);
+        const typeIn = (sel, v) => evalJs(`(() => { const n = ${D}.querySelector(${JSON.stringify(sel)}); n.value = ${JSON.stringify(v)}; n.dispatchEvent(new (${D}.defaultView.Event)('input', { bubbles: true })); })()`);
+        const click = (sel) => evalJs(`${D}.querySelector(${JSON.stringify(sel)}).click()`);
+        const cardText = (k) => `(${D}?.querySelector('.kc[data-k="${k}"]')?.textContent ?? '')`;
+        if (!shell) {
+            await nav("/boards");
+            const bl = await evalJs(`(() => { const a = ${D}.querySelector('.kbr'); return { href: a?.getAttribute('href'), text: a?.textContent, imgs: ${D}.querySelectorAll('.wk img').length }; })()`);
+            bl.href === "/b/root/dept/sprint" && bl.text.includes("<img src=x onerror=window.__xss=1>") && !bl.imgs ? ok(`${P} /boards — the board is a link to its page, a harmful title is text`) : bad(`${P} /boards — ${JSON.stringify(bl)}`);
+        }
+        await nav(path);
+        const c0 = await cols();
+        const k1 = shell ? null : await evalJs(`(() => { const el = ${D}.querySelector('.kc[data-k="K-1"]'); return { late: el.classList.contains('late'), labels: [...el.querySelectorAll('.klb')].map((x) => x.textContent).join(), text: el.textContent,
+            imgs: ${D}.querySelectorAll('.wk img').length, wip: ${D}.querySelector('.kcol[data-col="doing"] .kn')?.textContent, h1: ${D}.querySelector('h1').textContent }; })()`);
+        if (shell) Object.keys(c0).join() === "backlog,doing,done" && c0.backlog === "K-3" && c0.doing === "K-2" ? ok(`${P} the board through the gateway: columns and cards`) : bad(`${P} columns — ${JSON.stringify(c0)} ${errors[0] ?? ""}`);
+        else Object.keys(c0).join() === "backlog,doing,done" && c0.backlog === "K-1,K-3" && c0.doing === "K-2" && !c0.done && k1.late && k1.labels === "bug,ui" && k1.text.includes("💬 1")
+            && k1.text.includes("<img src=x onerror=window.__xss=2>") && k1.h1.includes("<img") && !k1.imgs && k1.wip === "1/1"
+            ? ok(`${P} columns in order, cards by rank, overdue, labels, comment count, WIP "1/1"; harmful titles are text`) : bad(`${P} the board — ${JSON.stringify({ c0, k1 })} ${errors[0] ?? ""}`);
+        if (shell) {
+            const out = await evalJs(`[...${D}.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((x) => !x.startsWith('/api/tools/plan/ui'))`);
+            !out.length ? ok(`${P} the page's links are under the prefix`) : bad(`${P} links outside the prefix — ${out.join(" ")}`);
+            const p0 = await places("K-3");
+            await key("K-3", "ArrowRight");
+            (await until(`${col("doing")} === 'K-3,K-2'`, 8000)) && (await places("K-3")) === p0 + 1 ? ok(`${P} Alt+→ — a move through the gateway, one place mark`) : bad(`${P} Alt+→ — ${JSON.stringify(await cols())} ${await evalJs(`${D}.querySelector('.kerr')?.textContent ?? ''`)}`);
+            (await until(`!!${D}.querySelector('.kcol.over[data-col="doing"]')`, 3000)) ? ok(`${P} the column over its WIP limit is marked`) : bad(`${P} no WIP overflow mark`);
+            await click('.kc[data-k="K-2"]');
+            (await until(`!!${D}.querySelector('.side.open #kf-title')`, 8000)) ? ok(`${P} the card panel reads the card through the gateway (PLAN_GET)`) : bad(`${P} the panel — ${await evalJs(`${D}.querySelector('.side')?.textContent ?? ''`)}`);
+        } else {
+            // the keyboard: on the top/bottom edge Alt+↑/↓ writes nothing; Alt+↑ lifts K-3 above K-1 (one place mark), the focus stays on the card
+            await key("K-1", "ArrowUp"); await key("K-3", "ArrowDown"); await sleep(800);
+            (await places("K-1")) === 1 && (await places("K-3")) === 1 ? ok(`${P} Alt+↑ on the top card and Alt+↓ on the bottom one write nothing`) : bad(`${P} a move to the same place wrote a mark`);
+            await key("K-3", "ArrowUp");
+            (await until(`${col("backlog")} === 'K-3,K-1'`, 8000)) && (await places("K-3")) === 2 ? ok(`${P} Alt+↑ — K-3 above K-1, one place mark`) : bad(`${P} Alt+↑ — ${JSON.stringify(await cols())}`);
+            (await until(`${D}.activeElement?.dataset?.k === 'K-3'`, 3000)) ? ok(`${P} the focus stays on the moved card`) : bad(`${P} the focus is on ${await evalJs(`${D}.activeElement?.outerHTML?.slice(0, 80)`)}`);
+            await key("K-1", "ArrowRight");
+            (await until(`${col("doing")} === 'K-2,K-1' && ${D}.querySelector('.kcol[data-col="doing"] .kn').textContent === '2/1' && !!${D}.querySelector('.kcol.over[data-col="doing"]')`, 8000))
+                ? ok(`${P} Alt+→ — K-1 to the neighbouring column; over the WIP limit — "2/1", marked`) : bad(`${P} Alt+→ — ${JSON.stringify(await cols())}`);
+            // the mouse: K-2 into the empty "done", K-3 above K-2 (the drop place by the middles of the cards); the events are synthetic, the handlers are the page's
+            const drag = (k, c, at) => evalJs(`(() => { const d = ${D}, W = d.defaultView, src = d.querySelector('.kc[data-k="${k}"]'), list = d.querySelector('.kl[data-col="${c}"]'), dt = new W.DataTransfer();
+                const t = ${at ? `d.querySelector('.kc[data-k="${at}"]').getBoundingClientRect()` : "list.getBoundingClientRect()"}, o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: t.left + 5, clientY: t.top + 2 };
+                src.dispatchEvent(new W.DragEvent('dragstart', o)); list.dispatchEvent(new W.DragEvent('dragover', o)); list.dispatchEvent(new W.DragEvent('drop', o)); src.dispatchEvent(new W.DragEvent('dragend', o)); })()`);
+            await drag("K-2", "done");
+            (await until(`${col("done")} === 'K-2'`, 8000)) && (await places("K-2")) === 2 ? ok(`${P} drag — K-2 into the empty column, one place mark`) : bad(`${P} drag into done — ${JSON.stringify(await cols())}`);
+            await drag("K-3", "done", "K-2");
+            (await until(`${col("done")} === 'K-3,K-2'`, 8000)) ? ok(`${P} drag — K-3 above K-2 (before)`) : bad(`${P} drag above — ${JSON.stringify(await cols())}`);
+            // "+" at the foot of a column: Enter adds (a harmful title stays text), Esc closes the field
+            await click('.kcol[data-col="backlog"] button[data-act="add-open"]');
+            (await until(`${D}.activeElement === ${D}.querySelector('.kaddf input')`, 3000)) ? ok(`${P} "+" opens the title field, focused`) : bad(`${P} "+" — no focused field`);
+            await typeIn(".kaddf input", "Added <img src=x onerror=window.__xss=4>");
+            await evalJs(`${D}.querySelector('.kaddf input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+            (await until(`[...${D}.querySelectorAll('.kl[data-col="backlog"] .kc .kt')].some((x) => x.textContent === 'Added <img src=x onerror=window.__xss=4>')`, 8000)) ? ok(`${P} "+" — the card is added to its column, the title as text`) : bad(`${P} "+" — ${JSON.stringify(await cols())}`);
+            await until(`${D}.activeElement === ${D}.querySelector('.kaddf input') && ${D}.querySelector('.kaddf input').value === ''`, 3000);
+            await evalJs(`${D}.querySelector('.kaddf input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+            (await until(`!${D}.querySelector('.kaddf')`, 3000)) ? ok(`${P} Esc closes the title field`) : bad(`${P} Esc — the field is still open`);
+            // the panel: the comment as text, a field edit, a comment, a refusal with the server's text, Esc → the focus back on the card
+            await click('.kc[data-k="K-1"]');
+            (await until(`(${D}.querySelector('.side.open .kct')?.textContent ?? '') === '<img src=x onerror=window.__xss=3>' && !${D}.querySelector('.side img')`, 8000)) ? ok(`${P} the card panel — a harmful comment is text`) : bad(`${P} the panel — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 200) ?? ''`)}`);
+            (await evalJs(`${D}.activeElement === ${D}.querySelector('.side .ph .x')`)) ? ok(`${P} the panel takes the focus (✕)`) : bad(`${P} the focus after opening — ${await evalJs(`${D}.activeElement?.outerHTML?.slice(0, 80)`)}`);
+            await typeIn("#kf-title", "Renamed <b>x</b>"); await click('.side button[data-act="save"]');
+            (await until(`${D}.querySelector('.kc[data-k="K-1"] .kt')?.textContent === 'Renamed <b>x</b>'`, 8000)) ? ok(`${P} a title edit from the panel`) : bad(`${P} the edit — ${await evalJs(`${D}.querySelector('.side .kerr')?.textContent ?? ''`)}`);
+            await typeIn("#kf-comment", "a comment from the page"); await click('.side button[data-act="comment"]');
+            (await until(`[...${D}.querySelectorAll('.side .kct')].some((x) => x.textContent === 'a comment from the page') && ${cardText("K-1")}.includes('💬 2')`, 8000)) ? ok(`${P} a comment from the panel, the count on the card`) : bad(`${P} the comment — ${await evalJs(`${D}.querySelector('.side .kerr')?.textContent ?? ''`)}`);
+            await typeIn("#kf-assignee", "nobody-here"); await click('.side button[data-act="save"]');
+            (await until(`/no person/.test(${D}.querySelector('.side .kerr[role=alert]')?.textContent ?? '')`, 8000)) && (await evalJs(`!!${D}.querySelector('.kb .kc')`)) ? ok(`${P} a refused write — the server's text in the panel, the board stays`) : bad(`${P} the refusal — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 300) ?? ''`)}`);
+            await evalJs(`${D}.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+            (await until(`!${D}.querySelector('.side.open') && ${D}.activeElement?.dataset?.k === 'K-1'`, 3000)) ? ok(`${P} Esc closes the panel, the focus is back on the card`) : bad(`${P} Esc — ${await evalJs(`${D}.activeElement?.outerHTML?.slice(0, 80)`)}`);
+            // filters in the address: the server filters, the bar shows them
+            for (const [q, want] of [["?label=bug", "K-1"], ["?q=renamed", "K-1"], ["?overdue=1", "K-1"], ["?assignee=me", ""]]) {
+                await nav(path + q);
+                const got = Object.values(await cols()).filter(Boolean).join();
+                got === want ? ok(`${P} filter ${q} — ${want || "no cards"}`) : bad(`${P} filter ${q} — ${got}`);
+            }
+            (await evalJs(`${D}.querySelector('select[data-f="assignee"]').value`)) === "me" ? ok(`${P} the bar shows the filter from the address`) : bad(`${P} the bar does not show assignee=me`);
+            await nav(path); await typeIn('.ksr input[type=search]', 'third');
+            await evalJs(`${D}.querySelector('.ksr input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+            (await until(`location.search === '?q=third'`, 5000)) && (await until(`!!document.querySelector('.kb') && ${col("done")} === 'K-3'`, 8000))
+                ? ok(`${P} search from the bar — Enter puts it into the address, the server filters`) : bad(`${P} search from the bar — ${await evalJs("location.search")} ${JSON.stringify(await cols())}`);
+        }
+        const xss = await evalJs(`${D}.defaultView.__xss ?? null`);
+        xss === null ? ok(`${P} harmful markup did not run`) : bad(`${P} ran — ${xss}`);
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "csp") {
         const [want, ...paths] = args;
         const origin = base.startsWith("file:") ? null : new URL(base).origin;

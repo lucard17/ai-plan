@@ -50,6 +50,21 @@ export function pilotsQueryOf(query) {
     q.set("state", "all");
     return `?${q.toString()}`;
 }
+// a board address in a page path (/b/<space…>/<key>): 1…8 segments of lowercase Latin letters, digits and dashes, each up to 40 characters
+// (the core's space and board keys); taken raw, without decoding: nothing else (a dot, a percent sign, an empty segment) gets into the view address
+export const BOARD_ADDR_RE = /^[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40}){0,7}$/;
+export const boardAddr = (x) => (typeof x === "string" && BOARD_ADDR_RE.test(x) ? { addr: x }
+    : { error: ["invalid", "board address: <space>/<key>, segments of a-z 0-9 -, up to 8"] });
+// board page filters (?q=&assignee=&label=&overdue=1) → /api/boards/view query: the board and only well-formed filters (the meaning is boardView's)
+export function boardQueryOf(addr, query) {
+    const q = new URLSearchParams({ board: addr });
+    const put = (k, v, ok) => { if (v != null && v !== "" && ok(v)) q.set(k, v); };
+    put("q", query.get("q"), (v) => v.length <= 200);
+    put("assignee", query.get("assignee"), (v) => /^[\w.~-]{1,64}$/.test(v));
+    put("label", query.get("label"), (v) => /^[^\s,][^,]{0,29}$/.test(v));
+    put("overdue", query.get("overdue"), (v) => v === "1");
+    return `?${q.toString()}`;
+}
 // the "All plans" set (?plans=a,b,c): names separated by commas, no repeats, at most PLANS_MAX → array | null (no parameter or empty) |
 // { error } (not a plan name, or too many). Invisible and missing names are dropped by the core (allView), as if they were not there
 export const PLANS_MAX = 50;
@@ -78,6 +93,9 @@ export function shellRoute(path, query, vocab) {
     if (/^\/questions\/?$/.test(p)) return { title: "Questions", live: `/api/questions${questionsQueryOf(query)}` };
     if (/^\/pilots\/?$/.test(p)) return { title: "Pilots", live: `/api/pilots${pilotsQueryOf(query)}` };
     if (/^\/goals\/?$/.test(p)) return { title: "Goals", live: "/api/outcomes?state=all" }; // the page picks the tab (open | closed), both tabs need the counters
+    if (/^\/boards\/?$/.test(p)) return { title: "Boards", live: "/api/boards" };
+    const bm = p.match(/^\/b\/(.*?)\/?$/);
+    if (bm) { const r = boardAddr(bm[1]); return r.error ? r : { title: "Board", live: `/api/boards/view${boardQueryOf(r.addr, query)}` }; }
     // a permanent link inside the shell: the page address — with a token through /api/link (redirect view)
     const sl = p.match(/^\/s\/([^/]+)\/?$/);
     if (sl && UUID_RE.test(sl[1])) return { title: "Link", live: `/api/link/${sl[1].toLowerCase()}` };
