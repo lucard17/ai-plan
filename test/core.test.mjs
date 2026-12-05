@@ -3590,6 +3590,14 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "reader", "spaces: a narrower grant overrides a wider one, down as well");
     SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "PM", why: "pm" });
     assert.equal(SP.spaceShow(k, dev, "nest/kid").role, "PM", "spaces: re-granting the child changes the role there");
+    // a PM fixes the events of others in their space, DEV does not (authorizeFix gets the space role)
+    initPlan(k, adm, { name: "fxp", title: "F" }); upsertTrack(k, adm, "fxp", { key: "T", title: "T" }); addItem(k, adm, "fxp", { key: "s", track: "T", title: "S", dur: 1 });
+    addEvent(k, adm, "fxp", "s", { ev: "start" }); SP.planMoveSpace(k, adm, "fxp", "nest/kid", { why: "x" });
+    const evUid = k.db.prepare("select uid from events where plan = 'fxp' limit 1").get().uid;
+    SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "DEV", why: "dev here" });
+    assert.throws(() => SP.fixEvent(k, dev, "fxp", "s", evUid, { ev: "annul", why: "x" }), code("forbidden"), "spaces: DEV does not fix someone else's event");
+    SP.spaceGrant(k, adm, "nest/kid", { person: "sdev", role: "PM", why: "pm here" });
+    assert.ok(SP.fixEvent(k, dev, "fxp", "s", evUid, { ev: "annul", why: "mistake" }), "spaces: PM fixes someone else's event");
     // a dependency of a plan on a stage in a closed space readers of the source cannot see is refused (like on a private plan); inside the same closed space it is fine
     for (const n of ["dp_open", "dp_closed", "dp_closed2"]) { initPlan(k, adm, { name: n, title: n }); upsertTrack(k, adm, n, { key: "T", title: "T" }); addItem(k, adm, n, { key: "s", track: "T", title: "S", dur: 1 }); }
     SP.planMoveSpace(k, adm, "dp_closed", "deep/leaf", { why: "x" }); SP.planMoveSpace(k, adm, "dp_closed2", "deep/leaf", { why: "x" });

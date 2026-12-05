@@ -120,6 +120,14 @@ One protocol for all agent sessions. They write in parallel and from different m
    "⚠️ none" in the Kaiten column — create a card. A program is finished — `aiplan close <plan> --why "<how it ended, where the result
    is>"` (open stages first `done`/`drop`; `--force` — only an abandoned one, and that goes in `--why`); work came back — `aiplan reopen`.
 
+## Spaces and boards for agents
+
+- A plan lives in a space (`aiplan space ls`, `aiplan init … --space team`, `aiplan move <plan> <space> --why "…"`). Your role in the space is shown
+  by `space show`; a refusal names the missing right ("needs the space role with …"). A space you cannot see is "not found", not "forbidden".
+- Work items that are looser than a plan stage go on a board: `aiplan board show team/main`, `aiplan kcard add team/main "title" --assignee <person> --due 2026-12-31`,
+  `aiplan kcard move K-3 doing`, `aiplan kcard comment K-3 "…"`. A card is `K-<n>`; `card` is the Kaiten mirror, not this. `DEV` writes cards.
+- Everything an agent writes is recorded as the agent's mark (`via`, `actor_agent`), like stage events.
+
 ## Stage context — the reader is not in the session
 
 An owner runs many parallel sessions; a stage is read without their context. A jargon label ("the cleanup slot of the batch", "the

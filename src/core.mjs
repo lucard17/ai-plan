@@ -5285,8 +5285,10 @@ function insertFix(db, plan, f, who, { recordedAt = f.recorded_at ?? new Date().
 }
 // rights to a fix are in authz.mjs: the event's author (the event's actor_user_id, for an agent its owner) or the plan owner;
 // a plan without an owner: everyone; locally without an actor: everyone (authorize(null) is null); the chat bridge gets no fixes (BRIDGE_ROUTES)
-const authorizeFix = (ctx, plan, eventActor) => {
-    const err = authorize(ctx.actor, "fix-event", plan, { eventActor });
+// the role of the plan's space goes in as spaceRole (a PM may fix the events of others); no actor: not asked
+const spaceRoleOf = (s, ctx, row) => (ctx.actor && row ? roleIn(spaceModel(s, ctx), ctx.actor, row.space_uid) : undefined);
+const authorizeFix = (s, ctx, plan, eventActor) => {
+    const err = authorize(ctx.actor, "fix-event", plan, { eventActor, spaceRole: spaceRoleOf(s, ctx, plan) });
     if (err) fail("forbidden", err);
 };
 // the "fix" right for views (the stage panel): the same authorize as for the write (fixEventTx), but without the future exception, only a flag
@@ -5294,7 +5296,8 @@ const authorizeFix = (ctx, plan, eventActor) => {
 const fixRightOf = (s, ctx, name) => {
     const row = planRow(s, name);
     if (!row || row.mirror_of || closedOf(s, name)) return () => false;
-    return (e) => !authorize(ctx?.actor, "fix-event", row, { eventActor: e.actor_user_id });
+    const spaceRole = spaceRoleOf(s, ctx ?? { actor: null }, row);
+    return (e) => !authorize(ctx?.actor, "fix-event", row, { eventActor: e.actor_user_id, spaceRole });
 };
 function fixEventTx(s, ctx, name, key, eventUid, { ev, at, why } = {}) {
     if (!EVENT_FIXES.has(ev)) fail("bad_request", `fix is ${[...EVENT_FIXES].join("|")}, not ${String(ev).slice(0, 40)}`);
@@ -5305,7 +5308,7 @@ function fixEventTx(s, ctx, name, key, eventUid, { ev, at, why } = {}) {
     // a removed stage is not in plan.items → need has already refused with not_found
     const e0 = s.db.prepare("select id, uid, ev, at, item_uid, actor_user_id from events where uid = ? and plan_uid = (select uid from plans where name = ?)").get(typeof eventUid === "string" ? eventUid : "", name);
     if (!e0 || e0.item_uid !== item.uid) fail("not_found", `no event ${String(eventUid).slice(0, 64)} at stage ${name}/${k}`);
-    authorizeFix(ctx, planRow(s, name), e0.actor_user_id);   // planRow, not plan from loadPlan: the view has no owner_user_id/visibility
+    authorizeFix(s, ctx, planRow(s, name), e0.actor_user_id);   // planRow, not plan from loadPlan: the view has no owner_user_id/visibility
     const whyOk = npText("fix --why", why);   // the reason is required (the column is not null, as for drop/shift)
     const before = s.db.prepare("select ev, at_new from event_fixes where event_uid = ? order by id").all(e0.uid);
     const state = foldFixes(e0, before);
