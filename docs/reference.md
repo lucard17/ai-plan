@@ -1111,8 +1111,12 @@ baseline or the "remaining" date has passed, and there are no writes on the stag
 - **A question without a stage** — a row of its own: id → the "Questions" window at its card, "plan question" on the right.
 - **A pilot** — a pilot row: id → the "Pilots" window at its card, stage → Gantt, where, coverage, criterion, "remaining", the next check
   (overdue — red, none — "waits for a decision").
+- **"who"** — a column on every row: the stage assignee (`who` of the row) by name from the view's `people`, otherwise the key; "—" without one
+  (a question without a stage, a goal, a card).
 
-No filters and no writes; empty — "nothing is hanging".
+The only filter is "who" (`?who=<key>`): one assignee's rows, the select offers only the assignees present in the rows. The page filters what it
+already has — the view address stays `/api/hanging`; a malformed key (`hangingWhoOf` in `route.mjs`) or one not among the rows is dropped from the
+address. No writes; empty — "nothing is hanging".
 
 ### Plan Gantt
 

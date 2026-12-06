@@ -50,6 +50,13 @@ export function pilotsQueryOf(query) {
     q.set("state", "all");
     return `?${q.toString()}`;
 }
+// "Hanging" page filter (?who=<person key>): the page filters the rows it already has (the view is the same /api/hanging, the parameter
+// does not go to the server); a well-formed key or null — an unknown one (not among the rows) is dropped by the page
+export const PERSON_KEY_RE = /^[\w.~-]{1,64}$/;
+export function hangingWhoOf(query) {
+    const v = query.get("who");
+    return v != null && PERSON_KEY_RE.test(v) ? v : null;
+}
 // a board address in a page path (/b/<space…>/<key>): 1…8 segments of lowercase Latin letters, digits and dashes, each up to 40 characters
 // (the core's space and board keys); taken raw, without decoding: nothing else (a dot, a percent sign, an empty segment) gets into the view address
 export const BOARD_ADDR_RE = /^[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40}){0,7}$/;
@@ -99,7 +106,7 @@ export function shellRoute(path, query, vocab) {
     // a permanent link inside the shell: the page address — with a token through /api/link (redirect view)
     const sl = p.match(/^\/s\/([^/]+)\/?$/);
     if (sl && UUID_RE.test(sl[1])) return { title: "Link", live: `/api/link/${sl[1].toLowerCase()}` };
-    if (/^\/hanging\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" };
+    if (/^\/hanging\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" }; // ?who= is the page's own filter (hangingWhoOf)
     if (p === "/") return { title: "For me", live: "/api/for-me" };
     return null;
 }

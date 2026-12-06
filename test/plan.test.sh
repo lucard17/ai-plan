@@ -2997,6 +2997,21 @@ if [ "$have_browser" = 1 ]; then
     ready "$psport" "$pspid" "serve program state" && browser "http://127.0.0.1:$psport" progstate ps "alpha|$PSE" a "finish the rollout" ps/P-1 ps/Q-1 11
     kill "$pspid" 2>/dev/null; wait "$pspid" 2>/dev/null
 fi
+# page: "Hanging" — the "who" column (the assignee by name, "—" without one) and the ?who= filter (one person's rows, in the address; an unknown or
+# malformed key is dropped); a harmful person name stays text. Checks "hangwho ui: …"
+if [ "$have_browser" = 1 ]; then
+    HWD="$(newdb hangwho)"; hwq() { PLAN_DB="$HWD" "$P" "$@"; }
+    HWE="<img src=x onerror=window.__xss=1>"
+    hwq person ann "Ann Lee" >/dev/null; hwq person eve "$HWE" >/dev/null
+    hwq init hw "Hanging who" >/dev/null; hwq track A "Track" --plan hw >/dev/null
+    hwq add a A "ann one" 2 --plan hw --who ann >/dev/null; hwq add b A "ann two" 2 --plan hw --who ann >/dev/null
+    hwq add e A "eve one" 2 --plan hw --who eve >/dev/null; hwq add n A "nobody's" 1 --plan hw >/dev/null
+    for k in a b e; do hwq start "hw/$k" --at 2026-01-05 >/dev/null; done
+    hwq ask hw/n "a question without an assignee: yes or no? I recommend yes" >/dev/null 2>&1
+    hwport=$(freeport); PLAN_DB="$HWD" "$P" serve --port "$hwport" >/dev/null 2>"$T/hwserve.err" & hwpid=$!
+    ready "$hwport" "$hwpid" "serve hanging who" && browser "http://127.0.0.1:$hwport" hangwho ann "Ann Lee" eve "$HWE"
+    kill "$hwpid" 2>/dev/null; wait "$hwpid" 2>/dev/null
+fi
 # ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
 # stage under observation, Hanging (nearest check on top, overdue), feed (--kind pilot), permanent link, transfer; the Pilots window
 PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }

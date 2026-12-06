@@ -5,7 +5,7 @@ const LISTS_CSS = `
 .pg .hang{overflow:auto;flex:1 1 auto}
 .pg .hang h3{color:var(--hi);font-size:15px;margin:16px 0 6px} .pg .hang h3 small{color:var(--muted);font-weight:400;margin-left:8px}
 .pg .hang table{border-collapse:collapse;width:100%} .pg .hang td{border-top:1px solid var(--line);padding:7px 10px;vertical-align:top}
-.pg .hang td.p{color:var(--muted);white-space:nowrap;width:1%} .pg .hang td.d{color:var(--muted);white-space:nowrap;width:1%}
+.pg .hang td.p{color:var(--muted);white-space:nowrap;width:1%} .pg .hang td.w{color:var(--soft);white-space:nowrap;width:1%;max-width:14em;overflow:hidden;text-overflow:ellipsis} .pg .hang td.w.none{color:var(--faint)} .pg .hang td.d{color:var(--muted);white-space:nowrap;width:1%}
 .pg .hang .why{color:var(--soft)} .pg .hang .note{color:var(--muted);font-size:12.5px;margin-top:3px} .pg .hang a{color:color-mix(in oklab, #93c5fd 70%, var(--text))}
 .pg .tip a,.pg .hang a{text-decoration:none}
 .pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px}
@@ -84,10 +84,23 @@ const LISTS_CSS = `
 .pg .qc.gc .gsh{color:var(--soft)} .pg .qc.gc .gsh b{color:color-mix(in oklab, #f59e0b 70%, var(--text))}
 `;
 
+// "who" — the stage assignee (row who: a person or an agent key), by name from view.people, otherwise the key, "—" without one (a plan question);
+// the filter ?who=<key> keeps one assignee's rows: options — the assignees present in the rows, an unknown or malformed key is dropped (route.mjs hangingWhoOf)
 export function renderHanging(container, view, state = {}) {
+    readFilters(state);
+    const f = state.filter;
+    const all = view.rows ?? [];
+    const people = new Map((view.people ?? []).map((p) => [p.key, p.name]));
+    const whoName = (k) => (k == null ? "—" : people.get(k) || k);
+    const whos = [...new Set(all.map((r) => r.who).filter((k) => k != null))].sort((a, b) => whoName(a).localeCompare(whoName(b)) || a.localeCompare(b));
+    if (f.who != null && !(hangingWhoOf(new URLSearchParams({ who: f.who })) && whos.includes(f.who))) { f.who = null; writeFilters(state); }
+    const rows = f.who ? all.filter((r) => r.who === f.who) : all;
     const { root, work } = page(view, state);
-    const rows = view.rows ?? [];
     work.append(h("div", { class: "top" }, h("h1", {}, T("What is hanging")), h("span", { class: "m" }, `${T("as of ")}${fmtS(view.today)}${T(" · across all plans · ")}${rows.length}${T(" stages · a stage opens on the Gantt of its plan")}`)));
+    if (whos.length) work.append(h("div", { class: "ctl" }, h("label", {}, T("who"),
+        h("select", { "data-f": "who", onchange: (ev) => { f.who = ev.target.value || null; writeFilters(state); renderHanging(container, view, state); } },
+            ...[[null, T("all")], ...whos.map((k) => [k, whoName(k)])].map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.who ?? "") ? "" : null }, t))))));
+    const whoTd = (r) => h("td", { class: `w${r.who == null ? " none" : ""}`, "data-who": r.who ?? "", title: r.who ?? "" }, whoName(r.who));
     const box = h("div", { class: "hang", "data-keep": "list" });
     for (const [k, title, hint] of HANG_KINDS) {
         const own = rows.filter((r) => r.kind === k);
@@ -110,6 +123,7 @@ export function renderHanging(container, view, state = {}) {
                         r.rollout?.target != null && rolloutText(r.rollout) ? h("div", { class: "note roline" }, ...rolloutNodes(r.rollout)) : null,
                         pl.criterion ? h("div", { class: "note" }, T("criterion: "), mdInline(pl.criterion, view, null, 220)) : null,
                         r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null),
+                    whoTd(r),
                     h("td", { class: "d" }, pilotBadge(pl), pl.next && !pl.paused ? `${T(" check ")}${pilotNextText(pl.next)}` : null,
                         h("br"), `${T("since ")}${fmtS(r.since)}`, pilotWaveText(pl)))); }
             box.append(tb);
@@ -123,6 +137,7 @@ export function renderHanging(container, view, state = {}) {
                 r.to?.length ? h("div", { class: "note" }, `${T("waits for: ")}${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
                 r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null,
                 r.note ? h("div", { class: "note" }, mdInline(r.note, view, null, 220)) : null),
+            whoTd(r),
             h("td", { class: "d" }, r.since ? `${T("since ")}${fmtS(r.since)}` : "", h("br"), r.parked ? T("parked") : r.key ? `${T("forecast ")}${fmtS(r.end)}` : T("plan question")))); }
         box.append(tb);
     }

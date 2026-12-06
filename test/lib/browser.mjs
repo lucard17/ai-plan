@@ -61,6 +61,10 @@
 //                                                                the in-progress stage with its remaining and the overdue mark, the open pilot and question
 //                                                                with their links, incidental folded and capped (8 + "and more"); a harmful title is
 //                                                                text; a click on a stage link opens it in the panel; "All plans" summary has no section
+//   node browser.mjs <base> hangwho <key A> <name A> <key B> <name B>
+//                                                                "Hanging": the "who" column (the assignee by name, "—" without one),
+//                                                                the ?who= filter keeps one person's rows and lives in the address; an unknown
+//                                                                or malformed key is dropped; a harmful name is text. Checks "hangwho ui: …"
 //   node browser.mjs <base> agent <path#key> <agent text> <key without agent>   the stage's agent: an "agent" line in the panel (as text) and in the
 //                                                                Gantt tooltip; a stage without an agent has none
 //   node browser.mjs <base> pilots <open> <overdue> <closed extended> <path#stage of open> <uuid of closed>
@@ -1380,6 +1384,41 @@ try {
         await evalJs("[...document.querySelectorAll('.top .tb')].find((b) => b.textContent.includes('summary'))?.click()");
         const all = await evalJs("(() => { const b = document.querySelector('.aboutbox'); return b && { open: !b.hidden, ps: !!b.querySelector('.progstate') }; })()");
         all && all.open && !all.ps ? ok(`${P} "All plans" summary — no program state section`) : bad(`${P} "All plans" summary — ${JSON.stringify(all)}`);
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
+    } else if (mode === "hangwho") {
+        const [ka, na, kb, nb] = args, P = "hangwho ui:";
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
+        const look = () => evalJs(`(() => { const rs = [...document.querySelectorAll('.hang tr')];
+            return { rows: rs.map((r) => ({ who: r.querySelector('td.w')?.dataset.who ?? null, text: r.querySelector('td.w')?.textContent ?? null })),
+                opts: [...document.querySelectorAll('.ctl select[data-f=who] option')].map((o) => [o.value, o.textContent]),
+                sel: document.querySelector('.ctl select[data-f=who]')?.value ?? null, search: location.search,
+                imgs: document.querySelectorAll('.hang img, .ctl img, .hang [onerror], .ctl [onerror]').length, xss: window.__xss ?? null }; })()`);
+        await go("/hanging");
+        let v = await look();
+        const by = (k) => v.rows.filter((r) => r.who === k);
+        v.rows.length && v.rows.every((r) => r.who !== null) ? ok(`${P} every row has the "who" column (${v.rows.length} rows)`) : bad(`${P} rows without the "who" column — ${JSON.stringify(v.rows)}`);
+        by(ka).length && by(ka).every((r) => r.text === na) ? ok(`${P} ${ka} is shown by name "${na}"`) : bad(`${P} ${ka} — ${JSON.stringify(by(ka))}`);
+        by(kb).length && by(kb).every((r) => r.text === nb) ? ok(`${P} a harmful name is shown as text`) : bad(`${P} ${kb} — ${JSON.stringify(by(kb))}`);
+        by("").length && by("").every((r) => r.text === "—") ? ok(`${P} a row without an assignee shows "—"`) : bad(`${P} a row without an assignee — ${JSON.stringify(by(""))}`);
+        const want = JSON.stringify([["", "all"], ...[[ka, na], [kb, nb]].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))]);
+        JSON.stringify(v.opts) === want ? ok(`${P} the select offers all and the assignees present in the rows`) : bad(`${P} select options — ${JSON.stringify(v.opts)}, want ${want}`);
+        v.imgs === 0 && v.xss === null ? ok(`${P} no harmful DOM, __xss is not set`) : bad(`${P} harmful name — ${JSON.stringify({ imgs: v.imgs, xss: v.xss })}`);
+        const total = v.rows.length;
+        // the select: one person's rows, the filter in the address
+        await evalJs(`(() => { const s = document.querySelector('.ctl select[data-f=who]'); s.value = ${JSON.stringify(ka)}; s.dispatchEvent(new Event('change')); })()`);
+        v = await look();
+        v.rows.length && v.rows.length < total && v.rows.every((r) => r.who === ka) && new URLSearchParams(v.search).get("who") === ka && v.sel === ka
+            ? ok(`${P} the select keeps only ${ka}'s rows (${v.rows.length} of ${total}), ?who=${ka} is in the address`) : bad(`${P} the select — ${JSON.stringify(v)}`);
+        // a link with ?who= opens filtered
+        await go(`/hanging?who=${encodeURIComponent(kb)}`);
+        v = await look();
+        v.rows.length && v.rows.every((r) => r.who === kb) && v.sel === kb ? ok(`${P} ?who=${kb} in the address opens filtered`) : bad(`${P} ?who=${kb} — ${JSON.stringify(v)}`);
+        // an unknown and a malformed key are dropped: all rows, the parameter leaves the address
+        for (const q of ["nobody", "<img src=x onerror=window.__xss=1>"]) {
+            await go(`/hanging?who=${encodeURIComponent(q)}`);
+            v = await look();
+            v.rows.length === total && v.sel === "" && !new URLSearchParams(v.search).has("who") && v.xss === null ? ok(`${P} ?who=${JSON.stringify(q)} is dropped: all ${total} rows`) : bad(`${P} ?who=${JSON.stringify(q)} — ${JSON.stringify(v)}`);
+        }
         if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "agent") {
         // the stage's agent: an "agent" line in the panel (name, where the assignment came from) and in the Gantt tooltip; a stage without an agent has no line (selector control)

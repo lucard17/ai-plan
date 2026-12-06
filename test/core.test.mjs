@@ -521,7 +521,7 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
 // "Boards" shell routes (ui/route.mjs): /boards, /b/<board address> — the address strictly by segments, filters only well-formed
 {
-    const { shellRoute } = await import("../src/ui/route.mjs");
+    const { shellRoute, hangingWhoOf } = await import("../src/ui/route.mjs");
     const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
     assert.deepEqual(r("/boards"), { title: "Boards", live: "/api/boards" }, "boards: the list");
     assert.deepEqual(r("/boards/"), { title: "Boards", live: "/api/boards" }, "boards: a trailing slash");
@@ -536,6 +536,11 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
     // the first page is "For me"; the full Hanging stays at /hanging
     for (const p of ["", "/"]) assert.deepEqual(r(p), { title: "For me", live: "/api/for-me" }, `root ${JSON.stringify(p)}: For me`);
     for (const p of ["/hanging", "/hanging/"]) assert.deepEqual(r(p), { title: "Hanging", live: "/api/hanging" }, `${p}: Hanging`);
+    // Hanging ?who=<person key>: the page's own filter — the view address does not change; hangingWhoOf takes only a well-formed key
+    assert.deepEqual(r("/hanging", "who=ann"), { title: "Hanging", live: "/api/hanging" }, "hanging ?who= does not go to the server");
+    assert.deepEqual(["ann", "ann.bot", "a_b-c~1"].map((w) => hangingWhoOf(new URLSearchParams({ who: w }))), ["ann", "ann.bot", "a_b-c~1"], "hangingWhoOf: well-formed keys");
+    for (const w of ["", "<img src=x onerror=alert(1)>", "a b", "a/b", "a,b", "x".repeat(65), "ann\n"]) assert.equal(hangingWhoOf(new URLSearchParams({ who: w })), null, `hangingWhoOf: ${JSON.stringify(w)} is dropped`);
+    assert.equal(hangingWhoOf(new URLSearchParams("")), null, "hangingWhoOf: no parameter");
     assert.equal(r("/me"), null, "no /me alias: the root is the page");
 }
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
