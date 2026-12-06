@@ -61,7 +61,7 @@ const KEY_RE = /^[\w.~-]{1,64}$/;
 const MR_RE = /^[\w-]{1,100}![0-9]{1,9}$/;
 const WAIT_RE = /^[A-Za-z0-9_][\w.~-]{0,63}\/[\w.~-]{1,64}$/;
 const V = {
-    text: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= TEXT_MAX ? v : bad(`${f}: string of 1…${TEXT_MAX} characters`)),
+    text: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= TEXT_MAX && !v.includes("\u0000") ? v : bad(`${f}: string of 1…${TEXT_MAX} characters, without NUL`)),
     key: (v, f) => (typeof v === "string" && KEY_RE.test(v) ? v : bad(`${f}: key of [A-Za-z0-9_.~-], up to 64 characters`)),
     // target of "waits": a stage key of this plan or <plan>/<key>, a stage of another plan in this database
     wait: (v, f) => (typeof v === "string" && (KEY_RE.test(v) || WAIT_RE.test(v)) ? v : bad(`${f}: stage key or <plan>/<key>`)),
@@ -381,6 +381,11 @@ export function feedParams(query) {
 export const questionBody = (op, b) => ({ answer: B.answer, drop: B.unask, redirect: B.redirect, reopen: B.reopen })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // board card writes of the loopback page (aiplan serve): the same body schemas as the REST routes below
 export const kcardBody = (op, b) => ({ add: B.kcardAdd, set: B.kcardSet, move: B.kcardMove, comment: B.kcardComment })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
+// a stage event of the loopback page (aiplan serve, the stage panel's buttons): narrower than B.event — only the events the panel offers and
+// their fields (no at, days, cost, take); the meaning (effect required for done, why for wait) is the core's
+export const PAGE_EVENTS = ["start", "deployed", "done", "wait"];
+const PAGE_EVENT = V.obj({ ev: (v, f) => (PAGE_EVENTS.includes(v) ? v : bad(`${f}: ${PAGE_EVENTS.join(" | ")}`)), "why?": V.text, "effect?": V.text, "mr?": V.mr });
+export const pageEventBody = (b) => PAGE_EVENT(b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // question list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const QUESTIONS_Q = ["plan", "state", "who", "to", "mine"];
 export function questionsParams(query) {

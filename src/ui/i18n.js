@@ -777,6 +777,18 @@ const PLAN_RU = {
     "no stages of yours in progress": "ваших этапов в работе нет",
     "all your questions are answered": "на все ваши вопросы ответили",
     "This page has no account, so nothing here is \"mine\". Everything that hangs across the plans is on the Hanging page.": "У страницы нет учётной записи, поэтому «моего» здесь нет. Всё, что висит по планам, — на странице «Висит».",
-    "Nothing waits for you: no questions to answer, no stages of yours in progress, no questions of yours without an answer.": "Вас ничего не ждёт: вопросов к вам нет, ваших этапов в работе нет, ваши вопросы отвечены."
+    "Nothing waits for you: no questions to answer, no stages of yours in progress, no questions of yours without an answer.": "Вас ничего не ждёт: вопросов к вам нет, ваших этапов в работе нет, ваши вопросы отвечены.",
+    "start": "начать",
+    "resume work": "возобновить работу",
+    "done…": "готово…",
+    "waiting…": "ждём…",
+    "effect — what changed, measured (required)": "эффект — что изменилось, с мерой (обязательно)",
+    "MR, optional: repo!N": "MR, необязательно: repo!N",
+    "record done": "закрыть этап",
+    "what the stage waits for (required)": "чего ждёт этап (обязательно)",
+    "what the stage waits for": "чего ждёт этап",
+    "record the wait": "записать ожидание",
+    "an effect is needed — a stage is not closed without one": "нужен эффект — без него этап не закрывается",
+    "say what the stage waits for": "напишите, чего ждёт этап"
 };
 const T = (s) => (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru" && Object.hasOwn(PLAN_RU, s) ? PLAN_RU[s] : s);

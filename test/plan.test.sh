@@ -2691,7 +2691,19 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: a form (not JSON) — 403"      "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1}' "$QU/api/plans/qp/questions/Q-8/answer"
     expect "serve: another Host — 421"           "421" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "host: evil.example:$qport" -H "origin: http://evil.example:$qport" -d '{"option":1}' "$QU/api/plans/qp/questions/Q-8/answer"
     expect "serve: an extra field — 400"          "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1,"junk":1}' "$QU/api/plans/qp/questions/Q-8/answer"
-    expect "serve: the wrong write route — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{}' "$QU/api/plans/qp/items/a/events"
+    expect "serve: the wrong write route — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"text":"x"}' "$QU/api/plans/qp/items/a/now"
+    expect "serve: an event fix is not a page write — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"annul","why":"x"}' "$QU/api/plans/qp/items/a/events/00000000-0000-4000-8000-000000000000/fix"
+    # stage events of the panel (ui-act) go through the same write check; the body is narrower than REST: start · deployed · done · wait only
+    EVW=(-H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU")
+    expect "serve: a stage event without the token — 403" "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: http://$QU" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: a stage event, another Origin — 403"   "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://evil.example" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: a stage event as a form — 403"         "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: a stage event, an extra field — 400"   "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"start","junk":1}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: a stage event with a time — 400"       "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"start","at":"2026-01-01"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: drop is not a page event — 400"        "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"drop","why":"x"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: done without an effect — 422"          "422" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"done"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: a stage event from the page — written" '"ev":"start"' curl -s "${EVW[@]}" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
+    expect "serve: the page's event is via ui" "'start/ui'" qq sql --plan qp2 "select ev || '/' || via a from events where item_uid = (select uid from items where plan = 'qp2' and key = 'a') order by id desc limit 1"
     expect "serve: a GET path with PUT — 405" "405" curl -s -o /dev/null -w '%{http_code}' -X PUT "$QU/api/hanging"
     expect "serve: a read by another Host (DNS rebinding) — 421" "421" curl -s -o /dev/null -w '%{http_code}' -H "host: evil.example:$qport" "$QU/questions"
     expect "serve: broken percent-encoding in a write path — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1}' "$QU/api/plans/%E0/questions/Q-1/answer"
@@ -2702,6 +2714,10 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: a card write as a form — 403"          "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
     expect "serve: a card write, an extra field — 400"    "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t","junk":1}' "$QU/api/kcards"
     expect "serve: card archive is not a page write — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{}' "$QU/api/kcards/K-1/archive"
+    expect "serve: a stage event with --take is not a page write — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"start","take":true}' "$QU/api/plans/qp/items/a/events"
+    expect "serve: a stage event with days/cost is not a page write — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"done","effect":"x","days":3,"cost":1}' "$QU/api/plans/qp/items/a/events"
+    expect "serve: a NUL in the effect — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"done","effect":"a\u0000b"}' "$QU/api/plans/qp/items/a/events"
+    expect "serve: a trailing slash in the events route — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"start"}' "$QU/api/plans/qp/items/a/events/"
     expect "serve: boards are not a page write — 404"     "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"space":"root","key":"x","title":"t"}' "$QU/api/boards"
     [ "$have_browser" = 1 ] && browser "http://$QU" questions /questions qp/Q-8 qp/Q-9 dropped=qp/Q-2
     kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
@@ -3354,6 +3370,32 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
                 browser "http://127.0.0.1:$egp" eventfix hidden "browser event fix: no fix for a non-author" /p/ps#e shell
             fi
             kill "$egpid" 2>/dev/null; wait "$egpid" 2>/dev/null
+        fi
+        # stage events from the panel (ui-act): Bob (52) is the assignee of ps/ev1 in Olga's plan — he starts and closes it from the panel;
+        # Eve (53) is neither the assignee nor the owner — no buttons (can.event comes from the server); the events are written via ui
+        p1 add ev1 A "panel events stage" 1 --plan ps --who bob >/dev/null
+        expect "panel events: can.event — the assignee"  '"event":true'  pcurl 52 "$PU/api/plans/ps/items/ev1"
+        expect "panel events: can.event — a stranger"    '"event":false' pcurl 53 "$PU/api/plans/ps/items/ev1"
+        p1 init pev "Private for panel events" --shared >/dev/null; p1 track A "Track" --plan pev >/dev/null; p1 add k A "stage" 1 --plan pev >/dev/null
+        dbx "$PSRV_DB" "update plans set visibility = 'private' where name = 'pev'"
+        expect "panel events: REST — the owner's write to the private plan passes" '"ev":"start"' pcurl 51 -d '{"ev":"start"}' "$PU/api/plans/pev/items/k/events"
+        expect "panel events: REST — a stranger's write to a private plan — 404" "404" pcurl 53 -o /dev/null -w '%{http_code}' -d '{"ev":"done","effect":"x"}' "$PU/api/plans/pev/items/k/events"
+        expect "panel events: REST — a stranger's read of its stage — 404" "404" pcurl 53 -o /dev/null -w '%{http_code}' "$PU/api/plans/pev/items/k"
+        if [ "$have_browser" = 1 ]; then
+            eap=$(freeport); GATE_PORT="$eap" GATE_UPSTREAM="$psport" PLAN_SERVICE_KEY="$PKEY" GATE_USER='{"id":"52","email":"bob@x.ru","name":"Bob"}' node "$here/lib/gate.mjs" >/dev/null 2>&1 & eapid=$!
+            if ready "$eap" "$eapid" "gateway (panel events: assignee)"; then
+                browser "http://127.0.0.1:$eap" eventfix evflow "browser panel events" "/p/ps?poll=400#ev1" "measured <img src=x onerror=window.__xss=5>"
+                expect "panel events: start from the panel — Bob, via ui" "start/ui/52" gsq "select ev || '/' || via || '/' || actor_user_id a from events where ev = 'start' and item_uid = (select uid from items where plan = 'ps' and key = 'ev1')"
+                expect "panel events: done from the panel — Bob, via ui"  "done/ui/52"  gsq "select ev || '/' || via || '/' || actor_user_id a from events where ev = 'done' and item_uid = (select uid from items where plan = 'ps' and key = 'ev1')"
+                expect "panel events: the effect is kept as written" "measured <img src=x onerror=window.__xss=5>" gsq "select effect from events where ev = 'done' and item_uid = (select uid from items where plan = 'ps' and key = 'ev1')"
+            fi
+            kill "$eapid" 2>/dev/null; wait "$eapid" 2>/dev/null
+            ehp=$(freeport); GATE_PORT="$ehp" GATE_UPSTREAM="$psport" PLAN_SERVICE_KEY="$PKEY" GATE_USER='{"id":"53","email":"eve@x.ru","name":"Eve"}' node "$here/lib/gate.mjs" >/dev/null 2>&1 & ehpid=$!
+            if ready "$ehp" "$ehpid" "gateway (panel events: stranger)"; then
+                p1 add ev2 A "a stage of Bob in progress" 1 --plan ps --who bob >/dev/null; p2 start ps/ev2 >/dev/null
+                browser "http://127.0.0.1:$ehp" eventfix evhidden "browser panel events: no buttons for a stranger" /p/ps#ev2
+            fi
+            kill "$ehpid" 2>/dev/null; wait "$ehpid" 2>/dev/null
         fi
         EFM_DB="$(newdb efm)"; PLAN_DB="$EFM_DB" PLAN_URL="$PU" PLAN_SERVICE_KEY="$PKEY" PLAN_REMOTE_ACTOR='{"id":"51","email":"own@x.ru","name":"Olga"}' "$P" mirror ps >/dev/null
         emp=$(freeport); PLAN_DB="$EFM_DB" "$P" serve --port "$emp" >/dev/null 2>&1 & empid=$!

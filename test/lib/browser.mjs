@@ -1709,6 +1709,41 @@ try {
             await pick("ev", "fix");
             r = await rows();
             r.length && r.every((x) => x.evk.includes("fix")) ? ok(`${namef} (event — ${r.length})`) : bad(`${namef}: event fix — ${JSON.stringify(r.slice(0, 6))}`);
+        } else if (scn === "evflow") {
+            // stage events from the panel (ui-act): the assignee starts the stage, a refused "done" shows the server's text and keeps what was typed,
+            // then "done" with a harmful effect closes it — the effect is text, the buttons are gone
+            const [name, path, effect] = rest;
+            const acts = () => evalJs(`[...(${D})?.querySelectorAll('.side .evb [data-act]') ?? []].map((b) => b.dataset.act).join(',')`);
+            const click = (act) => evalJs(`(() => { const b = (${D}).querySelector('.side .evb [data-act=${act}]'); if (!b) return false; b.click(); return true; })()`);
+            const type = (f, v) => evalJs(`(() => { const i = (${D}).querySelector('.side .evb input[data-ef=${f}]'); if (!i) return false; i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+            await navShell(path);
+            if (!(await until(`!!${D}?.querySelector('.side .evb')`, 10000))) { bad(`${name}: no event buttons in the panel ${errors[0] ?? ""} — ${await acts()}`); }
+            else {
+                const a0 = await acts();
+                a0 === "ev-start,ev-done,ev-wait" ? ok(`${name}: a planned stage — start, done…, waiting…`) : bad(`${name}: buttons of a planned stage — ${a0}`);
+                await click("ev-start");
+                (await until(`!!(${D}).querySelector('.side .evb [data-act=ev-deployed]')`, 9000)) ? ok(`${name}: "start" from the panel — the stage is in progress (${await acts()})`) : bad(`${name}: start was not written — ${await evalJs(`(${D}).querySelector('.side .evb .err')?.textContent ?? 'no .err'`)}`);
+                await click("ev-done");
+                const typed = (await until(`!!(${D}).querySelector('.side .evb input[data-ef=effect]')`, 4000)) && await type("effect", effect) && await type("mr", "not an mr");
+                await click("ev-go");
+                const refused = await until(`((${D}).querySelector('.side .evb .err[role=alert]')?.textContent ?? '').length > 0`, 9000);
+                const kept = await evalJs(`(() => { const s = (${D}).querySelector('.side .evb'); return { err: s.querySelector('.err')?.textContent ?? '', effect: s.querySelector('input[data-ef=effect]')?.value ?? null, go: !s.querySelector('[data-act=ev-go]')?.disabled }; })()`);
+                typed && refused && kept.err.includes("repo!N") && kept.effect === effect && kept.go ? ok(`${name}: a refused "done" — the server's text (role=alert), the effect is kept ("${kept.err}")`) : bad(`${name}: refusal — ${JSON.stringify(kept)}`);
+                await type("mr", "");
+                await click("ev-go");
+                const closed = await until(`!(${D}).querySelector('.side .evb') && [...(${D}).querySelectorAll('.side dd')].some((x) => x.textContent.includes(${JSON.stringify(effect)}))`, 9000);
+                const st = await evalJs(`(() => { const side = (${D}).querySelector('.side'); return { imgs: side.querySelectorAll('img, script').length, xss: (${D}).defaultView.__xss ?? null }; })()`);
+                closed && !st.imgs && st.xss === null ? ok(`${name}: "done" with an effect — the stage is closed, the effect is text, no buttons left`) : bad(`${name}: done — ${JSON.stringify({ closed, ...st, err: await evalJs(`(${D}).querySelector('.side .evb .err')?.textContent ?? 'no .err'`) })}`);
+            }
+        } else if (scn === "evhidden") {
+            // no event buttons for a stranger (neither the assignee nor the plan owner): the panel opens, the events are drawn, no .evb
+            const [name, path] = rest;
+            await navShell(path);
+            if (!(await openPanel())) bad(`${name}: the stage panel did not open ${errors[0] ?? ""}`);
+            else {
+                const st = await evalJs(`(() => ({ evb: (${D}).querySelectorAll('.side .evb').length, acts: (${D}).querySelectorAll('.side [data-act^=ev-]').length, ev: (${D}).querySelectorAll('.side .ev').length }))()`);
+                !st.evb && !st.acts && st.ev > 0 ? ok(`${name} (${st.ev} events, no buttons)`) : bad(`${name} — ${JSON.stringify(st)}`);
+            }
         } else bad(`eventfix: unknown scenario ${scn}`);
         if (errors.length) bad(`eventfix ${scn}: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
     } else if (mode === "goals") {

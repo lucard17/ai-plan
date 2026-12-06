@@ -3713,6 +3713,51 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.ok(k.db.prepare("select count(*) n from board_marks").get().n >= 10 && k.db.prepare("select count(*) n from kcard_marks").get().n >= 20, "boards: everything is journaled");
 }
 // a green signal matters more than cleaning the temp directory: by this line the test has fully passed, and a throw from
+// can.event: the stage panel's event buttons — own stages only (the assignee or the plan owner / co-owner) with the "event" right;
+// false on a closed plan, a mirror, a parked plan, a draft; locally without an account — every stage
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("canevent.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "ui" });
+    const own = mk("40", "eown"), co = mk("41", "eco"), as = mk("42", "eas"), str = mk("43", "estr"), rd = mk("44", "erd"), adm = mk("45", "eadm", ["admin"]);
+    for (const x of [own, co, as, str, rd, adm]) upsertPerson(k, adm, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
+    const mkPlan = (name) => { initPlan(k, own, { name, title: name }); upsertTrack(k, own, name, { key: "T", title: "T" });
+        addItem(k, own, name, { key: "s1", track: "T", title: "S1", dur: 2, who: "eas" }); addItem(k, own, name, { key: "s2", track: "T", title: "S2", dur: 2 }); };
+    mkPlan("ce"); ownerAdd(k, own, "ce", { person: "eco", why: "help" });
+    const ev = (who, name = "ce") => Object.fromEntries(planView(k, who, name).items.map((i) => [i.key, i.can?.event]));
+    assert.deepEqual(ev(own), { s1: true, s2: true }, "can.event: the plan owner — every stage");
+    assert.deepEqual(ev(co), { s1: true, s2: true }, "can.event: a co-owner — every stage");
+    assert.deepEqual(ev(as), { s1: true, s2: false }, "can.event: the assignee — only their own stage");
+    assert.deepEqual(ev(str), { s1: false, s2: false }, "can.event: a stranger — none");
+    assert.deepEqual(ev({ actor: null, via: "ui" }), { s1: true, s2: true }, "can.event: locally without an account — every stage");
+    assert.equal(itemView(k, as, "ce", "s1").item.can.event, true, "can.event: the stage view has it too (assignee)");
+    assert.equal(itemView(k, str, "ce", "s1").item.can.event, false, "can.event: the stage view (stranger)");
+    // the flag narrows the PAGE only: the write keeps the authz rule (anyone with the "event" right who sees the plan, as the CLI); the assignee writes
+    addEvent(k, as, "ce", "s1", { ev: "start" });
+    assert.equal(planView(k, as, "ce").items.find((i) => i.key === "s1").status, "progress", "can.event: the assignee's start is written");
+    // a reader of the space role: the role lacks "event" — false even for the assignee and the owner's co-owner
+    C.spaceAdd(k, adm, { parent: "root", key: "ces", title: "S" });
+    mkPlan("cr"); C.planMoveSpace(k, own, "cr", "ces", { why: "team" }); ownerAdd(k, own, "cr", { person: "eco", why: "help" });
+    C.spaceGrant(k, adm, "ces", { person: "eas", role: "reader", why: "ro" });
+    C.spaceGrant(k, adm, "ces", { person: "eco", role: "reader", why: "ro" });
+    assert.deepEqual(ev(as, "cr"), { s1: false, s2: false }, "can.event: an assignee with the reader role — none");
+    assert.deepEqual(ev(co, "cr"), { s1: false, s2: false }, "can.event: a co-owner with the reader role — none");
+    C.spaceGrant(k, adm, "ces", { person: "eas", role: "DEV", why: "dev" });
+    assert.deepEqual(ev(as, "cr"), { s1: true, s2: false }, "can.event: the assignee with DEV — their stage");
+    assert.throws(() => addEvent(k, co, "cr", "s1", { ev: "start" }), code("forbidden"), "can.event: the reader role's write is refused by the core");
+    // a private plan: a stranger does not see it at all (no view, the write is not_found)
+    mkPlan("cpv"); k.db.prepare("update plans set visibility = 'private' where name = 'cpv'").run();
+    assert.throws(() => addEvent(k, str, "cpv", "s1", { ev: "start" }), code("not_found"), "can.event: a stranger cannot write to a private plan");
+    // a closed plan, a parked plan, a draft, a mirror: false for everyone, the owner too
+    mkPlan("cc"); closePlan(k, own, "cc", { why: "over", force: true });
+    assert.deepEqual(ev(own, "cc"), { s1: false, s2: false }, "can.event: a closed plan — none");
+    mkPlan("cp2"); park(k, own, "cp2", { why: "later" });
+    assert.deepEqual(ev(own, "cp2"), { s1: false, s2: false }, "can.event: a parked plan — none");
+    const d = createDraft(k, own, "ce");
+    assert.deepEqual(ev(own, d.name), { s1: false, s2: false }, "can.event: a draft — none");
+    mkPlan("cm"); k.db.prepare("update plans set mirror_of = 'http://127.0.0.1:1/cm' where name = 'cm'").run();
+    assert.deepEqual(ev(own, "cm"), { s1: false, s2: false }, "can.event: a mirror — none");
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

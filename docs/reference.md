@@ -1074,12 +1074,15 @@ navigation:
   violations.
 - **Esc** closes first an open menu, then the full-page stage panel (back to docked), then the panel itself.
 - **Rights.** What can be read is what is visible to the account (`visible`, `authz.mjs`: a private plan — only to its owner); someone else's
-  private plan and a nonexistent one are the same "no". **Only questions are written from the page** ("Questions" below); everything else goes
-  through the CLI and REST. A write is `PLAN_WRITE` (`renderPage`): a JSON `POST` to the same REST path as the service's
-  (`…/questions/Q-<n>/answer|drop|redirect|reopen`); in the shell — with the Bearer token through the gateway (the identity is the gateway's
+  private plan and a nonexistent one are the same "no". **From the page are written:** questions ("Questions" below), board cards ("Boards"), event fixes
+  and events of one's own stage (the stage panel); everything else goes through the CLI and REST. A write is `PLAN_WRITE` (`renderPage`): a JSON
+  `POST` to the same REST path as the service's (`…/questions/Q-<n>/answer|drop|redirect|reopen`, `/api/kcards…`, `…/items/<key>/events`,
+  `…/events/<uid>/fix`); in the shell — with the Bearer token through the gateway (the identity is the gateway's
   `x-acting-*`, `via ui`); in local `serve` — with the process token in the header `x-plan-write` (the token is in the page), and the server
   also checks `Origin`, `Host` (`127.0.0.1`/`localhost`/`[::1]` of this port — on any request: DNS rebinding, a foreign name — 421) and
-  `content-type: application/json`: a form and a foreign page cannot write; local `serve` takes no other writes; `serve --host` on a non-loopback
+  `content-type: application/json`: a form and a foreign page cannot write; local `serve` takes no other writes than
+  `POST …/questions/Q-<n>/answer|drop|redirect|reopen`, `POST /api/kcards`, `POST /api/kcards/K-<n>/set|move|comment` and
+  `POST /api/plans/<plan>/items/<key>/events` (event fixes are not among them); `serve --host` on a non-loopback
   address — no writes from the page. The `build` file — no writes.
 
 ### For me
@@ -1138,7 +1141,7 @@ the `#` of the address.
 - **A parked plan** — a canvas without a date axis: numbers of working days of the chain from the start, stages along the chain of estimates,
   without "today" and the load. A parked stage in a live plan — without a bar, the label "parked · ≈ N working days" at "today".
 
-Read only: structure, events and "remaining" go through the CLI and REST.
+Structure and "remaining" go through the CLI and REST; events of one's own stage and event fixes — also from the stage panel.
 
 ### All plans and selected ones
 
@@ -1257,7 +1260,21 @@ cache per plan of 10 s; in the `build` file — none, the link goes to the Gantt
 close; the middle button and a click with a modifier — the stage's address on the Gantt; a poll redraw of the window does not close the panel.
 
 It opens with a click on a Gantt row or bar, with `#<key>` in the address, and with a move from the panel itself; the content is the same stage
-of the Gantt view (`items[]`), there is no separate request (`fillPanel`, `ui/panel.js`). Read only.
+of the Gantt view (`items[]`), there is no separate request (`fillPanel`, `ui/panel.js`). Writes from the panel: event fixes ("fix" in the
+journal, [Event fixes](#event-fixes)) and events of one's own stage (below); everything else is read only.
+
+- **Events of one's own stage** (since 2026-12-06): buttons under the stage's fields when the view gives `can.event` on the stage (in the plan view
+  `items[].can.event`, in `GET /api/plans/<plan>/items/<key>` — `item.can.event`). The server computes it: the reader is the stage's assignee
+  (`who` is the account's person) or the plan owner / co-owner (a plan without an owner — everyone), and `authorize` lets the stage event through (the
+  space role has "event": not a reader); a closed plan, a mirror, a draft, a plan moved from this base and a parked plan — `false`; local
+  `serve` without an account — `true` on every stage. The flag only narrows the page: the write itself keeps the rule of the CLI (whoever sees the
+  plan and has "event" writes a stage event) and checks it again. Buttons by state: planned — "start"; in progress — "deployed" (and
+  "resume work" = start while it waits for something external); not done — "done…" (a form: the effect, required, and one MR `repo!N`, optional —
+  as `aiplan done --effect --mr`; not offered while a pilot is open) and, unless it already waits, "waiting…" (a required reason — `aiplan wait --why`).
+  A done or dropped stage — no buttons. The write is `POST /api/plans/<plan>/items/<key>/events` with `via = ui`; while it is in flight the
+  stage's buttons are disabled; a refusal is the server's text under the buttons (`role=alert`), what was typed stays; success refreshes the view.
+  Local `serve` (loopback, the page's write token) takes the same route with a narrower body: `ev` ∈ start · deployed · done · wait, `why`,
+  `effect`, `mr` — nothing else (no `at`, `days`, `cost`, `take`: 400).
 
 - **Place**: docked on the right, 340 px, the handle on the left edge drags it from 320 px to 70 % of the window, a double click — back to 340
   (`tools.plan.panelWidth`, clamped when the window resizes). At least 400 px must remain for the bars (the work area minus the label column),

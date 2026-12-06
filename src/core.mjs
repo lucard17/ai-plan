@@ -3606,7 +3606,7 @@ const agentField = (a) => (a ? { agent: a } : {});
 function ganttView(s, ctx, p, evs, logSuffix) {
     warmReads(s, [p.name]); // the plan's journal, questions, pilots, "remaining" and parked in a batch, before per-stage selections
     const { workBetween } = calendar(s);
-    const A = authors(s), cf = fixRightOf(s, ctx, p.name);   // "fix" on an event is a flag of the reader, it does not go into the views cache
+    const A = authors(s), cf = fixRightOf(s, ctx, p.name), ce = eventRightOf(s, ctx, p.name);   // "fix" and "event" are flags of the reader, not in the views cache
     const rs = rowsOf(s, p, evs), pk = rs.parks, X = rs.X, AG = agentsOf(s, p);
     const early = new Map();
     for (const x of earlyStarts(p, foldFull(s.db, p, evs), X)) early.set(x.key, [...(early.get(x.key) ?? []), x.waits]);
@@ -3637,7 +3637,7 @@ function ganttView(s, ctx, p, evs, logSuffix) {
             ...(cdo.get(i.uid) ? { card: cdo.get(i.uid) } : {}), // a Kaiten card
             ...(pi.get(i.uid)?.length ? { pilots: pi.get(i.uid).map((x) => pilotBrief(x, nowAt, rwp.get(i.uid)?.get(x.uid))) } : {}), ...rolloutField(i, rw.get(i.uid)),
             ...(park ? { parked: { kind: park, ...(park === "self" ? parkInfo(A, pk.items.get(i.key)) : park === "chain" ? { waits: i.waits.filter((w) => rs.some((y) => y.i.key === w && y.park) || (isCross(w) && rs.isUn(w))) } : {}) }, pos, chain: pos.from + pos.len } : {}),
-            ...(na ? { waitsUnavailable: na } : {}), ...(o ? { outs: o } : {}), ...agentField(AG(i)) };
+            ...(na ? { waitsUnavailable: na } : {}), ...(o ? { outs: o } : {}), ...agentField(AG(i)), can: { event: ce(i) } };
     });
     const g = p.goal && items.find((i) => i.key === p.goal);
     const gmv = g ? { key: g.key, title: g.title, end: g.end, baseEnd: g.baseEnd } : undefined;   // the milestone; goal is the former name, the same object
@@ -3688,7 +3688,7 @@ function itemView0(s, ctx, name, key) {
     const ev = itemEventViews(s.db, plan, i.uid, key, A, fixRightOf(s, ctx, name));
     return { key, dropped: false, item: { ...i0, ...agentField(agentsOf(s, plan)(i)), ...unplannedField(unplannedOf(s, plan).get(key)), status: x.status, waitingOwner: x.waitingOwner, mr: x.mr, effect: x.effect, start: r ? iso(r.start) : null, end: r ? iso(r.end) : null, slack: r ? r.slack : null, critical: r ? r.critical : false,
         ...(park ? { parked: park, chain: pos.from + pos.len } : {}), ...(na ? { waitsUnavailable: na } : {}), ...(outs ? { outs } : {}), ...(qs.length ? { questions: qs.map((q) => qBrief(q, A)) } : {}), ...nowFields(A, nw),
-        ...(allRows.cuts.get(i.uid)?.length ? { cut: allRows.cuts.get(i.uid) } : {}), ...(itemGoals?.length ? { goals: itemGoals } : {}), ...(pls.length ? { pilots: pls.map((x) => pilotBrief(x, undefined, rwp.get(x.uid))) } : {}), ...rolloutField(i, rch), ...(ic ? { card: ic } : {}) }, events: pe.length ? [...ev, ...pe].sort((a, b) => a.at.localeCompare(b.at)) : ev, plan: name, planUid: plan.uid };
+        ...(allRows.cuts.get(i.uid)?.length ? { cut: allRows.cuts.get(i.uid) } : {}), ...(itemGoals?.length ? { goals: itemGoals } : {}), ...(pls.length ? { pilots: pls.map((x) => pilotBrief(x, undefined, rwp.get(x.uid))) } : {}), ...rolloutField(i, rch), ...(ic ? { card: ic } : {}), can: { event: eventRightOf(s, ctx, name)(i) } }, events: pe.length ? [...ev, ...pe].sort((a, b) => a.at.localeCompare(b.at)) : ev, plan: name, planUid: plan.uid };
 }
 // plan summary rows: status, forecast, baseline, slack, deviation from the baseline (slip, working days)
 function rows0(s, ctx, name) {
@@ -5315,6 +5315,17 @@ const fixRightOf = (s, ctx, name) => {
     if (!row || row.mirror_of || closedOf(s, name)) return () => false;
     const spaceRole = spaceRoleOf(s, ctx ?? { actor: null }, row);
     return (e) => !authorize(ctx?.actor, "fix-event", row, { eventActor: e.actor_user_id, spaceRole });
+};
+// the "stage events" right for views (can.event: the event buttons of the stage panel): own stages only — the stage's assignee (i.who is the
+// account's person key) or the plan owner / co-owner (isPlanOwner: a plan without an owner belongs to everyone) — and the same authorize as the write
+// (addEvent: the space role needs "event"). A mirror, a closed plan, a draft, a plan moved from this base and a parked plan are false (the page offers
+// no events there; the write still checks for itself). Locally without an account authorize(null) is null and isPlanOwner is true: every stage
+const eventRightOf = (s, ctx, name) => {
+    const row = planRow(s, name), a = ctx?.actor ?? null;
+    if (!row || row.mirror_of || row.draft_of || row.published_to || closedOf(s, name) || parksOf(s, name).plan) return () => false;
+    if (authorize(a, "start", row, { spaceRole: spaceRoleOf(s, ctx ?? { actor: null }, row) })) return () => false;
+    const owner = isPlanOwner(row, a);
+    return (i) => owner || (!!a?.key && i.who === a.key);
 };
 function fixEventTx(s, ctx, name, key, eventUid, { ev, at, why } = {}) {
     if (!EVENT_FIXES.has(ev)) fail("bad_request", `fix is ${[...EVENT_FIXES].join("|")}, not ${String(ev).slice(0, 40)}`);

@@ -67,13 +67,16 @@ const PANEL_CSS = `
 .pg .side .fxf summary{cursor:pointer;user-select:none;color:color-mix(in oklab, #93c5fd 70%, var(--text))}
 .pg .side .fxf summary:hover{text-decoration:underline}
 .pg .side .fxf label{display:block;white-space:nowrap;margin:3px 0}
-.pg .side .fxf input{font:inherit;font-size:12.5px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 6px}
+.pg .side .fxf input,.pg .side .evb input{font:inherit;font-size:12.5px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 6px}
 .pg .side .fxf input[type=radio]{accent-color:#60a5fa;margin:0 4px 0 0}
 .pg .side .fxf input[data-ff="why"]{width:100%;box-sizing:border-box;margin-top:4px}
 .pg .side .fxgo{background:none;border:1px solid var(--line2);color:color-mix(in oklab, #93c5fd 70%, var(--text));border-radius:6px;font:inherit;font-size:12px;padding:2px 10px;margin-top:5px;cursor:pointer}
 .pg .side .fxgo:hover{border-color:#60a5fa;color:var(--hi)}
-.pg .side .fxf button[disabled]{opacity:.5;cursor:default}
-.pg .side .fxf .err{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-size:12px;margin-top:4px}
+.pg .side .fxf button[disabled],.pg .side .evb button[disabled]{opacity:.5;cursor:default}
+/* stage events of one's own stage: a row of buttons and a small form under it (inputs, the disabled state and the error — as in the fix form) */
+.pg .side .evb{margin:8px 0 10px;color:var(--muted);font-size:12.5px} .pg .side .evbs{display:flex;flex-wrap:wrap;gap:6px} .pg .side .evbs .fxgo{margin-top:0}
+.pg .side .evf input{width:100%;box-sizing:border-box;margin-top:6px}
+.pg .side .fxf .err,.pg .side .evb .err{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-size:12px;margin-top:4px}
 `;
 
 // width of the docked panel: the person's choice — plan.panelWidth (before the rename — plan.stageW), limits — 320 px … 70 % of the window
@@ -484,6 +487,66 @@ function fixCtl(side, i, c, e) {
         FIXUI.err.has(uid) ? h("div", { class: "err", role: "alert" }, FIXUI.err.get(uid)) : null);
 }
 
+// ── stage events from the page: the buttons of one's own stage — start · deployed · done… · waiting… ──
+// Only where the view gave can.event (the server's flag: the stage's assignee or the plan owner with the "event" right; false on mirrors, closed and
+// parked plans, drafts) and writing from the page is available (PLAN_WRITE; the build file has none). The page does not decide rights: the write
+// checks them again. Buttons by the stage's state, as the core folds events: planned → "start"; in progress → "deployed"; waiting for something
+// external in progress → "resume" (a start lifts the wait); not done → "done…" (a required effect and one optional MR, as `aiplan done --effect --mr`;
+// not offered while a pilot is open: the core wants its outcome first) and, when not waiting already, "waiting…" (a required reason, as `aiplan wait`).
+// The write — POST /api/plans/<plan>/items/<key>/events (the CLI's route); a refusal — the server's text under the buttons (role=alert), what was
+// typed stays; while a write is in flight the stage's buttons are disabled. Typed text, the open form, the error and the sending state live by stage id:
+// the panel redraws on poll. Text goes into the DOM only through h()
+const EV_TEXT_MAX = 4000, EV_MR_MAX = 110; // the REST body schema (shared.mjs: text 1…4000, repo!N)
+const EVUI = { d: new Map(), open: new Map(), err: new Map(), busy: new Set() };
+function eventCtl(side, i, c) {
+    const id = c.idOf(i), [pl, ...kk] = id.split("/");
+    const path = `/api/plans/${encodeURIComponent(pl)}/items/${encodeURIComponent(kk.join("/"))}/events`;
+    const busy = EVUI.busy.has(id), form = EVUI.open.get(id) ?? null, dis = busy ? "" : null;
+    const key = (k) => `${id} ${k}`, val = (k) => EVUI.d.get(key(k)) ?? "";
+    const redraw = (focus) => { fillPanel(side, i, c); if (focus) side.querySelector(`.evb [data-ef="${focus}"]`)?.focus(); };
+    const fail = (m) => { EVUI.err.set(id, m); redraw(); };
+    const send = async (body) => {
+        if (EVUI.busy.has(id)) return;
+        EVUI.busy.add(id); EVUI.err.delete(id); redraw();
+        try { await PLAN_WRITE(path, body); }
+        catch (err) { EVUI.busy.delete(id); return fail(String(err?.message ?? err)); }
+        for (const k of [...EVUI.d.keys()]) if (k.startsWith(`${id} `)) EVUI.d.delete(k);
+        EVUI.open.delete(id); EVUI.busy.delete(id); EVUI.err.delete(id);
+        // fresh data: a screen's panel rereads the plan view, the Gantt — the poll (the panel reopens with the new state and buttons)
+        if (c.reread) c.reread(pl);
+        side.panelState?.refresh?.();
+    };
+    const submit = () => {
+        if (form === "done") {
+            const effect = val("effect").trim(), mr = val("mr").trim();
+            if (!effect) return fail(T("an effect is needed — a stage is not closed without one"));
+            return send({ ev: "done", effect, ...(mr ? { mr } : {}) });
+        }
+        const why = val("why").trim();
+        if (!why) return fail(T("say what the stage waits for"));
+        return send({ ev: "wait", why });
+    };
+    const btn = (act, label, onclick) => h("button", { class: "fxgo", type: "button", "data-act": act, disabled: dis, onclick }, label);
+    const toggle = (f, focus) => () => { if (form === f) EVUI.open.delete(id); else EVUI.open.set(id, f); EVUI.err.delete(id); redraw(form === f ? null : focus); };
+    const field = (k, attrs) => h("input", { type: "text", "data-ef": k, "data-keep": `ev-${k}`, value: val(k), disabled: dis, oninput: (ev) => EVUI.d.set(key(k), ev.target.value), ...attrs });
+    const st = i.status, wx = !!i.waitingExternal, pilotOpen = (i.pilots ?? []).some((p) => p.state === "open");
+    return h("div", { class: "evb" },
+        h("div", { class: "evbs" },
+            st === "plan" ? btn("ev-start", T("start"), () => { send({ ev: "start" }); }) : null,
+            st === "progress" && wx ? btn("ev-start", T("resume work"), () => { send({ ev: "start" }); }) : null,
+            st === "progress" ? btn("ev-deployed", T("deployed"), () => { send({ ev: "deployed" }); }) : null,
+            pilotOpen ? null : btn("ev-done", T("done…"), toggle("done", "effect")),
+            wx ? null : btn("ev-wait", T("waiting…"), toggle("wait", "why"))),
+        form === "done" ? h("div", { class: "evf" },
+            field("effect", { placeholder: T("effect — what changed, measured (required)"), maxlength: String(EV_TEXT_MAX), "aria-label": T("effect") }),
+            field("mr", { placeholder: T("MR, optional: repo!N"), maxlength: String(EV_MR_MAX), "aria-label": "MR" }),
+            btn("ev-go", T("record done"), () => { submit(); })) : null,
+        form === "wait" ? h("div", { class: "evf" },
+            field("why", { placeholder: T("what the stage waits for (required)"), maxlength: String(EV_TEXT_MAX), "aria-label": T("what the stage waits for") }),
+            btn("ev-go", T("record the wait"), () => { submit(); })) : null,
+        EVUI.err.has(id) ? h("div", { class: "err", role: "alert" }, EVUI.err.get(id)) : null);
+}
+
 function fillPanel(side, i, c) {
     const { view, people, idOf, linkOf, mdOf } = c;
     const mrLink = (m) => {
@@ -521,6 +584,8 @@ function fillPanel(side, i, c) {
     const outs = (i.outs ?? []).filter((o) => !view.items.some((x) => x.key === o.key));
     const outsAt = new Map(outs.map((o) => [o.key, o]));
     side.append(dl);
+    // events of one's own stage (can.event from the server) — not for a done or dropped one
+    if (i.can?.event && typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done") side.append(eventCtl(side, i, c));
     // "remaining": the current one (text and "held by" — inline markdown, <plan>/Q-<n> — a link to the question), history — folded
     if (i.now || i.nowLog?.length) {
         const past = (i.nowLog ?? []).slice(i.now ? 1 : 0);
