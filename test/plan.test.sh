@@ -2977,6 +2977,26 @@ if [ "$have_browser" = 1 ]; then
     ready "$uport" "$upid" "serve cut" && browser "http://127.0.0.1:$uport" cutlint "/p/cut#b" a2 "a two <img src=x onerror=window.__xss=1>"
     kill "$upid" 2>/dev/null; wait "$upid" 2>/dev/null
 fi
+# page: "program state" in the "about the plan" box (plan page only) — the critical path to the milestone in date order, the stage in progress
+# with its remaining (overdue), the open pilot and question with their links, incidental stages folded and capped; a harmful title stays text;
+# "All plans" summary has no section. Checks "progstate ui: …"
+if [ "$have_browser" = 1 ]; then
+    PSD="$(newdb progstate)"; psq() { PLAN_DB="$PSD" "$P" "$@"; }
+    PSE="end <img src=x onerror=window.__xss=1>"
+    psq init ps "Program state" >/dev/null; psq track A "Track" --plan ps >/dev/null
+    psq add a A "alpha" 2 --plan ps >/dev/null
+    psq add b A "$PSE" 2 --plan ps --waits a >/dev/null
+    psq add p A "piloted" 1 --plan ps >/dev/null
+    psq add c A "side with a question" 1 --plan ps >/dev/null
+    for k in 1 2 3 4 5 6 7 8 9 10; do psq add "s$k" A "side $k" 1 --plan ps >/dev/null; done
+    psq milestone b --plan ps >/dev/null
+    psq start ps/a --at 2026-01-05 --now "finish the **rollout**" --by 2026-01-06 >/dev/null
+    psq pilot ps/p "canary for the program state" --where "host-1" --criterion "0 errors per day" --next "2999-01-01 10:00" >/dev/null
+    psq ask ps/c "a question for the program state: Saturday or Sunday? I recommend Saturday" >/dev/null
+    psport=$(freeport); PLAN_DB="$PSD" "$P" serve --port "$psport" >/dev/null 2>"$T/psserve.err" & pspid=$!
+    ready "$psport" "$pspid" "serve program state" && browser "http://127.0.0.1:$psport" progstate ps "alpha|$PSE" a "finish the rollout" ps/P-1 ps/Q-1 11
+    kill "$pspid" 2>/dev/null; wait "$pspid" 2>/dev/null
+fi
 # ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
 # stage under observation, Hanging (nearest check on top, overdue), feed (--kind pilot), permanent link, transfer; the Pilots window
 PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }

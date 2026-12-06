@@ -96,6 +96,38 @@ function moveInSubset(view, i, j) {
     const href = `${location.pathname}?${q}${location.hash}`;
     if (typeof SHELL !== "undefined" && SHELL.go) SHELL.go(href); else location.replace(href);
 }
+// "program state" in the "about the plan" box (a plan page only, not the "All plans" summary): the critical path to the milestone, stages
+// in progress with their "remaining", open pilots, open questions, and the incidental stages folded. Read only, from the same plan view:
+// stage links — stageLink (a click opens the stage in the panel, c.go), text from the view — text nodes and mdInline, never markup
+const PS_MAX = 8;
+function programState(view, c) {
+    const live = view.items.filter((i) => !i.dropped && i.status !== "done");
+    const byDate = (a, b) => String(a.start ?? "9999").localeCompare(String(b.start ?? "9999")) || String(a.end ?? "9999").localeCompare(String(b.end ?? "9999"));
+    const sLink = (i) => stageLink(view, c, view.plan, i.key, { class: "sl", title: `${view.plan}/${i.key} — ${i.title}` }, i.title);
+    const mark = (i) => h("span", { class: "mk" }, (STATUS[i.status] ?? STATUS.plan).mark);
+    // a list is cut to PS_MAX before its rows are built: a plan with thousands of questions does not build thousands of nodes on each redraw
+    const lazy = (arr, row) => ({ n: arr.length, rows: () => [...arr.slice(0, PS_MAX).map(row), ...(arr.length > PS_MAX ? [h("div", { class: "more" }, `${T("and more: ")}${arr.length - PS_MAX}`)] : [])] });
+    const block = (cls, title, l) => (l.n ? h("div", { class: `psb ${cls}` }, h("div", { class: "fh" }, `${title} (${l.n})`), ...l.rows()) : null);
+    const when = (i) => (i.parked ? parkText(i) : fmtS(i.end));
+    const crit = lazy(live.filter((i) => i.critical).sort(byDate), (i) => h("div", { class: "psr" }, mark(i), sLink(i), h("span", { class: "d" }, when(i))));
+    const busy = lazy(live.filter((i) => (i.status === "progress" || i.status === "observe") && i.now).sort(byDate), (i) => h("div", { class: "psr" }, mark(i), sLink(i),
+        h("span", { class: "d" }, i.now.by ? `${T("by ")}${fmtS(i.now.by)}` : "", i.now.overdue ? h("span", { class: "late" }, `${T(" — overdue by ")}${i.now.overdue}${T(" d")}`) : null),
+        h("div", { class: "nwc" }, T("remaining: "), mdInline(i.now.text, view, c, 200))));
+    const pilots0 = view.items.flatMap((i) => (i.pilots ?? []).filter((p) => p.state === "open").map((p) => ({ p, i })))
+        .sort((a, b) => String(a.p.next ?? "9999").localeCompare(String(b.p.next ?? "9999")));
+    const pilots = lazy(pilots0, ({ p, i }) => h("div", { class: "psr" }, pilotDot(p), h("a", { href: pilotHref(view, p.id, p.state), title: p.title, "data-p": p.id }, h("code", {}, `P-${p.n}`), " ", p.title.replace(/\s+/g, " ").slice(0, 160)),
+            h("span", { class: "d" }, h("span", { class: `pst pst-${pilotStatus(p).k}`, title: pilotStatus(p).title }, pilotStatus(p).label), !p.paused && p.next ? `${T(" · check ")}${pilotNextText(p.next)}` : null, " · ", sLink(i))));
+    const questions = lazy(view.items.flatMap((i) => (i.questions ?? []).filter((q) => q.state === "open").map((q) => ({ q, i })))
+        .sort((a, b) => String(a.q.at).localeCompare(String(b.q.at))), ({ q, i }) => h("div", { class: "psr" }, h("span", { class: "mk q" }, "?"),
+            h("a", { href: `${B(view)}/questions?state=open#q-${q.id.replace("/Q-", "-")}`, title: q.text, "data-q": q.id }, h("code", {}, `Q-${q.n}`), " ", q.text.replace(/\s+/g, " ").slice(0, 160)),
+            h("span", { class: "d" }, `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key ?? "—"}${T(" · since ")}${fmtS(q.at)} · `, sLink(i))));
+    const side = lazy(live.filter((i) => !i.critical && i.status === "plan").sort(byDate), (i) => h("div", { class: "psr" }, mark(i), sLink(i), h("span", { class: "d" }, i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : when(i))));
+    if (!crit.n && !busy.n && !pilots.n && !questions.n && !side.n) return null;
+    return h("div", { class: "progstate" }, h("div", { class: "psh" }, T("Program state")),
+        block("crit", T("Critical path to the milestone"), crit), block("busy", T("In progress now"), busy),
+        block("pil", T("Open pilots"), pilots), block("qs", T("Open questions"), questions),
+        side.n ? h("details", { class: "psb inc" }, h("summary", {}, `${T("Incidental: off the critical path, not started")} (${side.n})`), ...side.rows()) : null);
+}
 export function renderGantt(container, view, state = {}) {
     readFilters(state);
     const hidden = state.hidden, filter = state.filter;
@@ -173,7 +205,9 @@ export function renderGantt(container, view, state = {}) {
             ` · ≈ ${view.estimate ?? 0}${T(" working days if started · to bring back — aiplan unpark ")}${view.plan}${T(" (or the first start of a stage)")}`) : null,
         view.note ? h("div", { class: "note" }, mdNode(view.note, view, { view, go: (p, k) => go(p, k) })) : view.groups ? null : h("div", { class: "miss" }, T("the plan has no description — it is unclear what this program is and why (aiplan about)")),
         view.owners ? h("div", { class: "m" }, `${T("owner: ")}${pn(view.owners.owner)} · ${T("co-owners: ")}${view.owners.co.map((k) => pn(k)).join(", ")}`) : null,
-        h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats));
+        h("div", { class: "m" }, goalTxt ? `${goalTxt} · ` : "", stats),
+        // the plan page — the program state under the milestone line; the "All plans" summary stays as it was
+        view.groups ? null : programState(view, { ...panelBase, go: (p, k) => go(p, k) }));
     const aboutBtn = h("button", { class: `tb${view.note || view.groups ? "" : " miss"}`, title: view.note || view.groups ? T("description, milestone, summary") : T("the plan has no description"),
         onclick: () => { state.about = !state.about; about.hidden = !state.about; aboutBtn.textContent = `${state.about ? "▾" : "▸"} ${view.groups ? T("summary") : T("about the plan")}`; } },
         `${state.about ? "▾" : "▸"} ${view.groups ? T("summary") : T("about the plan")}`);

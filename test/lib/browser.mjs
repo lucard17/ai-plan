@@ -56,6 +56,11 @@
 //                                                                the line "cut: waits for <input> (forecast dd.mm)"; the panel has a "cut:" block with a link
 //                                                                to the input, a click opens the input's panel; a harmful input title is text, __xss is not set;
 //                                                                no page errors and no CSP violations. Checks are named "cutlint ui: …"
+//   node browser.mjs <base> progstate <plan> <critical titles, "|"-separated> <in-progress key> <remaining text> <pilot id> <question id> <incidental count>
+//                                                                "program state" in the "about the plan" box: the critical path in date order,
+//                                                                the in-progress stage with its remaining and the overdue mark, the open pilot and question
+//                                                                with their links, incidental folded and capped (8 + "and more"); a harmful title is
+//                                                                text; a click on a stage link opens it in the panel; "All plans" summary has no section
 //   node browser.mjs <base> agent <path#key> <agent text> <key without agent>   the stage's agent: an "agent" line in the panel (as text) and in the
 //                                                                Gantt tooltip; a stage without an agent has none
 //   node browser.mjs <base> pilots <open> <overdue> <closed extended> <path#stage of open> <uuid of closed>
@@ -1339,6 +1344,43 @@ try {
         switched && sw.h2 === evil && !sw.cut ? ok(`cutlint ui: a click on the input link switched the panel to ${other}`) : bad(`cutlint ui: click on the input link — ${JSON.stringify(sw)}`);
         sw.xss === null && sw.imgs === 0 ? ok("cutlint ui: a harmful input title is text, not DOM, __xss is not set") : bad(`cutlint ui: harmful input title — ${JSON.stringify(sw)}`);
         if (errors.length) bad(`cutlint ui: page error — ${errors[0].split("\n")[0]}`); else ok("cutlint ui: no page errors and no CSP violations");
+    } else if (mode === "progstate") {
+        const [plan, critT, busyKey, remaining, pilotId, qid, incN] = args;
+        const crit = critT.split("|"), P = "progstate ui:";
+        await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
+        await go(`/p/${plan}`);
+        await evalJs("[...document.querySelectorAll('.top .tb')].find((b) => b.textContent.includes('about the plan'))?.click()");
+        (await until("!!document.querySelector('.aboutbox:not([hidden]) .progstate')", 5000)) ? ok(`${P} the section is in the open "about the plan" box`) : bad(`${P} no .progstate in the about box`);
+        const r = await evalJs(`(() => { const b = document.querySelector('.aboutbox .progstate'), q = (s) => [...b.querySelectorAll(s)];
+            const after = b.compareDocumentPosition(document.querySelector('.aboutbox > .note, .aboutbox > .miss') ?? b) & Node.DOCUMENT_POSITION_PRECEDING;
+            const inc = b.querySelector('details.inc');
+            return { after: !!after, head: b.querySelector('.psh')?.textContent,
+                crit: q('.psb.crit .psr .sl').map((a) => a.textContent), critHref: q('.psb.crit .psr .sl').map((a) => a.getAttribute('href')),
+                busy: q('.psb.busy .psr').map((x) => ({ key: x.querySelector('.sl')?.getAttribute('href'), nwc: x.querySelector('.nwc')?.textContent ?? '', late: x.querySelector('.late')?.textContent ?? '', d: x.querySelector('.d')?.textContent ?? '' })),
+                pil: q('.psb.pil a[data-p]').map((a) => ({ id: a.dataset.p, href: a.getAttribute('href') })), pilSt: q('.psb.pil .psr .pst:not(.only)').length,
+                qs: q('.psb.qs a[data-q]').map((a) => ({ id: a.dataset.q, href: a.getAttribute('href'), row: a.closest('.psr').textContent })),
+                inc: inc && { open: inc.open, sum: inc.querySelector('summary').textContent, rows: inc.querySelectorAll('.psr').length, more: inc.querySelector('.more')?.textContent ?? '' },
+                imgs: document.querySelectorAll('.aboutbox img, .aboutbox script, .aboutbox [onerror]').length, xss: window.__xss ?? null }; })()`);
+        r.after && r.head === "Program state" ? ok(`${P} the section is under the description`) : bad(`${P} place/heading — ${JSON.stringify({ after: r.after, head: r.head })}`);
+        JSON.stringify(r.crit) === JSON.stringify(crit) && r.critHref.every((h) => h.includes(`/p/${plan}#`)) ? ok(`${P} critical path in date order — ${JSON.stringify(r.crit)}`) : bad(`${P} critical path — ${JSON.stringify(r.crit)} ${JSON.stringify(r.critHref)}, want ${JSON.stringify(crit)}`);
+        r.busy.length === 1 && r.busy[0].key?.endsWith(`#${busyKey}`) && r.busy[0].nwc === `remaining: ${remaining}` && r.busy[0].late.startsWith(" — overdue by ") && r.busy[0].d.startsWith("by ") ?
+            ok(`${P} in progress now — ${busyKey}, "${r.busy[0].nwc}", ${r.busy[0].d}`) : bad(`${P} in progress now — ${JSON.stringify(r.busy)}`);
+        const pn = pilotId.slice(pilotId.lastIndexOf("/P-") + 3);
+        r.pil.length === 1 && r.pil[0].id === pilotId && r.pil[0].href.endsWith(`/pilots?state=open#p-${plan}-${pn}`) && r.pilSt === 1 ? ok(`${P} open pilot ${pilotId} — a link to the Pilots screen with a state badge`) : bad(`${P} pilots — ${JSON.stringify({ pil: r.pil, st: r.pilSt })}`);
+        r.qs.length === 1 && r.qs[0].id === qid && r.qs[0].href.endsWith(`/questions?state=open#q-${qid.replace("/Q-", "-")}`) && r.qs[0].row.includes("waits for the plan owner") ?
+            ok(`${P} open question ${qid} — a link to the Questions screen, waits for the plan owner`) : bad(`${P} questions — ${JSON.stringify(r.qs)}`);
+        const n = Number(incN);
+        r.inc && !r.inc.open && r.inc.sum.endsWith(`(${n})`) && r.inc.rows === Math.min(8, n) && (n > 8 ? r.inc.more === `and more: ${n - 8}` : !r.inc.more) ?
+            ok(`${P} incidental — folded, "${r.inc.sum}", ${r.inc.rows} rows${r.inc.more ? ` + "${r.inc.more}"` : ""}`) : bad(`${P} incidental — ${JSON.stringify(r.inc)}`);
+        r.imgs === 0 && r.xss === null ? ok(`${P} a harmful title is text, not DOM, __xss is not set`) : bad(`${P} harmful title — ${JSON.stringify({ imgs: r.imgs, xss: r.xss })}`);
+        await evalJs("document.querySelector('.aboutbox .progstate .psb.crit .sl').click()");
+        (await until(`document.querySelector('.side.open h2')?.textContent === ${JSON.stringify(crit[0])}`, 5000)) && (await evalJs("location.pathname")) === `/p/${plan}` ?
+            ok(`${P} a click on a critical stage opens it in the panel`) : bad(`${P} click on a stage link — ${await evalJs("JSON.stringify({ h2: document.querySelector('.side.open h2')?.textContent, at: location.href })")}`);
+        await go("/all");
+        await evalJs("[...document.querySelectorAll('.top .tb')].find((b) => b.textContent.includes('summary'))?.click()");
+        const all = await evalJs("(() => { const b = document.querySelector('.aboutbox'); return b && { open: !b.hidden, ps: !!b.querySelector('.progstate') }; })()");
+        all && all.open && !all.ps ? ok(`${P} "All plans" summary — no program state section`) : bad(`${P} "All plans" summary — ${JSON.stringify(all)}`);
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "agent") {
         // the stage's agent: an "agent" line in the panel (name, where the assignment came from) and in the Gantt tooltip; a stage without an agent has no line (selector control)
         const [path, want, other] = args;

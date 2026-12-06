@@ -1124,6 +1124,11 @@ the `#` of the address.
   working days)", a shift in red), "▸ about the plan" — the plan's description and the reason for closing (markdown, with diagrams), parked,
   target and summary (no description — the button is red, "aiplan about"); "?" — legend and hints; "⋯" — ⧉ link to the page, ⧉ summary
   (markdown: stages by track with status, deadline and what they wait for), the program's area.
+- **Program state** — in "about the plan", under the milestone line (a plan page only; the "All plans" summary has none), from the same plan
+  view, read only; each block only when it is not empty, at most 8 rows plus "and more: N": the critical path to the milestone (open stages
+  in date order, status mark, end date), in progress now (started stages with "remaining": the text, "by dd.mm", overdue in red), open pilots
+  by the next check (a link to the Pilots screen, state badge), open questions (a link to the Questions screen, whom they wait for, the stage),
+  and "incidental" — not started stages off the critical path, folded with a count. A stage link opens the stage in the panel.
 - **Controls** — one line: "who" (`?who=`), "show" — all · waits for a decision · in progress · this week (`?show=owner|active|week`),
   "tracks" — checkboxes (`?hide=<track,…>`), on the right — the links icon. When nothing matches the filter — "reset".
 - **Canvas** — one scroll area: dates stick to the top, labels to the left. A stage row (a 320 px column; with the panel open — 240): status
