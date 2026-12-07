@@ -65,6 +65,10 @@
 //                                                                "Hanging": the "who" column (the assignee by name, "—" without one),
 //                                                                the ?who= filter keeps one person's rows and lives in the address; an unknown
 //                                                                or malformed key is dropped; a harmful name is text. Checks "hangwho ui: …"
+//   node browser.mjs <base> zoom <plan> <key started today> <one-day critical key>   Gantt zoom day · week · month: header and bars, the today line
+//                                                                by the formula, a bar at least 4 px with the mark past its end, widths scale with the day width;
+//                                                                ?zoom=bogus → day, dropped from the address; the choice in the address and the browser; "All
+//                                                                plans" and the stage panel at each zoom; no page errors. Checks are named "zoom ui: …"
 //   node browser.mjs <base> agent <path#key> <agent text> <key without agent>   the stage's agent: an "agent" line in the panel (as text) and in the
 //                                                                Gantt tooltip; a stage without an agent has none
 //   node browser.mjs <base> pilots <open> <overdue> <closed extended> <path#stage of open> <uuid of closed>
@@ -1420,6 +1424,61 @@ try {
             v.rows.length === total && v.sel === "" && !new URLSearchParams(v.search).has("who") && v.xss === null ? ok(`${P} ?who=${JSON.stringify(q)} is dropped: all ${total} rows`) : bad(`${P} ?who=${JSON.stringify(q)} — ${JSON.stringify(v)}`);
         }
         if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
+    } else if (mode === "zoom") {
+        // Gantt zoom (?zoom=day|week|month): at each level the header and bars render without page errors, the today line stands where the formula puts it
+        // relative to a stage started today (tx − barX = dayW/2 − inset), a bar's width is calendar days × dayW − 2 × inset (at least 4 px), the mark after
+        // a bar does not overlap it; day is the default and ?zoom=bogus falls back to it; the choice is kept in the address and the browser; "All plans" and the stage panel work
+        const [plan, todayKey, shortKey] = args, P = "zoom ui:";
+        const DW = { day: 32, week: 12, month: 4 }, INS = { day: 3, week: 3, month: 1 };
+        const geo = (key) => evalJs(`(() => { const sel = document.querySelector('.ctl select[data-zoom]'), hdr = document.querySelector('.grid .hdr svg');
+            const bar = (k) => { const g = document.querySelector('.grid .body g[data-key="' + k + '"]'), r = g?.querySelector(':scope > g.body > rect'); if (!r) return null;
+                const t = [...g.querySelectorAll(':scope > text')].map((e) => +e.getAttribute('x'));
+                return { x: +r.getAttribute('x'), w: +r.getAttribute('width'), after: t }; };
+            const tl = [...document.querySelectorAll('.grid .body svg line')].find((l) => l.getAttribute('stroke') === '#fbbf24');
+            return { zoom: sel?.value, attr: sel?.dataset.zoom, search: location.search, W: +hdr?.getAttribute('width'), hdrTexts: hdr ? hdr.querySelectorAll('text').length : 0,
+                months: hdr ? [...hdr.querySelectorAll('text[font-weight="600"]')].length : 0, tx: tl ? +tl.getAttribute('x1') : null,
+                a: bar(${JSON.stringify(todayKey)}), s: bar(${JSON.stringify(key)}), bars: document.querySelectorAll('.grid .body g[data-key]').length,
+                ls: localStorage.getItem('tools.plan.zoom') }; })()`);
+        await go(`/p/${plan}`); await evalJs("localStorage.clear()");
+        const res = {};
+        for (const z of ["day", "week", "month"]) {
+            await go(z === "day" ? `/p/${plan}` : `/p/${plan}?zoom=${z}`);
+            const g = res[z] = await geo(shortKey);
+            g.zoom === z && g.attr === z && g.a && g.s && g.hdrTexts > 0 && g.months > 0 ? ok(`${P} ${z}: the switch shows ${z}, the header and ${g.bars} bars are drawn`) : bad(`${P} ${z}: render — ${JSON.stringify(g)}`);
+            g.tx != null && g.tx - g.a.x === DW[z] / 2 - INS[z] ? ok(`${P} ${z}: the today line is dayW/2 − inset (${g.tx - g.a.x}) from the bar of a stage started today`) : bad(`${P} ${z}: today line — ${JSON.stringify({ tx: g.tx, a: g.a })}`);
+            g.s.w >= 4 && g.s.after.every((x) => x >= g.s.x + g.s.w) ? ok(`${P} ${z}: the short bar is ${g.s.w} px (at least 4), the text after it starts past its end`) : bad(`${P} ${z}: short bar — ${JSON.stringify(g.s)}`);
+            if (errors.length) bad(`${P} ${z}: page error — ${errors[0].split("\n")[0]}`); else ok(`${P} ${z}: no page errors and no CSP violations`);
+            // the stage panel opens from a bar at this zoom
+            await evalJs(`document.querySelector('.grid .body g[data-key="${todayKey}"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+            (await until("!!document.querySelector('.side.open h2')", 3000)) ? ok(`${P} ${z}: a click on a bar opens the stage panel`) : bad(`${P} ${z}: the stage panel did not open`);
+        }
+        const d = res.day, wk = res.week, mo = res.month;
+        // the same calendar: the canvas width and the today bar's width scale with dayW (t0 does not depend on the zoom)
+        d.W / 32 === wk.W / 12 && d.W / 32 === mo.W / 4 && (d.a.w + 6) / 32 === (wk.a.w + 6) / 12 && (d.a.w + 6) / 32 === (mo.a.w + 2) / 4 ?
+            ok(`${P} canvas and bar widths scale with the day width (${d.W}/${wk.W}/${mo.W} px)`) : bad(`${P} scale — ${JSON.stringify({ W: [d.W, wk.W, mo.W], a: [d.a, wk.a, mo.a] })}`);
+        // the default draws day numbers on every day (as before the zoom); week and month — far fewer header labels
+        d.hdrTexts > d.W / 32 && wk.hdrTexts < d.hdrTexts / 3 && mo.hdrTexts < wk.hdrTexts && d.search === "" ? ok(`${P} header labels: day ${d.hdrTexts}, week ${wk.hdrTexts}, month ${mo.hdrTexts}; the default address has no zoom`) : bad(`${P} header labels — ${JSON.stringify([d.hdrTexts, wk.hdrTexts, mo.hdrTexts, d.search])}`);
+        // ?zoom=bogus: day, the parameter is dropped from the address, the geometry is the default's
+        await go(`/p/${plan}?zoom=bogus`);
+        let g = await geo(shortKey);
+        g.zoom === "day" && !g.search.includes("zoom") && g.W === d.W && JSON.stringify([g.a, g.s]) === JSON.stringify([d.a, d.s]) ? ok(`${P} ?zoom=bogus falls back to day and is dropped from the address`) : bad(`${P} ?zoom=bogus — ${JSON.stringify(g)}`);
+        // the switch: the address and the browser keep the choice; a page without ?zoom opens at the last choice
+        await evalJs("(() => { const s = document.querySelector('.ctl select[data-zoom]'); s.value = 'week'; s.dispatchEvent(new Event('change')); })()"); await sleep(200);
+        g = await geo(shortKey);
+        g.zoom === "week" && g.search.includes("zoom=week") && g.ls === '"week"' && g.W === wk.W ? ok(`${P} the switch to week: the address has zoom=week, the browser keeps it`) : bad(`${P} switch — ${JSON.stringify(g)}`);
+        await go(`/p/${plan}`);
+        g = await geo(shortKey);
+        g.zoom === "week" && g.W === wk.W ? ok(`${P} a page without ?zoom opens at the browser's last choice`) : bad(`${P} remembered — ${JSON.stringify(g)}`);
+        await go(`/p/${plan}?zoom=day`);
+        g = await geo(shortKey);
+        g.zoom === "day" && g.W === d.W ? ok(`${P} ?zoom= in the address wins over the browser's choice`) : bad(`${P} address over browser — ${JSON.stringify(g)}`);
+        // "All plans" at every zoom: group bars drawn, no errors
+        for (const z of ["day", "week", "month"]) {
+            await go(`/all?zoom=${z}`);
+            const a = await evalJs("(() => ({ zoom: document.querySelector('.ctl select[data-zoom]')?.value, groups: document.querySelectorAll('.labels .lgroup').length, bars: document.querySelectorAll('.grid .body g[data-key]').length }))()");
+            a.zoom === z && a.groups > 0 && a.bars > 0 && !errors.length ? ok(`${P} "All plans" at ${z}: ${a.groups} plans, ${a.bars} bars, no page errors`) : bad(`${P} "All plans" at ${z} — ${JSON.stringify(a)} ${errors[0] ?? ""}`);
+        }
+        await evalJs("localStorage.clear()");
     } else if (mode === "agent") {
         // the stage's agent: an "agent" line in the panel (name, where the assignment came from) and in the Gantt tooltip; a stage without an agent has no line (selector control)
         const [path, want, other] = args;

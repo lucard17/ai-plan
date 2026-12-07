@@ -3012,6 +3012,19 @@ if [ "$have_browser" = 1 ]; then
     ready "$hwport" "$hwpid" "serve hanging who" && browser "http://127.0.0.1:$hwport" hangwho ann "Ann Lee" eve "$HWE"
     kill "$hwpid" 2>/dev/null; wait "$hwpid" 2>/dev/null
 fi
+# page: Gantt zoom (?zoom=day|week|month) — header and bars at each level, the today line by the formula, the default geometry, ?zoom=bogus → day,
+# the choice in the address and the browser, "All plans" and the stage panel at each level. Checks "zoom ui: …"
+if [ "$have_browser" = 1 ]; then
+    ZMD="$(newdb zoom)"; zmq() { PLAN_DB="$ZMD" "$P" "$@"; }
+    zmq init zm "Zoom" >/dev/null; zmq track A "Track" --plan zm >/dev/null
+    zmq add a A "started today" 3 --plan zm >/dev/null
+    zmq add b A "one day" 1 --plan zm --waits a >/dev/null
+    zmq milestone b --plan zm >/dev/null
+    zmq start zm/a >/dev/null
+    zmport=$(freeport); PLAN_DB="$ZMD" "$P" serve --port "$zmport" >/dev/null 2>"$T/zmserve.err" & zmpid=$!
+    ready "$zmport" "$zmpid" "serve zoom" && browser "http://127.0.0.1:$zmport" zoom zm a b
+    kill "$zmpid" 2>/dev/null; wait "$zmpid" 2>/dev/null
+fi
 # ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
 # stage under observation, Hanging (nearest check on top, overdue), feed (--kind pilot), permanent link, transfer; the Pilots window
 PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }

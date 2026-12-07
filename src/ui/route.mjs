@@ -57,6 +57,13 @@ export function hangingWhoOf(query) {
     const v = query.get("who");
     return v != null && PERSON_KEY_RE.test(v) ? v : null;
 }
+// Gantt zoom (?zoom=day|week|month on a plan page and "All plans"): the page's own setting (the view address does not change); a known level or
+// null — anything else is dropped by the page
+export const GANTT_ZOOMS = ["day", "week", "month"];
+export function zoomOf(query) {
+    const v = query.get("zoom");
+    return v != null && GANTT_ZOOMS.includes(v) ? v : null;
+}
 // a board address in a page path (/b/<space…>/<key>): 1…8 segments of lowercase Latin letters, digits and dashes, each up to 40 characters
 // (the core's space and board keys); taken raw, without decoding: nothing else (a dot, a percent sign, an empty segment) gets into the view address
 export const BOARD_ADDR_RE = /^[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40}){0,7}$/;

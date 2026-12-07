@@ -158,6 +158,8 @@ const nowNodes = (view, n, c = null, max) => [mdInline(n.text, view, c, max), n.
 const MONTHS = [T("January"), T("February"), T("March"), T("April"), T("May"), T("June"), T("July"), T("August"), T("September"), T("October"), T("November"), T("December")];
 // label — the label column; labelStaged — the same while the stage panel is open (room for bars on a laptop and in an iframe ≈1100 px)
 const L = { day: 32, row: 34, track: 38, head: 56, gap: 10, label: 320, labelStaged: 240 };
+// Gantt zoom → the width of a day in px (route.mjs zoomOf, GANTT_ZOOMS); day — L.day, the default. The render takes its own dayW, L.day stays as is
+const ZOOM = { day: L.day, week: 12, month: 4 };
 
 const toDate = (s) => new Date(`${s}T00:00:00Z`);
 const fmt = (d) => `${String(d.getUTCDate()).padStart(2, "0")}.${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -268,6 +270,8 @@ function writeFilters(state) {
     const set = (k, v) => (v ? q.set(k, v) : q.delete(k));
     for (const k of URL_FILTERS) set(k, state.filter?.[k]);
     set("hide", [...(state.hidden ?? [])].join(","));
+    // Gantt zoom: written when it is not the default or was set explicitly (the address or a click); pages without a zoom drop the parameter
+    set("zoom", state.zoom && (state.zoomSet || state.zoom !== "day") ? state.zoom : null);
     const qs = q.toString();
     history.replaceState(history.state, "", location.pathname + (qs ? `?${qs}` : "") + location.hash);
 }

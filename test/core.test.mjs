@@ -521,7 +521,7 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
 // "Boards" shell routes (ui/route.mjs): /boards, /b/<board address> — the address strictly by segments, filters only well-formed
 {
-    const { shellRoute, hangingWhoOf } = await import("../src/ui/route.mjs");
+    const { shellRoute, hangingWhoOf, zoomOf } = await import("../src/ui/route.mjs");
     const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
     assert.deepEqual(r("/boards"), { title: "Boards", live: "/api/boards" }, "boards: the list");
     assert.deepEqual(r("/boards/"), { title: "Boards", live: "/api/boards" }, "boards: a trailing slash");
@@ -542,6 +542,12 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
     for (const w of ["", "<img src=x onerror=alert(1)>", "a b", "a/b", "a,b", "x".repeat(65), "ann\n"]) assert.equal(hangingWhoOf(new URLSearchParams({ who: w })), null, `hangingWhoOf: ${JSON.stringify(w)} is dropped`);
     assert.equal(hangingWhoOf(new URLSearchParams("")), null, "hangingWhoOf: no parameter");
     assert.equal(r("/me"), null, "no /me alias: the root is the page");
+    // Gantt ?zoom=day|week|month: the page's own setting — the view address does not change; zoomOf takes only a known level
+    assert.deepEqual(r("/p/x", "zoom=week"), { title: "Plan", live: "/api/plans/x" }, "plan ?zoom= does not go to the server");
+    assert.deepEqual(r("/all", "zoom=month"), { title: "All plans", live: "/api/all" }, "all ?zoom= does not go to the server");
+    assert.deepEqual(["day", "week", "month"].map((z) => zoomOf(new URLSearchParams({ zoom: z }))), ["day", "week", "month"], "zoomOf: known levels");
+    for (const z of ["", "bogus", "Day", "week ", "year", "<img src=x onerror=alert(1)>", "toString", "__proto__"]) assert.equal(zoomOf(new URLSearchParams({ zoom: z })), null, `zoomOf: ${JSON.stringify(z)} is dropped`);
+    assert.equal(zoomOf(new URLSearchParams("")), null, "zoomOf: no parameter");
 }
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──

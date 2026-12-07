@@ -133,6 +133,17 @@ export function renderGantt(container, view, state = {}) {
     const hidden = state.hidden, filter = state.filter;
     const collapsed = (state.collapsed ??= new Set());
     const rerender = () => { writeFilters(state); renderGantt(container, view, state); };
+    // zoom — once per page life: the address (route.mjs zoomOf) wins, then the browser's last choice, then day; an unknown one in the address is dropped from it
+    if (state.zoom == null) {
+        const q = new URLSearchParams(typeof location !== "undefined" ? location.search : ""), lz = LS.get("plan.zoom", null);
+        state.zoom = zoomOf(q) ?? (GANTT_ZOOMS.includes(lz) ? lz : "day");
+        state.zoomSet = !!zoomOf(q);
+        if (q.has("zoom") && !state.zoomSet) writeFilters(state);
+    }
+    // the width of a day at this zoom — this render's own value (L.day is shared and is not changed); narrow — no day numbers and day cells,
+    // tiny — no off-day shading, month lines instead of Monday lines; pd — a bar's inset from the day's edge, span — a bar's width, at least 4 px
+    const dayW = ZOOM[state.zoom] ?? L.day, narrow = dayW < 20, tiny = dayW < 8, LEAD = 6 * L.day;
+    const pd = (p) => (tiny ? Math.min(p, 1) : p);
     // the stage panel context is shared with the "Questions"/"Pilots" windows (panelCtx in ui/panel.js): the same ids, permanent link and markdown header
     const panelBase = panelCtx(view);
     const { people, idOf, linkOf, mdOf } = panelBase;
@@ -174,8 +185,10 @@ export function renderGantt(container, view, state = {}) {
     const t0 = noAxis ? new Date(+E0 - DAY) : new Date(Math.min(...all, +toDate(view.today) - 3 * DAY) - 2 * DAY);
     const t1 = noAxis ? new Date(Math.max(...all, +E0 + 14 * DAY) + 3 * DAY) : new Date(Math.max(...all, +toDate(view.today) + 28 * DAY) + 3 * DAY);
     const days = Math.round((t1 - t0) / DAY) + 1;
-    const x = (d) => Math.round((d - t0) / DAY) * L.day;
-    const W = days * L.day;
+    const x = (d) => Math.round((d - t0) / DAY) * dayW;
+    const W = days * dayW;
+    const span = (a, b, p) => Math.max(4, x(b) - x(a) + dayW - 2 * pd(p));
+    const barEnd = (i) => x(i.s) + pd(3) + span(i.s, i.e, 3); // a stage bar's right edge: arrows start at it, text after the bar does not overlap it
     OFF = new Set(view.daysOff ?? []);
     state.linksHover ??= LS.get("plan.links", "all") === "hover"; // by default all links are visible; "on hover" — a choice kept in the browser
     const describe = () => [filter.who && `${T("who: ")}${people.get(filter.who)?.name ?? filter.who}`, filter.show && FILTERS.find(([k]) => k === filter.show)?.[1],
@@ -249,10 +262,20 @@ export function renderGantt(container, view, state = {}) {
     // the same names for different people — the key tells them apart in "who"
     const sameName = (p) => [...people.values()].some((o) => o !== p && o.name === p.name);
     const setLinks = (v) => { state.linksHover = v; LS.set("plan.links", v ? "hover" : T("all")); rerender(); };
+    // zoom: the same middle date stays in view after the switch (t0 does not depend on the zoom — x scales)
+    const setZoom = (z) => {
+        if (!GANTT_ZOOMS.includes(z) || z === state.zoom) return;
+        const f = root.querySelector(".frame"), k = ZOOM[z] / dayW;
+        if (f) { const half = Math.max(0, f.clientWidth - L.label) / 2; state.zoomScroll = { left: Math.max(0, (f.scrollLeft + half) * k - half), top: f.scrollTop }; }
+        state.zoom = z; state.zoomSet = true; LS.set("plan.zoom", z); rerender();
+    };
+    const zoomSel = select(state.zoom, [["day", T("days")], ["week", T("weeks")], ["month", T("months")]], setZoom);
+    zoomSel.setAttribute("data-zoom", state.zoom);
     work.append(h("div", { class: "ctl" },
         h("label", {}, T("who"), select(filter.who, [[null, T("all")], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
         h("label", {}, T("show"), select(filter.show, [[null, T("everything")], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
         view.groups ? null : h("span", { class: "lbl" }, T("tracks"), popBtn(state, "tracks", `${hidden.size ? `${shownTracks}${T(" of ")}${view.tracks.length}` : T("all")} ▾`, trackList, T("which tracks to show"))),
+        h("label", { title: T("Gantt scale: kept in the page address, the last choice — in the browser") }, T("scale"), zoomSel),
         h("span", { class: "fill" }),
         // links — as a toggle icon: lit — all are visible, dimmed — only the chain under the cursor and of the selected stage
         h("button", { class: `tb ic${state.linksHover ? "" : " on"}`, "data-links": state.linksHover ? "hover" : "all",
@@ -317,19 +340,26 @@ export function renderGantt(container, view, state = {}) {
             const k = Math.round((d - E0) / DAY) + 1;
             if (n === 0) hdr.append(s("text", { x: 8, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `${T("parked · ≈ ")}${view.estimate ?? 0}${T(" working days if started · days from the start")}`));
             if (k >= 1 && (k - 1) % 5 === 0) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
-            if (k >= 1) hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, k));
+            // narrow zoom: a number on every 5th (10th at month zoom) day, at the line
+            if (k >= 1 && !narrow) hdr.append(s("text", { x: xx + dayW / 2, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, k));
+            else if (k >= 1 && (k - 1) % (tiny ? 10 : 5) === 0) hdr.append(s("text", { x: xx + 3, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5 }, k));
             continue;
         }
-        if (we) svg.append(s("rect", { x: xx, y: L.head, width: L.day, height: H - L.head, fill: "var(--hi)", opacity: 0.025 }));
-        if (wd === 1) { svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
+        if (we && !tiny) svg.append(s("rect", { x: xx, y: L.head, width: dayW, height: H - L.head, fill: "var(--hi)", opacity: 0.025 }));
+        if (wd === 1) { if (!tiny) svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" })); hdr.append(s("line", { x1: xx, y1: L.head - 22, x2: xx, y2: L.head, stroke: "var(--line)" })); }
         if (d.getUTCMonth() !== month) {
+            const first = month === -1;
             month = d.getUTCMonth();
-            const label = s("text", { x: xx + 6, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, `${MONTHS[month]} ${d.getUTCFullYear()}`);
+            // month zoom: a month is ≈120 px — the year only on the first month and on January
+            const label = s("text", { x: xx + 6, y: 20, fill: "var(--soft)", "font-size": 13, "font-weight": 600 }, tiny && !first && month !== 0 ? MONTHS[month] : `${MONTHS[month]} ${d.getUTCFullYear()}`);
             monthLabels.push({ el: label, x0: xx });
             hdr.append(label);
             hdr.append(s("line", { x1: xx, y1: 4, x2: xx, y2: L.head, stroke: "var(--line2)" }));
+            if (tiny) svg.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: H, stroke: "var(--line)" }));
         }
-        hdr.append(s("text", { x: xx + L.day / 2, y: L.head - 10, fill: we ? "var(--dim)" : "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, d.getUTCDate()));
+        // a day number on every day; week zoom — the date of each Monday at its tick; month zoom — months and Monday ticks only
+        if (!narrow) hdr.append(s("text", { x: xx + dayW / 2, y: L.head - 10, fill: we ? "var(--dim)" : "var(--muted)", "font-size": 11.5, "text-anchor": "middle" }, d.getUTCDate()));
+        else if (!tiny && wd === 1) hdr.append(s("text", { x: xx + 3, y: L.head - 10, fill: "var(--muted)", "font-size": 11.5 }, d.getUTCDate()));
     }
     hdr.append(s("line", { x1: 0, y1: L.head - 0.5, x2: W, y2: L.head - 0.5, stroke: "var(--line2)" }));
     const arrows = s("g"), bars = s("g");
@@ -342,8 +372,8 @@ export function renderGantt(container, view, state = {}) {
     if (loadPin) {
         for (let n = 0; n < days; n++) {
             const d = new Date(+t0 + n * DAY), xx = x(d);
-            if (isOff(d)) svg2.append(s("rect", { x: xx, y: L.head, width: L.day, height: LH - L.head, fill: "var(--hi)", opacity: 0.025 }));
-            if (d.getUTCDay() === 1) svg2.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: LH, stroke: "var(--line)" }));
+            if (isOff(d) && !tiny) svg2.append(s("rect", { x: xx, y: L.head, width: dayW, height: LH - L.head, fill: "var(--hi)", opacity: 0.025 }));
+            if (tiny ? d.getUTCDate() === 1 : d.getUTCDay() === 1) svg2.append(s("line", { x1: xx, y1: L.head, x2: xx, y2: LH, stroke: "var(--line)" }));
         }
         svg2.append(arrows2, bars2);
     }
@@ -397,7 +427,7 @@ export function renderGantt(container, view, state = {}) {
     // navigation to a stage from the panel (inputs/outputs, a link to a stage in a description): the same open, the bar — into the visible area; the step — into history,
     // the browser's "back" returns to the previous stage. It is searched in the whole view: a stage hidden by a filter (who · show · track · collapsed plan)
     // is opened, and the hiding filter is removed — with a note in the panel of what was removed. The stage is not in the view (another plan) — false: an ordinary navigation
-    const reveal = (it) => { const f = root.querySelector(".frame"); if (f) { f.scrollLeft = Math.max(0, x(it.s) - 6 * L.day); f.scrollTop = Math.max(0, (it.y ?? 0) - L.head - 4 * L.row); } };
+    const reveal = (it) => { const f = root.querySelector(".frame"); if (f) { f.scrollLeft = Math.max(0, x(it.s) - LEAD); f.scrollTop = Math.max(0, (it.y ?? 0) - L.head - 4 * L.row); } };
     const groupOf = (it) => view.tracks.find((t) => t.key === it.track)?.group;
     // remove what hides the stage; → labels of what was removed (empty — the stage is visible)
     const unhide = (it) => {
@@ -491,9 +521,9 @@ export function renderGantt(container, view, state = {}) {
                 wait ? h("span", { class: "own" }, `${T("waits for ")}${wait}`) : null, h("span", { class: "pct" }, `${own.length}${T(" stages · ")}${pct} %`)));
             svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), arrows);
             if (!dated.length) continue; // all stages of the group are parked — no bar
-            const bw = x(b) - x(a) + L.day - 4;
-            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: bw, height: 14, rx: 4, fill: "var(--faint)", opacity: 0.45 }));
-            bars.append(s("rect", { x: x(a) + 2, y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "var(--soft)", opacity: 0.8 }));
+            const bw = span(a, b, 2);
+            bars.append(s("rect", { x: x(a) + pd(2), y: r.y + 11, width: bw, height: 14, rx: 4, fill: "var(--faint)", opacity: 0.45 }));
+            bars.append(s("rect", { x: x(a) + pd(2), y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "var(--soft)", opacity: 0.8 }));
             continue;
         }
         if (r.kind === "loadhead") {
@@ -513,7 +543,7 @@ export function renderGantt(container, view, state = {}) {
             for (let n = 0; n < days; n++) {
                 const dd = new Date(+t0 + n * DAY), key = dd.toISOString().slice(0, 10);
                 if (off(dd) || poff.has(key)) {
-                    if (poff.has(key)) bs.append(s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "var(--faint)", "font-size": 10, "text-anchor": "middle" }, T("off")));
+                    if (poff.has(key) && !narrow) bs.append(s("text", { x: x(dd) + dayW / 2, y: r.y + L.row / 2 + 4, fill: "var(--faint)", "font-size": 10, "text-anchor": "middle" }, T("off")));
                     continue;
                 }
                 // cell: "this plan / total across all plans"; color — by "total" (overload is a property of the person, not of the plan)
@@ -523,9 +553,12 @@ export function renderGantt(container, view, state = {}) {
                 if (!total) continue;
                 const col = total >= 3 ? "#ef4444" : total === 2 ? "#f59e0b" : "#22c55e";
                 const label = view.groups || total === c ? String(total) : `${c}/${total}`;
-                const cell = s("rect", { x: x(dd) + 2, y: r.y + L.row / 2 - 10, width: L.day - 4, height: 20, rx: 4, fill: col, opacity: total >= 2 ? 0.75 : 0.35 });
+                // narrow zoom: the cell without its number (the tooltip keeps it), month zoom — edge to edge
+                const cp = narrow ? (tiny ? 0 : 1) : 2;
+                const cell = s("rect", { x: x(dd) + cp, y: r.y + L.row / 2 - 10, width: dayW - 2 * cp, height: 20, rx: narrow ? 1 : 4, fill: col, opacity: total >= 2 ? 0.75 : 0.35 });
                 cell.append(s("title", {}, `${p.name}, ${fmt(dd)}: ${view.groups ? `${total}` : `${T("in this plan ")}${c}${T(" of ")}${total}`}\n${everywhere.join("\n")}`));
-                bs.append(cell, s("text", { x: x(dd) + L.day / 2, y: r.y + L.row / 2 + 4, fill: "#0b1220", "font-size": label.length > 2 ? 10 : 11, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" }, label));
+                bs.append(cell);
+                if (!narrow) bs.append(s("text", { x: x(dd) + dayW / 2, y: r.y + L.row / 2 + 4, fill: "#0b1220", "font-size": label.length > 2 ? 10 : 11, "font-weight": 700, "text-anchor": "middle", "pointer-events": "none" }, label));
             }
             continue;
         }
@@ -534,14 +567,14 @@ export function renderGantt(container, view, state = {}) {
             continue;
         }
         if (r.kind === "ghost") {
-            const g = r.i, st = STATUS[g.status] ?? STATUS.plan, w = g.s ? x(g.e) - x(g.s) + L.day - 6 : 0, href = stageHref(view, g.plan, g.key.slice(g.plan.length + 1));
+            const g = r.i, st = STATUS[g.status] ?? STATUS.plan, w = g.s ? span(g.s, g.e, 3) : 0, href = stageHref(view, g.plan, g.key.slice(g.plan.length + 1));
             labAt(r.y, h("div", { class: "lrow ghost", "data-key": g.key, title: `${g.key} — ${g.title}${T(" (plan «")}${g.planTitle}»)`, onmouseenter: () => focus(g.key), onmouseleave: () => focus(null) },
                 h("span", { class: "mk" }, st.mark), h("span", { class: "t" }, h("a", { class: "tx one", href }, h("span", { class: "k" }, g.key), " ", g.title))));
             const gg = s("g", { "data-key": g.key, class: "ghost", style: "cursor:pointer" });
             gg.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
             const body = s("g", { class: "body" });
-            if (g.s) body.append(s("rect", { x: x(g.s) + 3, y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: g.color, stroke: g.color }));
-            else body.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(g)));
+            if (g.s) body.append(s("rect", { x: x(g.s) + pd(3), y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: g.color, stroke: g.color }));
+            else body.append(s("text", { x: x(today) + dayW, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(g)));
             gg.append(body);
             gg.addEventListener("mousemove", (ev) => { state.tip = { key: g.key, x: ev.clientX, y: ev.clientY }; show(g, ev); });
             gg.addEventListener("mouseenter", () => focus(g.key));
@@ -556,10 +589,10 @@ export function renderGantt(container, view, state = {}) {
             const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
             labAt(r.y, h("div", { class: "ltrack", style: `box-shadow:inset 4px 0 0 ${t.color}`, title: `${t.title}${T(" — track ")}${t.group ?? view.plan}:${t.key.split("/").at(-1)}` }, h("span", { class: "t" }, t.title), h("span", { class: "pct" }, `${pct} %`)));
             svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: t.color, opacity: 0.07 }), arrows);
-            if (dated.length) bars.append(s("rect", { x: x(a) + 2, y: r.y + 14, width: x(b) - x(a) + L.day - 4, height: 8, rx: 4, fill: t.color, opacity: 0.55 }));
+            if (dated.length) bars.append(s("rect", { x: x(a) + pd(2), y: r.y + 14, width: span(a, b, 2), height: 8, rx: 4, fill: t.color, opacity: 0.55 }));
             continue;
         }
-        const i = r.i, st = STATUS[i.status] ?? STATUS.plan, w = i.s ? x(i.e) - x(i.s) + L.day - 6 : 0;
+        const i = r.i, st = STATUS[i.status] ?? STATUS.plan, w = i.s ? span(i.s, i.e, 3) : 0;
         const parkBadge = i.parked && !noAxis;
         // a stage's open pilots — an icon of the worst state (late > waiting > today > paused > going),
         // details — in the tooltip and the panel; the stage's rollout — a badge as text and a bar (the bar only with a target),
@@ -594,10 +627,10 @@ export function renderGantt(container, view, state = {}) {
         g.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
         if (i.bs && (+i.bs !== +i.s || +i.be !== +i.e))
             // baseline — a shadow behind the bar: where the stage stood before the journal's events
-            g.append(s("rect", { x: x(i.bs) + 3, y: r.y + L.row / 2 - 11, width: x(i.be) - x(i.bs) + L.day - 6, height: 22, rx: 6, fill: "var(--soft)", opacity: 0.13 }));
+            g.append(s("rect", { x: x(i.bs) + pd(3), y: r.y + L.row / 2 - 11, width: span(i.bs, i.be, 3), height: 22, rx: 6, fill: "var(--soft)", opacity: 0.13 }));
         if (!i.s) {
             // a parked stage in a live plan: there is no bar — a label at today
-            g.append(s("text", { x: x(today) + L.day, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
+            g.append(s("text", { x: x(today) + dayW, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
             g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });
             g.addEventListener("mouseenter", () => focus(i.key));
             g.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; focus(null); });
@@ -607,17 +640,18 @@ export function renderGantt(container, view, state = {}) {
         }
         const body = s("g", { class: "body" });
         g.append(body);
-        body.append(s("rect", { x: x(i.s) + 3, y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: i.color, opacity: 0.32 }));
-        if (st.fill) body.append(s("rect", { x: x(i.s) + 3, y: r.y + L.row / 2 - 8, width: Math.max(4, Math.round(w * st.fill)), height: 16, rx: 5, fill: i.color }));
+        body.append(s("rect", { x: x(i.s) + pd(3), y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: i.color, opacity: 0.32 }));
+        if (st.fill) body.append(s("rect", { x: x(i.s) + pd(3), y: r.y + L.row / 2 - 8, width: Math.max(4, Math.round(w * st.fill)), height: 16, rx: 5, fill: i.color }));
         // outline — only for "waits" and with a gap from the bar, so as not to merge with its color; what it waits for — in the tooltip and the panel
         const waitCol = i.waitingOwner ? "#fbbf24" : i.waitingExternal ? "#93c5fd" : null;
-        if (waitCol) g.append(s("rect", { x: x(i.s), y: r.y + L.row / 2 - 11, width: w + 6, height: 22, rx: 7, fill: "none", stroke: waitCol, "stroke-width": 2 }));
+        if (waitCol) g.append(s("rect", { x: x(i.s) + pd(3) - 3, y: r.y + L.row / 2 - 11, width: w + 6, height: 22, rx: 7, fill: "none", stroke: waitCol, "stroke-width": 2 }));
         // cut (plan-cut-lint): a dashed right edge at the bar's right end — the color and the dash in CSS (.cut .cutl)
-        if (i.cut?.length) g.append(s("line", { class: "cutl", x1: x(i.e) + L.day - 3, y1: r.y + L.row / 2 - 9, x2: x(i.e) + L.day - 3, y2: r.y + L.row / 2 + 9 }));
-        let mx = x(i.e) + L.day + (waitCol ? 3 : 0);
+        if (i.cut?.length) g.append(s("line", { class: "cutl", x1: barEnd(i), y1: r.y + L.row / 2 - 9, x2: barEnd(i), y2: r.y + L.row / 2 + 9 }));
+        // text after the bar starts past its right edge (a bar's minimum width can reach past its last day at month zoom)
+        let mx = Math.max(x(i.e) + dayW, barEnd(i) + 3) + (waitCol ? 3 : 0);
         const mark = (text, fill, size = 12, weight = 400) => { const el = s("text", { x: mx, y: r.y + L.row / 2 + 5, fill, "font-size": size, "font-weight": weight }, text); g.append(el); mx += text.length > 2 ? text.length * 7.2 + 6 : 15; };
         // done — a check mark inside the bar at the right edge
-        if (i.status === "done") g.append(s("text", { x: x(i.s) + 3 + w - 5, y: r.y + L.row / 2 + 4.5, fill: "#0b1220", "font-size": 12, "font-weight": 700, "text-anchor": "end", "pointer-events": "none" }, "✓"));
+        if (i.status === "done" && w >= 14) g.append(s("text", { x: x(i.s) + pd(3) + w - 5, y: r.y + L.row / 2 + 4.5, fill: "#0b1220", "font-size": 12, "font-weight": 700, "text-anchor": "end", "pointer-events": "none" }, "✓"));
         if (i.critical) mark("◆", "#fde68a", 12);
 
         g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });
@@ -633,7 +667,7 @@ export function renderGantt(container, view, state = {}) {
         // a vertical line a bit left of the stage start: from the input bar (with a gap — from its tail at its end) down or up to the middle
         // of the stage bar, and a short segment into its start from the left; an input below the stage (another track) — the line goes up
         const down = i.y > src.y;
-        const bx = x(i.s) + 3, vx = bx - 7, edge = down ? src.y + L.row - 7 : src.y + 7, mid = i.y + L.row / 2, endX = x(src.e) + L.day - 3;
+        const bx = x(i.s) + pd(3), vx = bx - 7, edge = down ? src.y + L.row - 7 : src.y + 7, mid = i.y + L.row / 2, endX = barEnd(src);
         const d = endX < vx ? `M${endX},${src.y + L.row / 2} H${vx} V${mid} H${bx}` : `M${vx},${edge} V${mid} H${bx}`;
         const bad = i.early?.includes(k); // started in fact, but this input is not closed
         const a = s("path", { class: `dep${bad ? " bad" : ""}`, "data-from": k, "data-to": i.key, d, fill: "none" });
@@ -641,7 +675,7 @@ export function renderGantt(container, view, state = {}) {
         arrows.append(a);
     }
     if (!noAxis && today >= t0 && today <= t1) {
-        const tx = x(today) + L.day / 2;
+        const tx = x(today) + dayW / 2;
         svg.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: H, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
         if (loadPin) svg2.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: LH, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
         hdr.append(s("line", { x1: tx, y1: L.head - 26, x2: tx, y2: L.head, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
@@ -681,6 +715,7 @@ export function renderGantt(container, view, state = {}) {
     // the scroll of the old canvas — a fresh state.scroll: the scroll event is asynchronous and might not have come before the redraw
     const was = !state.fresh && container.querySelector(".frame");
     if (was) state.scroll = { left: was.scrollLeft, top: was.scrollTop };
+    if (state.zoomScroll) { state.scroll = state.zoomScroll; state.zoomScroll = null; } // a zoom switch: the old scroll is in the old scale (setZoom)
     mount(container, root, state);
     ctl.layout();
     if (state.hover && byKey.has(state.hover)) paint(state.hover);
@@ -689,18 +724,20 @@ export function renderGantt(container, view, state = {}) {
         state.opened = true;
         const want = decodeURIComponent(location.hash.slice(1));
         const it = items.find((i) => i.key === want || idOf(i) === want);
-        if (it) { open(it); state.scroll = { left: it.s ? Math.max(0, x(it.s) - 6 * L.day) : 0, top: Math.max(0, it.y - L.head - 4 * L.row) }; }
+        if (it) { open(it); state.scroll = { left: it.s ? Math.max(0, x(it.s) - LEAD) : 0, top: Math.max(0, it.y - L.head - 4 * L.row) }; }
     }
     // the stage for which a filter was removed (openFound): the bar — into the visible area already in the new layout
-    if (state.revealKey) { const it = byKey.get(state.revealKey); state.revealKey = null; if (it) state.scroll = { left: Math.max(0, x(it.s) - 6 * L.day), top: Math.max(0, (it.y ?? 0) - L.head - 4 * L.row) }; }
+    if (state.revealKey) { const it = byKey.get(state.revealKey); state.revealKey = null; if (it) state.scroll = { left: Math.max(0, x(it.s) - LEAD), top: Math.max(0, (it.y ?? 0) - L.head - 4 * L.row) }; }
     if (state.scroll) { frame.scrollLeft = state.scroll.left; frame.scrollTop = state.scroll.top; }
-    else if (!noAxis && L.label + x(today) > frame.clientWidth - 8 * L.day) frame.scrollLeft = Math.max(0, x(today) - 6 * L.day);
+    else if (!noAxis && L.label + x(today) > frame.clientWidth - 8 * L.day) frame.scrollLeft = Math.max(0, x(today) - LEAD);
     for (let n = 0; n < monthLabels.length; n++) monthLabels[n].x1 = monthLabels[n + 1]?.x0 ?? W;
     const pinMonths = () => {
         const left = frame.scrollLeft;
         for (const m of monthLabels) {
             const w = m.el.getComputedTextLength?.() ?? 100;
             m.el.setAttribute("x", String(Math.max(m.x0 + 6, Math.min(left + 6, m.x1 - w - 8))));
+            // a label wider than its (partial) month would run over the next month's label — hide it
+            m.el.setAttribute("visibility", m.x1 - m.x0 < w + 14 ? "hidden" : "visible");
         }
     };
     pinMonths();

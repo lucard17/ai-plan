@@ -1120,7 +1120,7 @@ address. No writes; empty — "nothing is hanging".
 
 ### Plan Gantt
 
-`/p/<plan>[?who=&show=&hide=][#<key>]`. The view `planView`: the plan's Gantt (`ganttView`) plus close, area, the plan index for the section
+`/p/<plan>[?who=&show=&hide=&zoom=][#<key>]`. The view `planView`: the plan's Gantt (`ganttView`) plus close, area, the plan index for the section
 rail, and people's load across all plans (`loadAll`). `#<key>` opens the stage panel and scrolls to the stage; the open stage is written into
 the `#` of the address.
 
@@ -1134,7 +1134,12 @@ the `#` of the address.
   by the next check (a link to the Pilots screen, state badge), open questions (a link to the Questions screen, whom they wait for, the stage),
   and "incidental" — not started stages off the critical path, folded with a count. A stage link opens the stage in the panel.
 - **Controls** — one line: "who" (`?who=`), "show" — all · waits for a decision · in progress · this week (`?show=owner|active|week`),
-  "tracks" — checkboxes (`?hide=<track,…>`), on the right — the links icon. When nothing matches the filter — "reset".
+  "tracks" — checkboxes (`?hide=<track,…>`), "scale" — days · weeks · months (`?zoom=day|week|month`: 32 · 12 · 4 px per day; day is the
+  default and is not written into the address unless chosen; an unknown value is dropped; the last choice is kept in the browser,
+  `tools.plan.zoom`, the address wins over it), on the right — the links icon. When nothing matches the filter — "reset".
+- **Zoom** — at weeks the header shows month names and the date of each Monday, at months — month names (the year on the first month and on
+  January) and Monday ticks, without off-day shading, lines at month starts; the load cells lose their numbers (the tooltip keeps them) and
+  "off"; a bar is at least 4 px wide, the marks after it start past its end. Switching keeps the same middle date in view.
 - **Canvas** — one scroll area: dates stick to the top, labels to the left. A stage row (a 320 px column; with the panel open — 240): status
   icon, key and title up to two lines (no description — a dotted line under the title), badges under it — pilot (an overdue check — red) and
   coverage, unplanned, parked, started before an input, waits for a decision or for something external; assignee, effort. The bar — a fill by
@@ -1162,7 +1167,7 @@ with these differences:
   and replace the address (without a history entry; a set with its order is saved in "Views" and goes out as a link);
 - stages have the id `<plan>/<key>`, there is no critical path; cross-plan targets on the canvas are arrows, ghosts only for plans outside the
   canvas;
-- "who" and "show" — as in a plan (`?who=` — from the "People" section), no "tracks"; instead of "about the plan" — "summary";
+- "who", "show" and "scale" — as in a plan (`?who=` — from the "People" section), no "tracks"; instead of "about the plan" — "summary";
 - the load — over the set, a cell is one number; the stage panel has a line "plan" with a link to its Gantt, the `#` of the address is not
   written (`/all#<plan>/<key>` opens the stage on load).
 
