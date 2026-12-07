@@ -2692,7 +2692,6 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: another Host — 421"           "421" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "host: evil.example:$qport" -H "origin: http://evil.example:$qport" -d '{"option":1}' "$QU/api/plans/qp/questions/Q-8/answer"
     expect "serve: an extra field — 400"          "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1,"junk":1}' "$QU/api/plans/qp/questions/Q-8/answer"
     expect "serve: the wrong write route — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"text":"x"}' "$QU/api/plans/qp/items/a/now"
-    expect "serve: an event fix is not a page write — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"annul","why":"x"}' "$QU/api/plans/qp/items/a/events/00000000-0000-4000-8000-000000000000/fix"
     # stage events of the panel (ui-act) go through the same write check; the body is narrower than REST: start · deployed · done · wait only
     EVW=(-H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU")
     expect "serve: a stage event without the token — 403" "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: http://$QU" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
@@ -2704,6 +2703,20 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: done without an effect — 422"          "422" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"done"}' "$QU/api/plans/qp2/items/a/events"
     expect "serve: a stage event from the page — written" '"ev":"start"' curl -s "${EVW[@]}" -d '{"ev":"start"}' "$QU/api/plans/qp2/items/a/events"
     expect "serve: the page's event is via ui" "'start/ui'" qq sql --plan qp2 "select ev || '/' || via a from events where item_uid = (select uid from items where plan = 'qp2' and key = 'a') order by id desc limit 1"
+    # a fix of a stage event (the panel's "fix" form) goes through the same write check; the body is the REST one, rights and 409/404 are the core's
+    fxu="$(qq sql --plan qp2 "select uid from events where item_uid = (select uid from items where plan = 'qp2' and key = 'a') order by id desc limit 1" | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}' | head -1)"
+    FXP="$QU/api/plans/qp2/items/a/events/$fxu/fix"
+    expect "serve: an event fix without the token — 403" "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: http://$QU" -d '{"ev":"annul","why":"x"}' "$FXP"
+    expect "serve: an event fix, another Origin — 403"   "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://evil.example" -d '{"ev":"annul","why":"x"}' "$FXP"
+    expect "serve: an event fix as a form — 403"         "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"annul","why":"x"}' "$FXP"
+    expect "serve: an event fix, an extra field — 400"   "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"annul","why":"x","junk":1}' "$FXP"
+    expect "serve: an event fix not from the list — 400" "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"erase","why":"x"}' "$FXP"
+    expect "serve: an event fix without a reason — 400"  "400" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"annul"}' "$FXP"
+    expect "serve: a fix of an unknown event — 404"      "404" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"annul","why":"x"}' "$QU/api/plans/qp2/items/a/events/00000000-0000-4000-8000-000000000000/fix"
+    expect "serve: a trailing slash in the fix route — 404" "404" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"annul","why":"x"}' "$FXP/"
+    expect "serve: an event fix from the page — written" '"annulled":true' curl -s "${EVW[@]}" -d '{"ev":"annul","why":"a wrong button"}' "$FXP"
+    expect "serve: the same fix again — 409 (the core's order)" "409" curl -s -o /dev/null -w '%{http_code}' "${EVW[@]}" -d '{"ev":"annul","why":"a wrong button"}' "$FXP"
+    expect "serve: the page's fix is via ui" "'annul/ui'" qq sql --plan qp2 "select ev || '/' || via a from event_fixes where event_uid = '$fxu' order by id desc limit 1"
     expect "serve: a GET path with PUT — 405" "405" curl -s -o /dev/null -w '%{http_code}' -X PUT "$QU/api/hanging"
     expect "serve: a read by another Host (DNS rebinding) — 421" "421" curl -s -o /dev/null -w '%{http_code}' -H "host: evil.example:$qport" "$QU/questions"
     expect "serve: broken percent-encoding in a write path — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"option":1}' "$QU/api/plans/%E0/questions/Q-1/answer"
@@ -3454,6 +3467,23 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     fi
 fi
 kill "$pspid" 2>/dev/null; wait "$pspid" 2>/dev/null
+# panel events on parked stages (local serve, a page in Russian): the core takes events of a parked stage (a start is an implicit unpark) — the
+# buttons stay with a note; a parked plan has no buttons (can.event false) — a note why; the fix form of the local page writes through the serve's fix route
+if [ "$have_browser" = 1 ]; then
+    EPK_DB="$(newdb epk)"; epk() { PLAN_DB="$EPK_DB" "$P" "$@"; }
+    epk init pk "Parked stages" >/dev/null; epk track A "Track" --plan pk >/dev/null
+    epk add s A "a parked stage" 1 --plan pk >/dev/null; epk add w A "waits for the parked one" 1 --plan pk --waits s >/dev/null
+    epk park pk/s --why "later" >/dev/null
+    epk init pq "A parked plan" >/dev/null; epk track A "Track" --plan pq >/dev/null; epk add a A "a stage" 1 --plan pq >/dev/null
+    epk park pq --why "later" >/dev/null
+    epkp=$(freeport); PLAN_DB="$EPK_DB" PLAN_LANG=ru "$P" serve --port "$epkp" >/dev/null 2>&1 & epkpid=$!
+    if ready "$epkp" "$epkpid" "serve (parked stage events)"; then
+        browser "http://127.0.0.1:$epkp" eventfix evparked "browser panel events: parked" pk s w pq a "a wrong button"
+        expect "panel events: start of a parked stage from the page — via ui, unparked" "'start/ui/unpark'" epk sql --plan pk "select e.ev || '/' || e.via || '/' || p.ev a from events e join plan_parks p on p.event_uid = e.uid where e.item_uid = (select uid from items where plan = 'pk' and key = 's')"
+        expect "panel events: the fix from the local page — via ui" "'annul/ui'" epk sql --plan pk "select ev || '/' || via a from event_fixes where item_uid = (select uid from items where plan = 'pk' and key = 's')"
+    fi
+    kill "$epkpid" 2>/dev/null; wait "$epkpid" 2>/dev/null
+fi
 # page styles (20.11): a "//" line inside a CSS literal is not a CSS comment, the parser drops the next rule (✓ of thresholds without color)
 css_bad=$(for f in "$root"/src/ui/*.js; do awk -v F="$(basename "$f")" '/_CSS *= *`/{c=1} c && /^[[:space:]]*\/\//{print F":"NR} c && /`;?[[:space:]]*$/ && !/_CSS *= *`/{c=0}' "$f"; done)
 [ -z "$css_bad" ] && ok "ui: no // lines in CSS literals" || bad "ui: a // line in a CSS literal — $css_bad"

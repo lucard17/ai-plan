@@ -2094,7 +2094,7 @@ if (cmd === "serve") {
     // an invisible plan and a missing plan are the same for the page: null (→ 404)
     const found = (fn) => { try { return fn(); } catch (e) { if (e instanceof PlanError && e.code === "not_found") return null; throw e; } };
     if (!flags.shared) {
-        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, pageEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
+        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, pageEventBody, fixEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
         // Host: only the addresses of this loopback server; a page under a foreign name (DNS rebinding) is not served and does not write
         const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
         const hostOk = (req) => !LOOPBACK || (typeof req.headers.host === "string" && hosts.has(req.headers.host));
@@ -2103,13 +2103,15 @@ if (cmd === "serve") {
         const readJson = (req) => new Promise((done, fail) => { const c = []; let n = 0; req.on("data", (x) => { n += x.length; if (n > 65536) { fail(new PlanError("bad_request", "body larger than 64 KB")); req.destroy(); } else c.push(x); });
             req.on("end", () => { try { done(JSON.parse(Buffer.concat(c).toString("utf8") || "{}")); } catch { fail(new PlanError("bad_request", "body is not JSON")); } }); req.on("error", fail); });
         const CODE = { bad_request: 400, forbidden: 403, not_found: 404, conflict: 409, invalid: 422 };
-        // writes from the page: questions (an answer and its change, drop, redirect, reopen), board cards (add, set, move, comment) and
-        // stage events of the stage panel (start, deployed, done, wait: pageEventBody); the same routes as the shared service, bodies the same or narrower
+        // writes from the page: questions (an answer and its change, drop, redirect, reopen), board cards (add, set, move, comment),
+        // stage events of the stage panel (start, deployed, done, wait: pageEventBody) and fixes of stage events (the panel's "fix" form:
+        // fixEventBody); the same routes as the shared service, bodies the same or narrower; rights and meaning are the core's
         const write = async (req, res, url) => {
             const m = url.pathname.match(/^\/api\/plans\/([^/]+)\/questions\/([^/]+)\/(answer|drop|redirect|reopen)$/);
             const km = url.pathname.match(/^\/api\/kcards(?:\/(K-\d{1,9})\/(set|move|comment))?$/i);
             const em = url.pathname.match(/^\/api\/plans\/([^/]+)\/items\/([^/]+)\/events$/);
-            if (!m && !km && !em) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
+            const fm = url.pathname.match(/^\/api\/plans\/([^/]+)\/items\/([^/]+)\/events\/([^/]+)\/fix$/);
+            if (!m && !km && !em && !fm) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
             if (!writeOk(req)) { res.writeHead(403, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "forbidden", message: "writes only from the page of this aiplan serve" } })); return; }
             try {
                 const dec = (x) => { try { return decodeURIComponent(x); } catch { throw new PlanError("bad_request", "path: broken percent-encoding"); } };
@@ -2123,6 +2125,12 @@ if (cmd === "serve") {
                     const b = pageEventBody(await readJson(req)), uctx = { actor: ctx.actor, via: "ui" };
                     core.reloadStore(s);
                     const n = dec(em[1]), r = core.addEvent(s, uctx, core.resolvePlan(s, uctx, n)?.name ?? n, dec(em[2]), b);
+                    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r)); return;
+                }
+                if (fm) {
+                    const b = fixEventBody(await readJson(req)), uctx = { actor: ctx.actor, via: "ui" };
+                    core.reloadStore(s);
+                    const n = dec(fm[1]), r = core.fixEvent(s, uctx, core.resolvePlan(s, uctx, n)?.name ?? n, dec(fm[2]), dec(fm[3]), b);
                     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r)); return;
                 }
                 const n = dec(m[1]), ref = dec(m[2]), uctx = { actor: ctx.actor, via: "ui" };

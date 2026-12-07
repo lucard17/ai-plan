@@ -1770,7 +1770,7 @@ try {
         // annulled|retimed|form|conflict|feedfix run in the gateway shell (/tools/plan/<route>, iframe);
         // hidden: there is no "fix" form, on a mirror (a plain page) or in the shell under another account (shell=shell)
         const [scn, ...rest] = args;
-        const D = scn === "hidden" && rest[2] !== "shell" ? "document" : "document.querySelector('iframe')?.contentDocument";
+        const D = (scn === "hidden" && rest[2] !== "shell") || scn === "evparked" ? "document" : "document.querySelector('iframe')?.contentDocument";
         await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
         const navShell = async (p) => { await page("Page.navigate", { url: "about:blank" }); await sleep(100); errors.length = 0; await page("Page.navigate", { url: `${base}/tools/plan${p}` }); };
         const openPanel = () => until(`!!${D}?.querySelector('.side .ev .el')`, 10000);
@@ -1885,6 +1885,37 @@ try {
                 const st = await evalJs(`(() => ({ evb: (${D}).querySelectorAll('.side .evb').length, acts: (${D}).querySelectorAll('.side [data-act^=ev-]').length, ev: (${D}).querySelectorAll('.side .ev').length }))()`);
                 !st.evb && !st.acts && st.ev > 0 ? ok(`${name} (${st.ev} events, no buttons)`) : bad(`${name} — ${JSON.stringify(st)}`);
             }
+        } else if (scn === "evparked") {
+            // a local serve page (no account: can.event everywhere): a parked stage keeps its buttons with a note that «start» unparks it, a stage
+            // waiting for a parked one — a note that its input stays parked, a stage of a parked plan — no buttons and a note why; then «start»
+            // from the panel (the note is gone) and a fix of that event from the panel's form (the fix route of the local serve). The test runs the
+            // page in Russian: the fix form's op values must stay the REST words (annul | restore | at), only labels are translated
+            const [name, plan, self, chain, pplan, pkey, why] = rest;
+            const acts = () => evalJs(`[...document.querySelectorAll('.side .evb [data-act]')].map((b) => b.dataset.act).join(',')`);
+            const note = (k) => evalJs(`document.querySelector('.side .evn[data-park=${k}]')?.textContent ?? null`);
+            await go(`/p/${plan}?poll=400#${self}`);
+            if (!(await until(`!!document.querySelector('.side .evb')`, 10000))) bad(`${name}: no event buttons on a parked stage ${errors[0] ?? ""}`);
+            else {
+                const n = await note("self"), a = await acts();
+                n?.length > 0 && a === "ev-start,ev-done,ev-wait" ? ok(`${name}: a parked stage — buttons ${a} and the note "${n}"`) : bad(`${name}: parked stage — ${JSON.stringify({ n, a })}`);
+            }
+            await go(`/p/${plan}#${chain}`);
+            const nc = (await until(`!!document.querySelector('.side .evb')`, 10000)) ? await note("chain") : null;
+            nc?.length > 0 ? ok(`${name}: a stage waiting for a parked one — the note "${nc}"`) : bad(`${name}: chain note — ${nc}`);
+            await go(`/p/${pplan}#${pkey}`);
+            const pp = (await until(`!!document.querySelector('.side .ph')`, 10000)) ? await evalJs(`({ evb: document.querySelectorAll('.side .evb').length, n: document.querySelector('.side .evn[data-park=plan]')?.textContent ?? null })`) : null;
+            pp && !pp.evb && pp.n?.includes(`aiplan unpark ${pplan}`) ? ok(`${name}: a stage of a parked plan — no buttons, the note "${pp.n}"`) : bad(`${name}: parked plan — ${JSON.stringify(pp)}`);
+            await go(`/p/${plan}?poll=400#${self}`);
+            await until(`!!document.querySelector('.side .evb [data-act=ev-start]')`, 10000);
+            await evalJs(`document.querySelector('.side .evb [data-act=ev-start]').click()`);
+            (await until(`!!document.querySelector('.side .evb [data-act=ev-deployed]') && !document.querySelector('.side .evn[data-park]')`, 9000))
+                ? ok(`${name}: «start» on the parked stage — in progress, the note is gone`) : bad(`${name}: start — ${await evalJs(`document.querySelector('.side .evb .err')?.textContent ?? 'no .err'`)}`);
+            const r = await evalJs(`(() => { const d = [...document.querySelectorAll('.side .ev details.fxf')][0]; if (!d) return "no fix form"; d.open = true;
+                d.querySelector('input[data-ff=op][value=annul]').click();
+                const w = d.querySelector('input[data-ff=why]'); w.value = ${JSON.stringify(why)}; w.dispatchEvent(new Event('input', { bubbles: true }));
+                d.querySelector('[data-act=fix-go]').click(); return "ok"; })()`);
+            r === "ok" && await until(`[...document.querySelectorAll('.side .ev.ann .fx')].some((x) => x.textContent.includes(${JSON.stringify(why)}))`, 9000)
+                ? ok(`${name}: the fix form on a local serve page — the start is annulled`) : bad(`${name}: fix from the local page — ${r}: ${await evalJs(`document.querySelector('.side .fxf .err')?.textContent ?? 'no .err'`)}`);
         } else bad(`eventfix: unknown scenario ${scn}`);
         if (errors.length) bad(`eventfix ${scn}: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
     } else if (mode === "goals") {

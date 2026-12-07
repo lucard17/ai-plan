@@ -1082,7 +1082,8 @@ navigation:
   also checks `Origin`, `Host` (`127.0.0.1`/`localhost`/`[::1]` of this port — on any request: DNS rebinding, a foreign name — 421) and
   `content-type: application/json`: a form and a foreign page cannot write; local `serve` takes no other writes than
   `POST …/questions/Q-<n>/answer|drop|redirect|reopen`, `POST /api/kcards`, `POST /api/kcards/K-<n>/set|move|comment` and
-  `POST /api/plans/<plan>/items/<key>/events` (event fixes are not among them); `serve --host` on a non-loopback
+  `POST /api/plans/<plan>/items/<key>/events` and `POST /api/plans/<plan>/items/<key>/events/<uid>/fix` (an event fix, the same body as the
+  REST route); `serve --host` on a non-loopback
   address — no writes from the page. The `build` file — no writes.
 
 ### For me
@@ -1289,6 +1290,10 @@ journal, [Event fixes](#event-fixes)) and events of one's own stage (below); eve
   stage's buttons are disabled; a refusal is the server's text under the buttons (`role=alert`), what was typed stays; success refreshes the view.
   Local `serve` (loopback, the page's write token) takes the same route with a narrower body: `ev` ∈ start · deployed · done · wait, `why`,
   `effect`, `mr` — nothing else (no `at`, `days`, `cost`, `take`: 400).
+  A parked stage keeps its buttons — the core takes its events, and a start is an implicit unpark — with a note above them: a stage parked itself —
+  "start" brings it back into dates, as `unpark` does; a stage waiting for a parked one — "start" starts it anyway, the parked input stays parked.
+  A stage of a parked plan has no buttons (`can.event` is `false`), a note says so instead: bring the plan back first (`aiplan unpark <plan>`).
+  A repeated press after a lost response may write the event twice: the route has no idempotency key yet; check the journal before pressing again.
 
 - **Place**: docked on the right, 340 px, the handle on the left edge drags it from 320 px to 70 % of the window, a double click — back to 340
   (`tools.plan.panelWidth`, clamped when the window resizes). At least 400 px must remain for the bars (the work area minus the label column),

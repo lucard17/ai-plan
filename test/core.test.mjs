@@ -3764,6 +3764,13 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual(ev(own, "cc"), { s1: false, s2: false }, "can.event: a closed plan — none");
     mkPlan("cp2"); park(k, own, "cp2", { why: "later" });
     assert.deepEqual(ev(own, "cp2"), { s1: false, s2: false }, "can.event: a parked plan — none");
+    assert.ok(planView(k, own, "cp2").items.every((i) => i.parked?.kind === "plan"), "can.event: stages of a parked plan carry parked.kind plan (the panel's note why there are no buttons)");
+    // a parked stage (not the plan): the core takes its events, so the buttons stay (the panel adds a note); a start is an implicit unpark
+    mkPlan("cps"); park(k, own, "cps", { key: "s1", why: "later" });
+    const ps1 = planView(k, own, "cps").items.find((i) => i.key === "s1");
+    assert.equal(ps1.parked?.kind, "self", "can.event: a parked stage is parked.kind self");
+    assert.equal(ps1.can.event, true, "can.event: a parked stage keeps its buttons — the write takes its events");
+    assert.deepEqual(addEvent(k, as, "cps", "s1", { ev: "start" }).unparked, ["cps/s1"], "can.event: a start of a parked stage is an implicit unpark (the panel's note)");
     const d = createDraft(k, own, "ce");
     assert.deepEqual(ev(own, d.name), { s1: false, s2: false }, "can.event: a draft — none");
     mkPlan("cm"); k.db.prepare("update plans set mirror_of = 'http://127.0.0.1:1/cm' where name = 'cm'").run();

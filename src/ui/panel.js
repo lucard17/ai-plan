@@ -76,6 +76,7 @@ const PANEL_CSS = `
 /* stage events of one's own stage: a row of buttons and a small form under it (inputs, the disabled state and the error — as in the fix form) */
 .pg .side .evb{margin:8px 0 10px;color:var(--muted);font-size:12.5px} .pg .side .evbs{display:flex;flex-wrap:wrap;gap:6px} .pg .side .evbs .fxgo{margin-top:0}
 .pg .side .evf input{width:100%;box-sizing:border-box;margin-top:6px}
+.pg .side .evn{color:var(--muted);font-size:12px;margin:6px 0}
 .pg .side .fxf .err,.pg .side .evb .err{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-size:12px;margin-top:4px}
 `;
 
@@ -451,7 +452,7 @@ function fixCtl(side, i, c, e) {
     const busy = FIXUI.busy.has(uid);
     const key = (k) => `${uid} ${k}`;
     const val = (k) => FIXUI.d.get(key(k)) ?? "";
-    const op0 = ann ? T("restore") : "annul";
+    const op0 = ann ? "restore" : "annul";   // op values are the REST words (annul | restore | at), only labels are translated
     const radio = (op, label) => h("label", {},
         h("input", { type: "radio", name: `fx-${uid}`, "data-ff": "op", value: op, checked: (val("op") || op0) === op ? "" : null, disabled: busy ? "" : null, onchange: (ev) => FIXUI.d.set(key("op"), ev.target.value) }),
         ` ${label}`);
@@ -477,9 +478,9 @@ function fixCtl(side, i, c, e) {
         side.panelState?.refresh?.();
     };
     return h("details", { class: "fxf", open: FIXUI.open.has(uid) ? "" : null, ontoggle: (ev) => { if (ev.currentTarget.open) FIXUI.open.add(uid); else FIXUI.open.delete(uid); } },
-        h("summary", { "data-act": T("fix") }, "fix"),
-        radio(T("annul"), "annul"),
-        ann ? radio(T("restore"), "restore") : null,
+        h("summary", { "data-act": "fix" }, T("fix")),
+        radio("annul", T("annul")),
+        ann ? radio("restore", T("restore")) : null,
         radio("at", T("another time")),
         h("input", { type: "date", "data-ff": "at", "aria-label": T("new event time"), value: val("at"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("at"), ev.target.value) }),
         h("input", { "data-ff": "why", type: "text", placeholder: T("why (required)"), value: val("why"), disabled: busy ? "" : null, oninput: (ev) => FIXUI.d.set(key("why"), ev.target.value) }),
@@ -496,6 +497,9 @@ function fixCtl(side, i, c, e) {
 // The write — POST /api/plans/<plan>/items/<key>/events (the CLI's route); a refusal — the server's text under the buttons (role=alert), what was
 // typed stays; while a write is in flight the stage's buttons are disabled. Typed text, the open form, the error and the sending state live by stage id:
 // the panel redraws on poll. Text goes into the DOM only through h()
+// A parked stage (i.parked): the server takes its events, and a start is an implicit unpark (the core's addEvent) — the buttons stay, and a
+// note above them says so: "self" — «start» brings the stage back into dates; "chain" — «start» starts it, the parked input stays parked.
+// A parked plan has no buttons (can.event is false there) — fillPanel says why with a note of its own
 const EV_TEXT_MAX = 4000, EV_MR_MAX = 110; // the REST body schema (shared.mjs: text 1…4000, repo!N)
 const EVUI = { d: new Map(), open: new Map(), err: new Map(), busy: new Set() };
 function eventCtl(side, i, c) {
@@ -530,7 +534,10 @@ function eventCtl(side, i, c) {
     const toggle = (f, focus) => () => { if (form === f) EVUI.open.delete(id); else EVUI.open.set(id, f); EVUI.err.delete(id); redraw(form === f ? null : focus); };
     const field = (k, attrs) => h("input", { type: "text", "data-ef": k, "data-keep": `ev-${k}`, value: val(k), disabled: dis, oninput: (ev) => EVUI.d.set(key(k), ev.target.value), ...attrs });
     const st = i.status, wx = !!i.waitingExternal, pilotOpen = (i.pilots ?? []).some((p) => p.state === "open");
+    const pk = i.parked?.kind;
     return h("div", { class: "evb" },
+        pk === "self" ? h("div", { class: "evn", "data-park": "self" }, T("the stage is parked: «start» brings it back into dates, as unpark does")) : null,
+        pk === "chain" ? h("div", { class: "evn", "data-park": "chain" }, T("the stage waits for a parked stage: «start» starts it anyway, the parked input stays parked")) : null,
         h("div", { class: "evbs" },
             st === "plan" ? btn("ev-start", T("start"), () => { send({ ev: "start" }); }) : null,
             st === "progress" && wx ? btn("ev-start", T("resume work"), () => { send({ ev: "start" }); }) : null,
@@ -586,6 +593,9 @@ function fillPanel(side, i, c) {
     side.append(dl);
     // events of one's own stage (can.event from the server) — not for a done or dropped one
     if (i.can?.event && typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done") side.append(eventCtl(side, i, c));
+    // a parked plan: the page offers no stage events there (can.event is false) — a note instead of silently missing buttons
+    else if (typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done" && i.parked?.kind === "plan")
+        side.append(h("div", { class: "evn", "data-park": "plan" }, `${T("the plan is parked: no stage events from the page; bring the plan back first: ")}aiplan unpark ${idOf(i).split("/")[0]}`));
     // "remaining": the current one (text and "held by" — inline markdown, <plan>/Q-<n> — a link to the question), history — folded
     if (i.now || i.nowLog?.length) {
         const past = (i.nowLog ?? []).slice(i.now ? 1 : 0);

@@ -804,6 +804,9 @@ const PLAN_RU = {
     "what the stage waits for": "чего ждёт этап",
     "record the wait": "записать ожидание",
     "an effect is needed — a stage is not closed without one": "нужен эффект — без него этап не закрывается",
-    "say what the stage waits for": "напишите, чего ждёт этап"
+    "say what the stage waits for": "напишите, чего ждёт этап",
+    "the stage is parked: «start» brings it back into dates, as unpark does": "этап без срока: «начать» возвращает его в даты, как unpark",
+    "the stage waits for a parked stage: «start» starts it anyway, the parked input stays parked": "этап ждёт этапа без срока: «начать» всё равно начнёт его, вход останется без срока",
+    "the plan is parked: no stage events from the page; bring the plan back first: ": "план без срока: событий этапов со страницы нет; сначала верните план: "
 };
 const T = (s) => (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru" && Object.hasOwn(PLAN_RU, s) ? PLAN_RU[s] : s);

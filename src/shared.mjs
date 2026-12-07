@@ -386,6 +386,8 @@ export const kcardBody = (op, b) => ({ add: B.kcardAdd, set: B.kcardSet, move: B
 export const PAGE_EVENTS = ["start", "deployed", "done", "wait"];
 const PAGE_EVENT = V.obj({ ev: (v, f) => (PAGE_EVENTS.includes(v) ? v : bad(`${f}: ${PAGE_EVENTS.join(" | ")}`)), "why?": V.text, "effect?": V.text, "mr?": V.mr });
 export const pageEventBody = (b) => PAGE_EVENT(b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
+// a fix of a stage event from the loopback page (the panel's "fix" form): the same body schema as the REST route (ev annul | at | restore, at?, why)
+export const fixEventBody = (b) => B.fixEvent(b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // question list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const QUESTIONS_Q = ["plan", "state", "who", "to", "mine"];
 export function questionsParams(query) {
