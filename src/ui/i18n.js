@@ -231,6 +231,8 @@ const PLAN_RU = {
     "agent: ": "агент: ",
     "agents": "агенты",
     "all": "все",
+    "nothing hangs on ": "ничего не висит на ",
+    " — showing all": " — показано всё",
     "also hanging: ": "висит ещё: ",
     "amend": "править",
     "amend ": "правка ",

@@ -1396,6 +1396,7 @@ try {
             return { rows: rs.map((r) => ({ who: r.querySelector('td.w')?.dataset.who ?? null, text: r.querySelector('td.w')?.textContent ?? null })),
                 opts: [...document.querySelectorAll('.ctl select[data-f=who] option')].map((o) => [o.value, o.textContent]),
                 sel: document.querySelector('.ctl select[data-f=who]')?.value ?? null, search: location.search,
+                note: document.querySelector('.ctl [data-f=who-dropped]')?.textContent ?? null,
                 imgs: document.querySelectorAll('.hang img, .ctl img, .hang [onerror], .ctl [onerror]').length, xss: window.__xss ?? null }; })()`);
         await go("/hanging");
         let v = await look();
@@ -1421,7 +1422,7 @@ try {
         for (const q of ["nobody", "<img src=x onerror=window.__xss=1>"]) {
             await go(`/hanging?who=${encodeURIComponent(q)}`);
             v = await look();
-            v.rows.length === total && v.sel === "" && !new URLSearchParams(v.search).has("who") && v.xss === null ? ok(`${P} ?who=${JSON.stringify(q)} is dropped: all ${total} rows`) : bad(`${P} ?who=${JSON.stringify(q)} — ${JSON.stringify(v)}`);
+            v.rows.length === total && v.sel === "" && !new URLSearchParams(v.search).has("who") && v.xss === null && v.note && v.note.startsWith("nothing hangs on ") ? ok(`${P} ?who=${JSON.stringify(q)} is dropped: all ${total} rows, with a note`) : bad(`${P} ?who=${JSON.stringify(q)} — ${JSON.stringify(v)}`);
         }
         if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "zoom") {

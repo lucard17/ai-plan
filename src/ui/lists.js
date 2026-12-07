@@ -93,13 +93,15 @@ export function renderHanging(container, view, state = {}) {
     const people = new Map((view.people ?? []).map((p) => [p.key, p.name]));
     const whoName = (k) => (k == null ? "—" : people.get(k) || k);
     const whos = [...new Set(all.map((r) => r.who).filter((k) => k != null))].sort((a, b) => whoName(a).localeCompare(whoName(b)) || a.localeCompare(b));
-    if (f.who != null && !(hangingWhoOf(new URLSearchParams({ who: f.who })) && whos.includes(f.who))) { f.who = null; writeFilters(state); }
+    let droppedWho = null;
+    if (f.who != null && !(hangingWhoOf(new URLSearchParams({ who: f.who })) && whos.includes(f.who))) { droppedWho = f.who; f.who = null; writeFilters(state); }
     const rows = f.who ? all.filter((r) => r.who === f.who) : all;
     const { root, work } = page(view, state);
     work.append(h("div", { class: "top" }, h("h1", {}, T("What is hanging")), h("span", { class: "m" }, `${T("as of ")}${fmtS(view.today)}${T(" · across all plans · ")}${rows.length}${T(" stages · a stage opens on the Gantt of its plan")}`)));
     if (whos.length) work.append(h("div", { class: "ctl" }, h("label", {}, T("who"),
         h("select", { "data-f": "who", onchange: (ev) => { f.who = ev.target.value || null; writeFilters(state); renderHanging(container, view, state); } },
-            ...[[null, T("all")], ...whos.map((k) => [k, whoName(k)])].map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.who ?? "") ? "" : null }, t))))));
+            ...[[null, T("all")], ...whos.map((k) => [k, whoName(k)])].map(([v, t]) => h("option", { value: v ?? "", selected: (v ?? "") === (f.who ?? "") ? "" : null }, t)))),
+        droppedWho ? h("span", { class: "m", "data-f": "who-dropped" }, `${T("nothing hangs on ")}${whoName(droppedWho)}${T(" — showing all")}`) : null));
     const whoTd = (r) => h("td", { class: `w${r.who == null ? " none" : ""}`, "data-who": r.who ?? "", title: r.who ?? "" }, whoName(r.who));
     const box = h("div", { class: "hang", "data-keep": "list" });
     for (const [k, title, hint] of HANG_KINDS) {
