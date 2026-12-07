@@ -66,9 +66,14 @@ interactive message action:
   comes back as an ephemeral text, and the post is not changed.
 - On success the plugin updates the post by **merging** into its props (they hold ai-most's own `<prefix>_ask`, `agent` and
   others) the answer mark in ai-most's format: `<prefix>_answers = { "<part>": { "option": 1, "by": "<username>",
-  "user_id": "<id>", "at": <ms>, "done": "plan" } }`. `<prefix>` is a plugin setting (default `aimost`, ai-most's `names.P`).
+  "user_id": "<id>", "at": <ms>, "done": "ai-plan" } }`. `<prefix>` is a plugin setting (default `aimost`, ai-most's `names.P`).
 - ai-most already reads `<prefix>_answers` on its posts: it wakes the asking session with an answer event and counts the
-  question as answered. `"done": "plan"` tells it the answer is already in aiplan, so it does not call the sink again.
+  question as answered. `"done": "ai-plan"` (the plugin's id) tells it the answer is already in aiplan, so it does not call the sink again.
+  The mark is a property a bot can patch, so ai-most counts a `done` answer only after it asks the plugin back:
+  `GET /plugins/ai-plan/answer?post=<post id>&part=<n>` (a logged-in session that can read the channel, in practice the role bot's
+  token) answers `{"recorded": true, "user_id": "<id of the presser>", "option": N, "q": "<plan>/Q-<n>"}` when the plugin itself recorded that answer
+  (a record in the plugin's key-value store, written before the mark; a repeat press never changes who is in it), else `{"recorded": false}`. The bridge checks `user_id`
+  against the people allowed to answer. The owner of the machine adds `ai-plan` to ai-most's `api-plugins` list.
 - What the plugin checks before writing (anyone can post attachments with any buttons, and anyone logged in can call the
   action URL directly): the presser can read the post's channel; the post's author is a **bot**; its `<prefix>_ask.ref` is the
   question; the pressed `{q, part, option}` is one of the buttons kept in `<prefix>_ask.parts[part-1].actions`. All refusals

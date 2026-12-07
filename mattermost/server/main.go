@@ -178,6 +178,8 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 		p.prefsCLI(w, r)
 	case r.URL.Path == "/actions/answer":
 		p.answerAction(w, r)
+	case r.URL.Path == "/answer":
+		p.answerCheck(w, r)
 	case r.URL.Path == "/plan" || strings.HasPrefix(r.URL.Path, "/plan/"):
 		p.proxy(w, r)
 	default:

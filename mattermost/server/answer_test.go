@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
+	"github.com/mattermost/mattermost/server/public/plugin"
 )
 
 func ctx(js string) map[string]any {
@@ -66,7 +67,7 @@ func TestMergeMarkKeepsOtherPropsAndParts(t *testing.T) {
 		t.Fatal("the other part's mark lost")
 	}
 	m := marks["2"].(map[string]any)
-	if m["option"] != 1 || m["by"] != "alice" || m["user_id"] != "u1" || m["at"] != int64(1700000000123) || m["done"] != "plan" {
+	if m["option"] != 1 || m["by"] != "alice" || m["user_id"] != "u1" || m["at"] != int64(1700000000123) || m["done"] != "ai-plan" {
 		t.Fatalf("mark %v", m)
 	}
 	if len(props["aimost_answers"].(map[string]any)) != 1 {
@@ -126,7 +127,7 @@ func TestOwnButtonAndHasMark(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"aimost_ask":{"ref":"hash/Q-3","parts":[
 		{"actions":[{"id":"p1s1","integration":{"url":"/plugins/ai-plan/actions/answer","context":{"v":1,"q":"hash/Q-3","part":1,"option":1}}}]},
 		{"actions":[{"id":"p2s1","integration":{"url":"/plugins/ai-plan/actions/answer","context":{"v":1,"q":"hash/Q-3","part":2,"option":2}}}]}]},
-		"aimost_answers":{"2":{"option":2,"done":"plan"},"1":{"option":1}}}`), &props)
+		"aimost_answers":{"2":{"option":2,"done":"ai-plan"},"1":{"option":1}}}`), &props)
 	a := func(q string, part, opt int) answerCtx {
 		c, err := parseAnswer(map[string]any{"v": 1.0, "q": q, "part": float64(part), "option": float64(opt)})
 		if err != nil {
@@ -147,5 +148,93 @@ func TestOwnButtonAndHasMark(t *testing.T) {
 	}
 	if !hasMark(props, "aimost", a("hash/Q-3", 2, 2)) || hasMark(props, "aimost", a("hash/Q-3", 2, 1)) || hasMark(props, "aimost", a("hash/Q-3", 1, 1)) {
 		t.Error("hasMark: only a done mark with the same option")
+	}
+}
+
+// fakeAnswerAPI is the part of the plugin API answerCheck uses; any other call panics (nil embedded interface).
+type fakeAnswerAPI struct {
+	plugin.API
+	posts map[string]*model.Post
+	canRd bool
+	kv    map[string][]byte
+}
+
+func (f fakeAnswerAPI) GetPost(id string) (*model.Post, *model.AppError) {
+	if p, ok := f.posts[id]; ok {
+		return p, nil
+	}
+	return nil, model.NewAppError("GetPost", "x", nil, "", http.StatusNotFound)
+}
+func (f fakeAnswerAPI) HasPermissionToChannel(string, string, *model.Permission) bool { return f.canRd }
+func (f fakeAnswerAPI) KVGet(k string) ([]byte, *model.AppError)                      { return f.kv[k], nil }
+
+func TestAnswerCheck(t *testing.T) {
+	post := strings.Repeat("a", 26)
+	api := fakeAnswerAPI{posts: map[string]*model.Post{post: {Id: post, ChannelId: "c"}}, canRd: true,
+		kv: map[string][]byte{answerRecKey(post, 1): []byte(`{"user_id":"u9","option":2,"q":"hash/Q-3"}`)}}
+	call := func(api fakeAnswerAPI, uid, method, q string) (int, string) {
+		p := &Plugin{}
+		p.SetAPI(api)
+		r := httptest.NewRequest(method, "/answer?"+q, nil)
+		if uid != "" {
+			r.Header.Set("Mattermost-User-Id", uid)
+		}
+		w := httptest.NewRecorder()
+		p.answerCheck(w, r)
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	if c, b := call(api, "bot", "GET", "post="+post+"&part=1"); c != 200 || !strings.Contains(b, `"recorded":true`) || !strings.Contains(b, `"user_id":"u9"`) || !strings.Contains(b, `"q":"hash/Q-3"`) {
+		t.Fatalf("recorded part: %d %s", c, b)
+	}
+	for name, q := range map[string]string{"another part": "post=" + post + "&part=2", "bad part": "post=" + post + "&part=0", "bad post": "post=x&part=1", "no post": "post=" + strings.Repeat("b", 26) + "&part=1"} {
+		if c, b := call(api, "bot", "GET", q); c != 200 || !strings.Contains(b, `"recorded":false`) {
+			t.Errorf("%s: %d %s", name, c, b)
+		}
+	}
+	api.canRd = false
+	if c, b := call(api, "bot", "GET", "post="+post+"&part=1"); c != 200 || !strings.Contains(b, `"recorded":false`) {
+		t.Errorf("caller cannot read the channel: %d %s", c, b)
+	}
+	if c, _ := call(api, "", "GET", "post="+post+"&part=1"); c != 401 {
+		t.Errorf("no session: %d", c)
+	}
+	if c, _ := call(api, "bot", "POST", "post="+post+"&part=1"); c != 401 {
+		t.Errorf("wrong method: %d", c)
+	}
+}
+
+// a KV that keeps what recordAnswer writes, honoring the "only if absent" option
+type memKV struct {
+	plugin.API
+	m map[string][]byte
+}
+
+func (k memKV) KVSetWithOptions(key string, v []byte, o model.PluginKVSetOptions) (bool, *model.AppError) {
+	if _, has := k.m[key]; o.Atomic && o.OldValue == nil && has {
+		return false, nil
+	}
+	k.m[key] = v
+	return true, nil
+}
+
+func TestRecordAnswerRepeatPressKeepsTheFirstAnswerer(t *testing.T) {
+	kv := memKV{m: map[string][]byte{}}
+	p := &Plugin{}
+	p.SetAPI(kv)
+	a := answerCtx{Plan: "hash", N: "3", Q: "hash/Q-3", Part: 1, Option: 2}
+	if err := p.recordAnswer("p1", a, "alice", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.recordAnswer("p1", a, "bob", false); err != nil { // a repeat press: aiplan already held the answer
+		t.Fatal(err)
+	}
+	if got := string(kv.m[answerRecKey("p1", 1)]); !strings.Contains(got, `"alice"`) || strings.Contains(got, "bob") {
+		t.Fatalf("a repeat press changed the record: %s", got)
+	}
+	if err := p.recordAnswer("p1", a, "bob", true); err != nil { // a new answer aiplan took
+		t.Fatal(err)
+	}
+	if got := string(kv.m[answerRecKey("p1", 1)]); !strings.Contains(got, `"bob"`) {
+		t.Fatalf("a fresh answer did not replace the record: %s", got)
 	}
 }

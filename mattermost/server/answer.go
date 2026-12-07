@@ -13,11 +13,16 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mattermost/mattermost/server/public/model"
 )
+
+// doneID is the value of the answer mark's "done": this plugin's id as the server knows it (ai-most asks the plugin back
+// over GET /plugins/<id>/answer before it counts a "done" answer: the mark is a bot-patchable property, the plugin's own record is not)
+const doneID = "ai-plan"
 
 // qRef is an aiplan question address: <plan>/Q-<n>
 var qRef = regexp.MustCompile(`^([a-z0-9][a-z0-9_.~-]*)/Q-([0-9]{1,9})$`)
@@ -71,7 +76,7 @@ func mergeMark(props model.StringInterface, prefix string, a answerCtx, u *model
 			marks[k] = v
 		}
 	}
-	marks[fmt.Sprint(a.Part)] = map[string]any{"option": a.Option, "by": u.Username, "user_id": u.Id, "at": at.UnixMilli(), "done": "plan"}
+	marks[fmt.Sprint(a.Part)] = map[string]any{"option": a.Option, "by": u.Username, "user_id": u.Id, "at": at.UnixMilli(), "done": doneID}
 	out[key] = marks
 	return out
 }
@@ -81,7 +86,7 @@ func hasMark(props model.StringInterface, prefix string, a answerCtx) bool {
 	marks, _ := props[prefix+"_answers"].(map[string]any)
 	m, _ := marks[fmt.Sprint(a.Part)].(map[string]any)
 	opt, _ := m["option"].(float64)
-	return m["done"] == "plan" && int(opt) == a.Option
+	return m["done"] == doneID && int(opt) == a.Option
 }
 
 // askRef: the question the post asks (<prefix>_ask.ref), "" when the post is not an ai-most question.
@@ -171,9 +176,18 @@ func (p *Plugin) answerAction(w http.ResponseWriter, r *http.Request) {
 		ephemeral(w, "aiplan is not reachable now, try again later")
 		return
 	}
-	// a refusal while aiplan already holds exactly this answer (a press after a failed mark, a double press): mark anyway
-	if code/100 != 2 && !p.alreadyAnswered(c, u, path, a) {
+	// a refusal while aiplan already holds exactly this answer (a press after a failed mark, a double press): mark anyway,
+	// but then this person did not give the answer — the plugin's record is written only if there is none yet (a first press
+	// that failed after aiplan took it), never overwritten
+	fresh := code/100 == 2
+	if !fresh && !p.alreadyAnswered(c, u, path, a) {
 		ephemeral(w, "aiplan refused: "+planError(code, body))
+		return
+	}
+	// the plugin's own record of the answer (plugin KV: no bot can write it); the bridge asks for it before it counts the mark
+	if err := p.recordAnswer(req.PostId, a, u.Id, fresh); err != nil {
+		p.API.LogWarn("ai-plan: recording the answer failed", "post", req.PostId, "err", err.Error())
+		ephemeral(w, "aiplan: the answer is recorded, but the check record could not be saved; press again to retry")
 		return
 	}
 	if err := p.markPost(req.PostId, prefix, a, u); err != nil {
@@ -263,4 +277,65 @@ func (p *Plugin) planCall(c configuration, u *model.User, method, path string, b
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	return res.StatusCode, b, nil
+}
+
+// answerRecKey: the plugin's record of one answered part of a post.
+func answerRecKey(postID string, part int) string { return fmt.Sprintf("ans:%s:%d", postID, part) }
+
+// recordAnswer keeps who answered which part of which question with which option; a later press of the same part overwrites it.
+// A record of the answer aiplan just took (fresh) replaces the earlier one; a repeat press (aiplan already held the answer) only
+// fills a missing record and never changes who is in it.
+func (p *Plugin) recordAnswer(postID string, a answerCtx, userID string, fresh bool) error {
+	b, _ := json.Marshal(map[string]any{"user_id": userID, "option": a.Option, "q": a.Q})
+	opts := model.PluginKVSetOptions{}
+	if !fresh {
+		opts = model.PluginKVSetOptions{Atomic: true, OldValue: nil}
+	}
+	_, appErr := p.API.KVSetWithOptions(answerRecKey(postID, a.Part), b, opts)
+	if appErr != nil {
+		return appErr
+	}
+	return nil
+}
+
+var postIDRe = regexp.MustCompile(`^[a-z0-9]{26}$`)
+
+// answerCheck: GET /answer?post=<id>&part=<n> — did this plugin record an answer for the part of the post, and who gave it.
+// The caller is a logged-in Mattermost session (the bridge's bot token) that can read the post's channel; for anything else —
+// no record, a bad id, a post it cannot read — the same {"recorded": false}.
+func (p *Plugin) answerCheck(w http.ResponseWriter, r *http.Request) {
+	uid := r.Header.Get("Mattermost-User-Id")
+	if uid == "" || r.Method != http.MethodGet {
+		http.Error(w, "", http.StatusUnauthorized)
+		return
+	}
+	no := func() { writeJSON(w, 200, map[string]any{"recorded": false}) }
+	postID, part := r.URL.Query().Get("post"), 0
+	if n, err := strconv.Atoi(r.URL.Query().Get("part")); err == nil {
+		part = n
+	}
+	if !postIDRe.MatchString(postID) || part < 1 || part > 50 {
+		no()
+		return
+	}
+	post, appErr := p.API.GetPost(postID)
+	if appErr != nil || !p.API.HasPermissionToChannel(uid, post.ChannelId, model.PermissionReadChannelContent) {
+		no()
+		return
+	}
+	b, appErr := p.API.KVGet(answerRecKey(postID, part))
+	if appErr != nil || len(b) == 0 {
+		no()
+		return
+	}
+	var rec struct {
+		UserID string `json:"user_id"`
+		Option int    `json:"option"`
+		Q      string `json:"q"`
+	}
+	if json.Unmarshal(b, &rec) != nil || rec.UserID == "" {
+		no()
+		return
+	}
+	writeJSON(w, 200, map[string]any{"recorded": true, "user_id": rec.UserID, "option": rec.Option, "q": rec.Q})
 }
