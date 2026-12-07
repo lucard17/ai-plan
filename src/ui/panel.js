@@ -606,8 +606,8 @@ function fillPanel(side, i, c) {
         const multi = q.total > 1, titles = multi ? (q.parts ?? []).map((p, n) => `${n + 1}. ${p.title ?? p.text}`).join(" · ") : q.text.replace(/\s+/g, " ").slice(0, 160);
         const progress = multi ? `${T(" · answered ")}${q.answered}${T(" of ")}${q.total}` : "";
         return h("a", { class: "fr", href: `${B(view)}/questions?state=${q.state === "open" ? "open" : "done"}#q-${q.id.replace("/Q-", "-")}`, title: multi ? [q.text, titles].join("\n") : q.text },
-            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === T("answered") ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
-            h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? "the plan owner" : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
+            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
+            h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
     })));
     // the stage's pilots: a row — a link to the card in the "Pilots" screen; the state badge (pilotBadge, pause/overdue — in its tooltip),
     // an open one with a check — the date in fd

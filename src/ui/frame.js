@@ -117,14 +117,14 @@ const pilotStatus = (p) => {
     if (p.state && p.state !== "open") return p.reopened ? { k: "reopened", label: `${T("reopened → ")}${pilotToShort(p.reopened.to)}`, title: `${T("reopened → ")}${p.reopened.to}` }
         : p.state === "extended" && p.end?.to ? { k: "extended", label: `${T("extended → ")}${pilotToShort(p.end.to)}`, title: `${T("extended → ")}${p.end.to}` }
         : { k: p.state, label: PILOT_STATE[p.state] ?? p.state, title: PILOT_STATE[p.state] ?? p.state };
-    if (p.paused) return { k: T("paused"), label: "paused", title: `${pilotPausedText(p)}${p.next ? `${T(" · the previous check ")}${pilotNextText(p.next)}${T(" is not counted")}` : ""}` };
+    if (p.paused) return { k: "paused", label: T("paused"), title: `${pilotPausedText(p)}${p.next ? `${T(" · the previous check ")}${pilotNextText(p.next)}${T(" is not counted")}` : ""}` };
     if (!p.next) return { k: "waiting", label: T("waits for a decision"), title: T("no next check set — waits for a decision") };
     const d = pilotLateDays(p.next);
     // a check today whose time has already passed (next with hours) is overdue too: by hours, not by days (a rehearsal: "08:00" at 09:xx)
     return d >= 1 ? { k: "late", label: `${T("overdue ")}${d}${T(" days")}`, title: `${T("check ")}${pilotNextText(p.next)}${T(" overdue by ")}${d}${T(" days")}` }
         : d === 0 && String(p.next).length > 10 && String(p.next) < mskNow() ? { k: "late", label: `${T("overdue since ")}${String(p.next).slice(11, 16)}`, title: `${T("check ")}${pilotNextText(p.next)}${T(" — the time has passed")}` }
-        : d === 0 ? { k: T("today"), label: T("today"), title: `${T("check ")}${pilotNextText(p.next)}${T(" — today")}` }
-        : { k: T("going"), label: "going", title: `${T("check ")}${pilotNextText(p.next)}` };
+        : d === 0 ? { k: "today", label: T("today"), title: `${T("check ")}${pilotNextText(p.next)}${T(" — today")}` }
+        : { k: "going", label: T("going"), title: `${T("check ")}${pilotNextText(p.next)}` };
 };
 // state icon: a circle (CSS) + a label; colors — classes pst-<k>, title — the full phrase (can be overridden: the Gantt badge has the list of
 // the stage's pilots); text only through h()
