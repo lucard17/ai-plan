@@ -48,6 +48,9 @@ const boardsTag = (v) => (Array.isArray(v) ? { kind: "boards", rows: v, base: v.
 const KREF_RE = /^K-\d{1,9}$/i;
 // a board page address: every segment of the board address encoded on its own (the address has slashes)
 const boardHref = (view, addr) => `${B(view)}/b/${String(addr).split("/").map(encodeURIComponent).join("/")}`;
+// a card's stage (stage_ref "<plan>/<key>" — the server gives it only when the reader sees the plan): a link to the stage on its plan page
+const stageRefLink = (view, d) => { const at = d.stage_ref.indexOf("/"), plan = d.stage_ref.slice(0, at), key = d.stage_ref.slice(at + 1);
+    return h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: d.stage_title ?? d.stage_ref, "data-stage": d.stage_ref }, d.stage_ref); };
 
 function renderBoards(container, view, state = {}) {
     const { root, work } = page(view, state);
@@ -119,7 +122,7 @@ function renderBoard(container, view, state = {}) {
         if (kp.error) out.push(h("div", { class: "kerr", role: "alert" }, kp.error));
         else if (!d) out.push(h("div", { class: "knote" }, T("loading the card…")));
         else {
-            const key = d.card, cur = { title: d.title ?? "", body: d.body ?? "", assignee: d.assignee ?? "", due: d.due ?? "", labels: (d.labels ?? []).join(", ") };
+            const key = d.card, cur = { title: d.title ?? "", body: d.body ?? "", assignee: d.assignee ?? "", due: d.due ?? "", labels: (d.labels ?? []).join(", "), stage: d.stage_ref ?? "" };
             if (can) {
                 const val = (f) => drafts.get(`${key}\n${f}`) ?? cur[f];
                 const save = () => {
@@ -129,6 +132,7 @@ function renderBoard(container, view, state = {}) {
                     if (val("assignee").trim() !== cur.assignee) b.assignee = val("assignee").trim() || null;
                     if (val("due") !== cur.due) b.due = val("due") || null;
                     if (labels.join(", ") !== cur.labels) b.labels = labels;
+                    if (val("stage").trim() !== cur.stage) b.stage = val("stage").trim() || null; // empty — unlink; a stage of a hidden plan shows empty, so it is sent only when typed
                     if (!Object.keys(b).length) { kp.err = T("nothing changed"); rerender(); return; }
                     write(`/api/kcards/${enc(key)}/set`, b, { panel: true, done: () => forget(key) }).then((ok) => ok && loadCard(key));
                 };
@@ -139,11 +143,14 @@ function renderBoard(container, view, state = {}) {
                     lbl("assignee", T("assignee (person key)")), field(key, "assignee", cur.assignee, "input"),
                     lbl("due", T("due")), field(key, "due", cur.due, "input", { type: "date" }),
                     lbl("labels", T("labels, comma-separated")), field(key, "labels", cur.labels, "input"),
+                    lbl("stage", T("stage (plan/key)")), field(key, "stage", cur.stage, "input", { placeholder: d.stage && !d.stage_ref ? T("linked to a plan stage") : T("plan/key"), maxlength: "300" }),
                     h("div", { class: "kx" }, h("button", { class: "tb", type: "button", "data-act": "save", disabled: busy(), onclick: save }, T("Save")))));
             } else out.push(h("div", { class: "kp" }, h("dl", {},
                 h("dt", {}, T("assignee")), h("dd", {}, d.assignee ?? "—"), h("dt", {}, T("due")), h("dd", {}, d.due ?? "—"),
-                h("dt", {}, T("labels")), h("dd", {}, d.labels?.length ? d.labels.join(", ") : "—")), d.body ? h("div", { class: "kct" }, d.body) : null));
-            if (d.stage) out.push(h("div", { class: "knote" }, T("linked to a plan stage")));
+                h("dt", {}, T("labels")), h("dd", {}, d.labels?.length ? d.labels.join(", ") : "—"),
+                h("dt", {}, T("stage")), h("dd", {}, d.stage_ref ? stageRefLink(view, d) : d.stage ? T("linked to a plan stage") : "—")), d.body ? h("div", { class: "kct" }, d.body) : null));
+            if (can && d.stage_ref) out.push(h("div", { class: "knote" }, T("stage: "), stageRefLink(view, d)));
+            else if (can && d.stage) out.push(h("div", { class: "knote" }, T("linked to a plan stage")));
             const cm = h("div", { class: "kp" }, h("h3", {}, `${T("Comments")} (${d.comments?.length ?? 0})`),
                 ...(d.comments ?? []).map((c) => h("div", { class: "ev" }, h("div", { class: "kct" }, c.text), h("div", { class: "m" }, `${c.at ?? ""} · ${c.by ?? VIA_LABEL[c.via] ?? c.via ?? ""}`))));
             if (can) {

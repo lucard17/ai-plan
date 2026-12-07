@@ -1260,6 +1260,11 @@ not open" (404). The REST answers carry no `kind`: `boardsTag` (`ui/boards.js`) 
   place writes nothing; "+" at the foot of a column — `POST /api/kcards`; a click (or Enter) on a card opens the side panel: fields
   (`/set`, only the changed ones) and comments (`/comment`); Esc or ✕ closes it, the focus goes back to the card. A refusal — the server's text
   in an alert line. Local `serve` writes cards with its process token, like questions.
+- **Stage link** in the card panel: the field "stage (plan/key)" links the card to a plan stage (`/set` with `stage`; empty — `null`, unlinks (a link to a stage you cannot see shows an empty field and is not touched by Save; clear it with `kcard set K-n --stage -`);
+  an unknown stage or a plan you cannot see — the server's refusal in the panel). The linked stage is shown as `<plan>/<key>`, a link to the
+  stage on its plan page. `GET /api/kcards/K-n` gives `stage_ref` (`<plan>/<key>`) and `stage_title` only to a reader who can see that plan and
+  only while the stage is not removed; otherwise just `stage` (an internal id) — the panel then says "linked to a plan stage" without naming it.
+  `kcard show` prints `stage <plan>/<key>` the same way.
 
 ### Permalink route
 

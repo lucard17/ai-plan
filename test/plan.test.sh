@@ -450,8 +450,14 @@ if [ "$have_browser" = 1 ]; then
     KB kcard add dept/sprint "First <img src=x onerror=window.__xss=2>" --labels bug,ui --due 2020-01-01 >/dev/null
     KB kcard add dept/sprint "Second" --col doing >/dev/null; KB kcard add dept/sprint "Third" >/dev/null
     KB kcard comment K-1 "<img src=x onerror=window.__xss=3>" >/dev/null; KB board col wip dept/sprint doing 1 >/dev/null
+    KB init bs "Stages" >/dev/null; KB track T "Track" --plan bs >/dev/null; KB add s1 T "Linked <img src=x onerror=window.__xss=5>" 1 --plan bs >/dev/null
     kbp=$(freeport); PLAN_DB="$(newdb kb)" "$P" serve --port "$kbp" >/dev/null 2>&1 & kbpid=$!
     ready "$kbp" "$kbpid" "serve (boards)" && browser "http://127.0.0.1:$kbp" boards /b/dept/sprint
+    kill "$kbpid" 2>/dev/null; wait "$kbpid" 2>/dev/null
+    # the same board on a Russian page: the stage field and the linked stage in Russian
+    kbp=$(freeport); PLAN_DB="$(newdb kb)" PLAN_LANG=ru "$P" serve --port "$kbp" >/dev/null 2>&1 & kbpid=$!
+    ready "$kbp" "$kbpid" "serve (boards, ru)" && browser "http://127.0.0.1:$kbp" boardsru /b/dept/sprint K-2 bs/s1
+    expect "kcard show: the linked stage" "stage bs/s1" KB kcard show K-2
     kill "$kbpid" 2>/dev/null; wait "$kbpid" 2>/dev/null
 fi
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights

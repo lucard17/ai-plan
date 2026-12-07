@@ -6928,6 +6928,7 @@ export const cardAdd = locked((s, ctx, addr, { title, body = null, col = null, a
 function stageUid(s, ctx, ref) {
     const [plan, key] = String(ref).split("/"); if (!plan || !key) fail("invalid", "a stage is <plan>/<key>");
     allow(s, ctx, "ls", plan);
+    if (!planRow(s, plan)) fail("not_found", `no plan ${plan}`); // the same text as for a hidden plan: no probing which plans exist
     const it = s.db.prepare("select uid from items where plan = ? and key = ? and removed_at is null").get(plan, key); if (!it) fail("not_found", `no stage ${ref}`);
     return it.uid;
 }
@@ -6989,7 +6990,15 @@ export function cardShow(s, ctx, ref) {
     const marks = s.db.prepare(`select m.ev, m.value, m.why, m.at, p.key by, m.via, m.actor_agent agent from kcard_marks m left join people p on p.account_id = m.actor_user_id where m.kcard_uid = ? order by m.id`).all(k.uid);
     const comments = s.db.prepare(`select c.text, c.at, p.key by, c.via from kcard_comments c left join people p on p.account_id = c.actor_user_id where c.kcard_uid = ? order by c.id`).all(k.uid);
     const col = k.st.columns.find((x) => x.key === c.col);
-    return { card: c.key, board: k.bkey, title: c.title, body: c.body || null, column: col?.title ?? c.col, assignee: c.assignee || null, due: c.due || null, labels: c.labels, stage: c.stage || null, archived: c.archived, created_at: c.created_at, comments, history: marks };
+    return { card: c.key, board: k.bkey, title: c.title, body: c.body || null, column: col?.title ?? c.col, assignee: c.assignee || null, due: c.due || null, labels: c.labels, stage: c.stage || null, ...cardStageRef(s, ctx, c.stage), archived: c.archived, created_at: c.created_at, comments, history: marks };
+}
+// the readable address of a card's stage ({ stage_ref: "<plan>/<key>", stage_title }) — only if the reader may see that plan (the same rule as
+// stageUid: allow "ls") and the stage is not removed; otherwise nothing, so a hidden plan does not reveal its name or its stage's
+function cardStageRef(s, ctx, uid) {
+    if (!uid) return {};
+    const it = s.db.prepare("select plan, key, title from items where uid = ? and removed_at is null").get(uid); if (!it) return {};
+    try { allow(s, ctx, "ls", it.plan); } catch (e) { if (e?.code === "forbidden" || e?.code === "not_found") return {}; throw e; }
+    return { stage_ref: `${it.plan}/${it.key}`, stage_title: it.title };
 }
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────

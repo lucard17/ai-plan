@@ -138,9 +138,12 @@
 //                                                                Checks are named "goal units ui: (shell) …"
 //   node browser.mjs <base> boards <path of a board>       "Boards" on the loopback page (ui/boards.js): /boards, the board's columns, ranks, WIP,
 //                                                                overdue, labels; Alt+arrows (the same place writes no mark), drag and drop, "+", the side
-//                                                                panel (edit, comment, a refusal), Esc and the focus, filters; harmful text is text
+//                                                                panel (edit, comment, a stage link and unlink, a refusal), Esc and the focus, filters;
+//                                                                harmful text is text
 //   node browser.mjs <base> boardsshell <path of a board>  the same board in the gateway shell (gate.mjs): a move through the gateway, the panel
 //                                                                reads through PLAN_GET, links under the prefix. Checks are named "boards ui: …"
+//   node browser.mjs <base> boardsru <path of a board> <K-n> <plan/key>  the card panel on a Russian page (PLAN_LANG=ru): the stage field's
+//                                                                label, a link to the stage from the panel, "этап: <plan>/<key>". Checks "boards ui (ru): …"
 //   node browser.mjs <base> csp <clean|blocked|exec> <path>…harmful markdown (md-csp.md) on the pages: requests are intercepted (Fetch), none
 //                                                                goes out; javascript: links are clicked. clean: XSS did not run, zero CSP
 //                                                                violations; blocked (a copy without DOMPurify): did not run, CSP refused (script-src
@@ -2262,6 +2265,17 @@ try {
             (await until(`${D}.querySelector('.kc[data-k="K-1"] .kt')?.textContent === 'Renamed <b>x</b>'`, 8000)) ? ok(`${P} a title edit from the panel`) : bad(`${P} the edit — ${await evalJs(`${D}.querySelector('.side .kerr')?.textContent ?? ''`)}`);
             await typeIn("#kf-comment", "a comment from the page"); await click('.side button[data-act="comment"]');
             (await until(`[...${D}.querySelectorAll('.side .kct')].some((x) => x.textContent === 'a comment from the page') && ${cardText("K-1")}.includes('💬 2')`, 8000)) ? ok(`${P} a comment from the panel, the count on the card`) : bad(`${P} the comment — ${await evalJs(`${D}.querySelector('.side .kerr')?.textContent ?? ''`)}`);
+            // the card's stage: an unknown stage is refused with the server's text; a link shows "<plan>/<key>" as a link to the stage; empty unlinks
+            await typeIn("#kf-stage", "bs/nope"); await click('.side button[data-act="save"]');
+            (await until(`/no stage bs\\/nope/.test(${D}.querySelector('.side .kerr[role=alert]')?.textContent ?? '')`, 8000)) ? ok(`${P} an unknown stage — the server's refusal in the panel`) : bad(`${P} unknown stage — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 300) ?? ''`)}`);
+            await typeIn("#kf-stage", "bs/s1"); await click('.side button[data-act="save"]');
+            const stageLink = `${D}.querySelector('.side .knote a[data-stage="bs/s1"]')`;
+            (await until(`${stageLink}?.textContent === 'bs/s1' && ${stageLink}.getAttribute('href').endsWith('/p/bs#s1') && ${stageLink}.title === 'Linked <img src=x onerror=window.__xss=5>'
+                && ${D}.querySelector('#kf-stage').value === 'bs/s1' && !!${D}.querySelector('.kc[data-k="K-1"] [title="linked to a plan stage"]') && !${D}.querySelector('.side img')`, 8000))
+                ? ok(`${P} a stage linked from the panel — "bs/s1" as a link to the stage, the title as text, ⛓ on the card`) : bad(`${P} the stage link — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 300) ?? ''`)}`);
+            await typeIn("#kf-stage", ""); await click('.side button[data-act="save"]');
+            (await until(`!${D}.querySelector('.side .knote a[data-stage]') && ${D}.querySelector('#kf-stage')?.value === '' && !${D}.querySelector('.kc[data-k="K-1"] [title="linked to a plan stage"]')`, 8000))
+                ? ok(`${P} an empty stage field unlinks the card`) : bad(`${P} unlink — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 300) ?? ''`)}`);
             await typeIn("#kf-assignee", "nobody-here"); await click('.side button[data-act="save"]');
             (await until(`/no person/.test(${D}.querySelector('.side .kerr[role=alert]')?.textContent ?? '')`, 8000)) && (await evalJs(`!!${D}.querySelector('.kb .kc')`)) ? ok(`${P} a refused write — the server's text in the panel, the board stays`) : bad(`${P} the refusal — ${await evalJs(`${D}.querySelector('.side')?.textContent?.slice(0, 300) ?? ''`)}`);
             await evalJs(`${D}.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
@@ -2281,6 +2295,17 @@ try {
         const xss = await evalJs(`${D}.defaultView.__xss ?? null`);
         xss === null ? ok(`${P} harmful markup did not run`) : bad(`${P} ran — ${xss}`);
         if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok(`${P} no page errors and no CSP violations`);
+    } else if (mode === "boardsru") {
+        // the card panel on a Russian page: the stage field's label and the linked stage are translated; the link is "<plan>/<key>" as text
+        const [path, card, ref] = args, P = "boards ui (ru):";
+        await page("Page.navigate", { url: base + path }); await until("!!document.querySelector('.pg .wk h1')", 10000);
+        await evalJs(`document.querySelector('.kc[data-k="${card}"]').click()`);
+        (await until("!!document.querySelector('.side.open #kf-stage')", 8000)) && (await evalJs("document.querySelector('label[for=kf-stage]').textContent")) === "этап (план/ключ)"
+            ? ok(`${P} the stage field is labelled in Russian`) : bad(`${P} the stage field — ${await evalJs("document.querySelector('.side')?.textContent?.slice(0, 300) ?? ''")}`);
+        await evalJs(`(() => { const n = document.querySelector('#kf-stage'); n.value = ${JSON.stringify(ref)}; n.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.side button[data-act="save"]').click(); })()`);
+        (await until(`(document.querySelector('.side .knote a[data-stage]')?.parentNode.textContent ?? '') === ${JSON.stringify(`этап: ${ref}`)}`, 8000))
+            ? ok(`${P} the linked stage — "этап: ${ref}"`) : bad(`${P} the linked stage — ${await evalJs("document.querySelector('.side')?.textContent?.slice(0, 300) ?? ''")}`);
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok(`${P} no page errors`);
     } else if (mode === "csp") {
         const [want, ...paths] = args;
         const origin = base.startsWith("file:") ? null : new URL(base).origin;

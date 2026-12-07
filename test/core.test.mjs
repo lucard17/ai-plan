@@ -3720,6 +3720,22 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     BD.boardAdd(k, adm, { space: "team/vault", key: "sec", title: "Secret" }); BD.cardAdd(k, adm, "team/vault/sec", { title: "Hidden" });
     assert.deepEqual(BD.boardList(k, dev).map((x) => x.board), ["root/team/main"], "boards: the list hides the closed space's board");
     assert.throws(() => BD.boardView(k, dev, "team/vault/sec"), code("not_found"), "boards: ... and by address"); assert.throws(() => BD.cardShow(k, dev, "K-5"), code("not_found"), "boards: ... and its cards");
+    // a card's stage: cardShow gives the readable address only to a reader who sees the plan; a hidden plan or a removed stage — nothing readable
+    for (const n of ["bp_open", "bp_hid"]) { initPlan(k, adm, { name: n, title: n }); upsertTrack(k, adm, n, { key: "T", title: "T" }); addItem(k, adm, n, { key: "s", track: "T", title: `Secret ${n}`, dur: 1 }); addItem(k, adm, n, { key: "g", track: "T", title: "G", dur: 1 }); }
+    BD.planMoveSpace(k, adm, "bp_hid", "team/vault", { why: "x" });
+    BD.cardSet(k, dev, "K-3", { stage: "bp_open/s" });
+    const s3 = BD.cardShow(k, rd, "K-3");
+    assert.equal(s3.stage_ref, "bp_open/s", "boards: the card shows its stage as <plan>/<key>"); assert.equal(s3.stage_title, "Secret bp_open", "boards: ... and the stage's title");
+    assert.throws(() => BD.cardSet(k, dev, "K-2", { stage: "bp_hid/s" }), code("not_found"), "boards: no link to a stage of a hidden plan");
+    BD.cardSet(k, adm, "K-2", { stage: "bp_hid/s" });
+    assert.equal(BD.cardShow(k, adm, "K-2").stage_ref, "bp_hid/s", "boards: whoever sees the plan sees the stage");
+    const hid = BD.cardShow(k, dev, "K-2");
+    assert.ok(hid.stage && hid.stage_ref === undefined && hid.stage_title === undefined && !/bp_hid|Secret/.test(JSON.stringify(hid)), "boards: a hidden plan's stage — linked, but neither the plan nor the stage is named");
+    removeItem(k, adm, "bp_open", "s");
+    assert.equal(BD.cardShow(k, rd, "K-3").stage_ref, undefined, "boards: a removed stage — nothing readable");
+    BD.cardSet(k, dev, "K-3", { stage: null }); assert.equal(BD.cardShow(k, rd, "K-3").stage, null, "boards: stage null unlinks");
+    const probe = (ref) => { try { BD.cardSet(k, dev, "K-3", { stage: ref }); } catch (e) { return `${e.code}:${e.message.replace(ref.split("/")[0], "X")}`; } return "ok"; };
+    assert.equal(probe("bp_hid/s"), probe("bp_nope/s"), "boards: a hidden plan and a missing one refuse with the same text");
     assert.deepEqual(BD.rankMid(null, null) < BD.rankMid("i", null), true, "boards: ranks grow");
     assert.ok(k.db.prepare("select count(*) n from board_marks").get().n >= 10 && k.db.prepare("select count(*) n from kcard_marks").get().n >= 20, "boards: everything is journaled");
 }

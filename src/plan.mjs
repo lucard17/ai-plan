@@ -2325,7 +2325,7 @@ if (cmd === "board" || cmd === "kcard") {
     if (sub === "show") {
         const v = await X.cardShow(a1);
         if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
-        console.log(`${v.card} [${tag}] ${v.title}${v.archived ? " (archived)" : ""}\n  board ${v.board} · ${v.column}${v.assignee ? ` · @${v.assignee}` : ""}${v.due ? ` · due ${v.due}` : ""}${v.labels.length ? ` · [${v.labels.join(", ")}]` : ""}${v.stage ? " · linked to a stage" : ""}`);
+        console.log(`${v.card} [${tag}] ${v.title}${v.archived ? " (archived)" : ""}\n  board ${v.board} · ${v.column}${v.assignee ? ` · @${v.assignee}` : ""}${v.due ? ` · due ${v.due}` : ""}${v.labels.length ? ` · [${v.labels.join(", ")}]` : ""}${v.stage_ref ? ` · stage ${v.stage_ref}` : v.stage ? " · linked to a stage" : ""}`);
         if (v.body) console.log(`  ${v.body.replace(/\n/g, "\n  ")}`);
         for (const c of v.comments) console.log(`  💬 ${c.at} ${c.by ?? c.via}: ${c.text}`);
         process.exit(0);
