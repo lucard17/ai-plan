@@ -139,7 +139,9 @@
 //   node browser.mjs <base> boards <path of a board>       "Boards" on the loopback page (ui/boards.js): /boards, the board's columns, ranks, WIP,
 //                                                                overdue, labels; Alt+arrows (the same place writes no mark), drag and drop, "+", the side
 //                                                                panel (edit, comment, a stage link and unlink, a refusal), Esc and the focus, filters;
-//                                                                harmful text is text
+//                                                                column editing ("⋯": rename, WIP, ←/→, remove and its refusal; "+ column"); harmful text is text
+//   node browser.mjs <base> boardsdev <path> <board address>  the board for a card writer without the "board" role (PLAN_ACTOR, DEV): no column
+//                                                                tools; a column write by hand is refused by the server. Checks "boards ui (DEV): …"
 //   node browser.mjs <base> boardsshell <path of a board>  the same board in the gateway shell (gate.mjs): a move through the gateway, the panel
 //                                                                reads through PLAN_GET, links under the prefix. Checks are named "boards ui: …"
 //   node browser.mjs <base> boardsru <path of a board> <K-n> <plan/key>  the card panel on a Russian page (PLAN_LANG=ru): the stage field's
@@ -2291,10 +2293,67 @@ try {
             await evalJs(`${D}.querySelector('.ksr input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
             (await until(`location.search === '?q=third'`, 5000)) && (await until(`!!document.querySelector('.kb') && ${col("done")} === 'K-3'`, 8000))
                 ? ok(`${P} search from the bar — Enter puts it into the address, the server filters`) : bad(`${P} search from the bar — ${await evalJs("location.search")} ${JSON.stringify(await cols())}`);
+            // column editing (the loopback serve without PLAN_ACTOR may do everything: view.can.board): "⋯" in a header, "+ column" at the end
+            await nav(path);
+            const order = `[...${D}.querySelectorAll('.kcol[data-col]')].map((x) => x.dataset.col).join()`;
+            const head = (c) => `(${D}.querySelector('.kcol[data-col="${c}"] .kch > span')?.textContent ?? null)`;
+            const wipOf = (c) => `(${D}.querySelector('.kcol[data-col="${c}"] .kch .kn')?.textContent ?? null)`;
+            const kerr = `(${D}.querySelector('.wk .kerr[role=alert]')?.textContent ?? '')`;
+            const menu = (c) => click(`.kcol[data-col="${c}"] button[data-act="col-menu"]`);
+            const enter = (key = "Enter") => evalJs(`${D}.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`);
+            const cm = await evalJs(`(() => { const b = [...${D}.querySelectorAll('.kch button[data-act="col-menu"]')]; return { n: b.length, aria: b[0]?.getAttribute('aria-label'), add: !!${D}.querySelector('.kcnew button[data-act="col-add-open"][aria-label]') }; })()`);
+            cm.n === 3 && cm.aria === "column tools: Backlog" && cm.add ? ok(`${P} a board writer — "⋯" in every column header (with aria-label) and "+ column"`) : bad(`${P} column controls — ${JSON.stringify(cm)}`);
+            await click('.kcnew button[data-act="col-add-open"]');
+            (await until(`${D}.activeElement === ${D}.querySelector('.kcnew input')`, 3000)) ? ok(`${P} "+ column" opens the title field, focused`) : bad(`${P} "+ column" — no focused field`);
+            await typeIn(".kcnew input", "Review <img src=x onerror=window.__xss=6>"); await typeIn('.kcnew input[type=number]', "3"); await enter();
+            (await until(`/^backlog,doing,done,review[\\w-]*$/.test(${order})`, 8000)) ? ok(`${P} "+ column" — added at the end`) : bad(`${P} add a column — ${await evalJs(order)} ${await evalJs(kerr)}`);
+            const rk = (await evalJs(order)).split(",").at(-1);
+            (await evalJs(`${head(rk)} === 'Review <img src=x onerror=window.__xss=6>' && ${wipOf(rk)} === '0/3' && !${D}.querySelector('.wk img')`)) ? ok(`${P} the new column — its title as text, WIP "0/3"`) : bad(`${P} the new column — ${await evalJs(head(rk))} ${await evalJs(wipOf(rk))}`);
+            // rename: Esc cancels, Enter saves
+            await menu(rk); await click(`.kct2 button[data-act="col-rename"]`);
+            (await until(`${D}.activeElement === ${D}.querySelector('.kct2 input')`, 3000)) ? ok(`${P} rename — the field opens focused`) : bad(`${P} rename — no focused field`);
+            await typeIn(".kct2 input", "Not saved"); await enter("Escape");
+            (await until(`!${D}.querySelector('.kct2') && ${head(rk)} === 'Review <img src=x onerror=window.__xss=6>'`, 3000)) ? ok(`${P} rename — Esc cancels, nothing written`) : bad(`${P} rename Esc — ${await evalJs(head(rk))}`);
+            await menu(rk); await click(`.kct2 button[data-act="col-rename"]`); await until(`!!${D}.querySelector('.kct2 input')`, 3000);
+            await typeIn(".kct2 input", "In review"); await enter();
+            (await until(`${head(rk)} === 'In review' && !${D}.querySelector('.kct2')`, 8000)) ? ok(`${P} rename — Enter saves the title`) : bad(`${P} rename — ${await evalJs(head(rk))} ${await evalJs(kerr)}`);
+            // WIP: a bad number — a hint, nothing written; empty clears the limit; a number sets it
+            await menu(rk); await click(`.kct2 button[data-act="col-wip"]`); await until(`!!${D}.querySelector('.kct2 input')`, 3000);
+            await typeIn(".kct2 input", "0"); await enter();
+            (await until(`/WIP limit: an integer/.test(${kerr}) && ${wipOf(rk)} === '0/3'`, 3000)) ? ok(`${P} WIP 0 — a hint, nothing written`) : bad(`${P} WIP 0 — ${await evalJs(kerr)}`);
+            await typeIn(".kct2 input", ""); await enter();
+            (await until(`${wipOf(rk)} === '0'`, 8000)) ? ok(`${P} WIP empty — the limit is cleared`) : bad(`${P} WIP clear — ${await evalJs(wipOf(rk))} ${await evalJs(kerr)}`);
+            await menu(rk); await click(`.kct2 button[data-act="col-wip"]`); await until(`!!${D}.querySelector('.kct2 input')`, 3000);
+            await typeIn(".kct2 input", "5"); await enter();
+            (await until(`${wipOf(rk)} === '0/5'`, 8000)) ? ok(`${P} WIP 5 — "0/5"`) : bad(`${P} WIP 5 — ${await evalJs(wipOf(rk))} ${await evalJs(kerr)}`);
+            // move: ← twice (the tools stay open), → once; on the edge the button is disabled
+            await menu(rk);
+            (await evalJs(`${D}.querySelector('.kct2 button[data-act="col-right"]').disabled && !${D}.querySelector('.kct2 button[data-act="col-left"]').disabled`)) ? ok(`${P} the last column — → is disabled`) : bad(`${P} → on the last column is not disabled`);
+            await click(`.kct2 button[data-act="col-left"]`);
+            (await until(`${order} === 'backlog,doing,${rk},done'`, 8000)) ? ok(`${P} ← — one place left`) : bad(`${P} ← — ${await evalJs(order)} ${await evalJs(kerr)}`);
+            await until(`!!${D}.querySelector('.kct2 button[data-act="col-left"]:not([disabled])')`, 3000); await click(`.kct2 button[data-act="col-left"]`);
+            (await until(`${order} === 'backlog,${rk},doing,done'`, 8000)) ? ok(`${P} ← again — after the first column`) : bad(`${P} ← again — ${await evalJs(order)} ${await evalJs(kerr)}`);
+            await until(`!!${D}.querySelector('.kct2 button[data-act="col-right"]:not([disabled])')`, 3000); await click(`.kct2 button[data-act="col-right"]`);
+            (await until(`${order} === 'backlog,doing,${rk},done'`, 8000)) ? ok(`${P} → — one place right`) : bad(`${P} → — ${await evalJs(order)} ${await evalJs(kerr)}`);
+            // remove: a column with cards — the server's refusal in the alert line; an empty one — removed
+            await menu("done"); await click(`.kct2 button[data-act="col-rm"]`);
+            (await until(`/holds \\d+ card/.test(${kerr}) && ${order}.endsWith(',done')`, 8000)) ? ok(`${P} remove a column with cards — the server's refusal in the alert line`) : bad(`${P} remove a held column — ${await evalJs(kerr)} ${await evalJs(order)}`);
+            await menu(rk); await click(`.kct2 button[data-act="col-rm"]`);
+            (await until(`${order} === 'backlog,doing,done' && ${kerr} === ''`, 8000)) ? ok(`${P} remove an empty column`) : bad(`${P} remove — ${await evalJs(order)} ${await evalJs(kerr)}`);
         }
         const xss = await evalJs(`${D}.defaultView.__xss ?? null`);
         xss === null ? ok(`${P} harmful markup did not run`) : bad(`${P} ran — ${xss}`);
         if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok(`${P} no page errors and no CSP violations`);
+    } else if (mode === "boardsdev") {
+        // a card writer who is not a board writer (PLAN_ACTOR without a grant — the role DEV: can.card, not can.board): no column tools on the
+        // page; a column write sent by hand through PLAN_WRITE is the core's refusal
+        const [path, addr] = args, P = "boards ui (DEV):";
+        await page("Page.navigate", { url: base + path }); await until("!!document.querySelector('.pg .wk h1')", 10000);
+        const c = await evalJs(`({ menu: document.querySelectorAll('[data-act="col-menu"]').length, add: !!document.querySelector('.kcnew'), cards: document.querySelectorAll('[data-act="add-open"]').length })`);
+        c.menu === 0 && !c.add && c.cards > 0 ? ok(`${P} cards are writable, but no "⋯" and no "+ column"`) : bad(`${P} controls — ${JSON.stringify(c)}`);
+        const r = await evalJs(`PLAN_WRITE('/api/boards/col', { board: ${JSON.stringify(addr)}, op: 'add', title: 'X' }).then(() => 'written', (e) => String(e?.message ?? e))`);
+        /no rights|forbidden|role/i.test(r) ? ok(`${P} a column write by hand — the server refuses (${r.slice(0, 60)})`) : bad(`${P} a column write by hand — ${r}`);
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`); else ok(`${P} no page errors`);
     } else if (mode === "boardsru") {
         // the card panel on a Russian page: the stage field's label and the linked stage are translated; the link is "<plan>/<key>" as text
         const [path, card, ref] = args, P = "boards ui (ru):";

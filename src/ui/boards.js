@@ -6,6 +6,9 @@
 // the mouse or by Alt+arrows on a focused card (/api/kcards/K-n/move with { col, after|before }: the rank is the server's; the same place writes
 // nothing), fields and a comment in the panel (/set, /comment). After a write the view is reread (state.refresh); a refusal is the server's text
 // in an alert line, the page goes on. The panel reads the card with PLAN_GET (/api/kcards/K-n); Esc or ✕ closes it, the focus goes back to the card.
+// Columns (view.can.board — the space role "board"; the page does not decide rights, the server does): "⋯" in a column header opens its tools —
+// rename and WIP (an inline field: Enter saves, Esc cancels), move left/right, remove (the server refuses a column with cards) — and "+ column"
+// after the last column adds one; all of them are POST /api/boards/col { op: add | rename | move | wip | rm }.
 
 const BOARDS_CSS = `
 .pg .kbl{overflow:auto;flex:1 1 auto !important;display:flex;flex-direction:column;gap:6px}
@@ -40,6 +43,12 @@ const BOARDS_CSS = `
 .pg .side .kp textarea{min-height:60px;resize:vertical} .pg .side .kp .kx{display:flex;gap:8px;margin-top:8px}
 .pg .side .kp .kct{white-space:pre-wrap;overflow-wrap:anywhere} .pg .side .kp h3{font-size:13px;color:var(--muted);margin:16px 0 6px}
 .pg .side .kp button[disabled]{opacity:.5;cursor:default}
+.pg .kch .kcb{background:none;border:1px solid transparent;border-radius:5px;color:var(--muted);cursor:pointer;font:inherit;padding:0 5px;line-height:17px}
+.pg .kch .kcb:hover,.pg .kch .kcb[aria-expanded=true]{color:var(--hi);border-color:var(--line2)}
+.pg .kct2{display:flex;flex-wrap:wrap;gap:5px;padding:0 10px 8px;font-size:12.5px}
+.pg .kct2 button[disabled]{opacity:.5;cursor:default}
+.pg .kct2 input,.pg .kcnew input{flex:1 1 100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:4px 7px;font:inherit;font-size:13px}
+.pg .kcol.kcnew{background:none;border-style:dashed} .pg .kcnew .kcnf{display:flex;flex-wrap:wrap;gap:6px;padding:8px}
 `;
 
 // the view of a board page: an array — the list of boards, an object with board and columns — one board; anything else as it came
@@ -71,6 +80,7 @@ function renderBoard(container, view, state = {}) {
     const { root, work, stage: pane } = page(view, state);
     const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
     const can = !!writer && !!view.can?.card && !view.archived;
+    const canCols = !!writer && !!view.can?.board && !view.archived; // column tools: the server checks the role again
     const cols = view.columns ?? [];
     const drafts = (state.kd ??= new Map());
     const rerender = () => renderBoard(container, view, state);
@@ -198,6 +208,36 @@ function renderBoard(container, view, state = {}) {
     const marks = () => { for (const el of container.querySelectorAll(".dropb, .dropz")) el.classList.remove("dropb", "dropz"); };
     const slotOf = (list, y) => { const ks = [...list.querySelectorAll(".kc")].filter((el) => el.dataset.k !== state.kdrag);
         let i = 0; for (const el of ks) { const r = el.getBoundingClientRect(); if (y > r.top + r.height / 2) i++; } return { i, ks }; };
+    // ── column tools: one open at a time (state.kcol = { col, edit: null | "rename" | "wip" }); "+ column" — state.kcnew ──
+    const colPost = (body, done) => write("/api/boards/col", { board: view.board, ...body }, { done });
+    const wipOf = (v) => { const t = String(v ?? "").trim(); if (!t) return { wip: null }; const n = Number(t); return Number.isInteger(n) && n >= 1 && n <= 999 ? { wip: n } : null; };
+    const wipBad = () => { state.kerr = T("WIP limit: an integer 1…999, empty — no limit"); rerender(); };
+    const colShut = (key) => { state.kcol = null; for (const k of [...drafts.keys()]) if (k.startsWith("col\n")) drafts.delete(k); state.kcolFocus = key ? `kcm:${key}` : null; };
+    const colTools = (c, ci) => {
+        if (state.kcol?.col !== c.key) return null;
+        const ed = state.kcol.edit, b = (act, label, aria, onclick, off = false) => h("button", { class: "tb", type: "button", "data-act": act, "aria-label": aria, title: aria, disabled: off || state.kbusy ? "" : null, onclick }, label);
+        if (ed) {
+            const inp = field("col", `${ed}:${c.key}`, ed === "rename" ? c.title : c.wip ? String(c.wip) : "", "input",
+                ed === "rename" ? { maxlength: "200", "aria-label": `${T("new title of the column ")}${c.title}` }
+                    : { type: "number", min: "1", max: "999", step: "1", placeholder: T("no limit"), "aria-label": `${T("WIP limit of the column ")}${c.title}` });
+            inp.removeAttribute("id");
+            const save = () => {
+                if (ed === "rename") { const t = inp.value.trim(); if (!t) return; if (t === c.title) { colShut(c.key); rerender(); return; } colPost({ op: "rename", col: c.key, title: t }, () => colShut(c.key)); return; }
+                const w = inp.validity?.badInput ? null : wipOf(inp.value); if (!w) { wipBad(); return; } if (w.wip === (c.wip ?? null)) { colShut(c.key); rerender(); return; } colPost({ op: "wip", col: c.key, ...w }, () => colShut(c.key));
+            };
+            const cancel = () => { colShut(c.key); rerender(); };
+            inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); save(); } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); } });
+            return h("div", { class: "kct2", "data-col-tools": c.key }, inp, b("col-save", T("Save"), T("Save"), save), b("col-cancel", T("Cancel"), T("Cancel"), cancel));
+        }
+        const edit = (kind) => () => { state.kcol = { col: c.key, edit: kind }; state.kcolFocus = "edit"; rerender(); };
+        const move = (after) => colPost({ op: "move", col: c.key, after }, () => { state.kcolFocus = `kcm:${c.key}`; });
+        return h("div", { class: "kct2", "data-col-tools": c.key },
+            b("col-rename", T("Rename"), `${T("rename the column ")}${c.title}`, edit("rename")),
+            b("col-wip", T("WIP limit"), `${T("set the WIP limit of the column ")}${c.title}`, edit("wip")),
+            b("col-left", "←", `${T("move the column left: ")}${c.title}`, () => move(ci >= 2 ? cols[ci - 2].key : null), ci === 0),
+            b("col-right", "→", `${T("move the column right: ")}${c.title}`, () => move(cols[ci + 1]?.key), ci === cols.length - 1),
+            b("col-rm", T("Remove"), `${T("remove the column (only an empty one): ")}${c.title}`, () => colPost({ op: "rm", col: c.key }, () => colShut(null))));
+    };
     const board = h("div", { class: "kb", "data-keep": "board" });
     cols.forEach((c, ci) => {
         const n = c.cards.length;
@@ -245,15 +285,38 @@ function renderBoard(container, view, state = {}) {
                 h("button", { class: "tb", type: "button", onclick: cancel }, T("Cancel")));
         } else if (can) foot = h("div", { class: "kfoot" }, h("button", { class: "kadd", type: "button", "data-act": "add-open", title: `${T("add a card to ")}${c.title}`, "aria-label": `${T("add a card to ")}${c.title}`,
             onclick: () => { state.kadd = c.key; state.kaddFocus = true; rerender(); } }, "+"));
+        const menuOpen = state.kcol?.col === c.key;
         board.append(h("section", { class: `kcol${c.over ? " over" : ""}`, "data-col": c.key, "aria-label": c.title },
             h("h2", { class: "kch" }, h("span", {}, c.title),
-                h("span", { class: `kn${c.over ? " over" : ""}`, title: c.wip ? (c.over ? T("over the WIP limit") : T("cards / WIP limit")) : T("cards") }, c.wip ? `${n}/${c.wip}` : String(n))),
-            list, foot));
+                h("span", { class: `kn${c.over ? " over" : ""}`, title: c.wip ? (c.over ? T("over the WIP limit") : T("cards / WIP limit")) : T("cards") }, c.wip ? `${n}/${c.wip}` : String(n)),
+                canCols ? h("button", { class: "kcb", type: "button", "data-act": "col-menu", "data-keep": `kcm:${c.key}`, "aria-expanded": menuOpen ? "true" : "false",
+                    "aria-label": `${T("column tools: ")}${c.title}`, title: T("column tools"), onclick: () => { if (menuOpen) colShut(c.key); else state.kcol = { col: c.key, edit: null }; rerender(); } }, "⋯") : null),
+            canCols ? colTools(c, ci) : null, list, foot));
     });
     if (!cols.length) board.append(h("div", { class: "empty" }, T("the board has no columns")));
+    // "+ column" after the last column: a title and an optional WIP limit; Enter adds, Esc closes
+    if (canCols) {
+        let body;
+        if (state.kcnew) {
+            const ti = field("col", "new-title", "", "input", { placeholder: T("column title"), "aria-label": T("title of the new column"), maxlength: "200" });
+            const wi = field("col", "new-wip", "", "input", { type: "number", min: "1", max: "999", step: "1", placeholder: T("WIP limit (optional)"), "aria-label": T("WIP limit of the new column (optional)") });
+            ti.removeAttribute("id"); wi.removeAttribute("id");
+            const cancel = () => { state.kcnew = false; drafts.delete("col\nnew-title"); drafts.delete("col\nnew-wip"); state.kcolFocus = "kcnew"; rerender(); };
+            const add = () => { const t = ti.value.trim(); if (!t) return; const w = wipOf(wi.value); if (!w) { wipBad(); return; }
+                colPost({ op: "add", title: t, ...(w.wip ? { wip: w.wip } : {}) }, () => { state.kcnew = false; drafts.delete("col\nnew-title"); drafts.delete("col\nnew-wip"); state.kcolFocus = "kcnew"; }); };
+            for (const x of [ti, wi]) x.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); add(); } else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); } });
+            body = h("div", { class: "kcnf" }, ti, wi, h("button", { class: "tb", type: "button", "data-act": "col-add", disabled: busy(), onclick: add }, T("Add")),
+                h("button", { class: "tb", type: "button", onclick: cancel }, T("Cancel")));
+        } else body = h("div", { class: "kfoot" }, h("button", { class: "kadd", type: "button", "data-act": "col-add-open", "data-keep": "kcnew", "aria-label": T("add a column"), title: T("add a column"),
+            onclick: () => { state.kcnew = true; state.kcolFocus = "new"; rerender(); } }, T("+ column")));
+        board.append(h("section", { class: "kcol kcnew", "aria-label": T("new column") }, body));
+    }
     work.append(board);
     if (state.kp) fillCard();
     mount(container, root, state);
     if (state.kaddFocus) { state.kaddFocus = false; root.querySelector(".kaddf input")?.focus(); }
+    // column tools: the focus goes to the field that just opened, or back to the button that opened the tools
+    if (state.kcolFocus) { const f = state.kcolFocus; state.kcolFocus = null;
+        (f === "edit" ? root.querySelector(".kct2 input") : f === "new" ? root.querySelector(".kcnew input") : [...root.querySelectorAll("[data-keep]")].find((el) => el.dataset.keep === f))?.focus(); }
     if (state.kpFocus && state.kp) { state.kpFocus = false; pane.querySelector(".ph .x")?.focus(); }
 }

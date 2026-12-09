@@ -3703,6 +3703,34 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual(BD.boardView(k, adm, "team/main").columns.map((x) => x.key), ["to-do", "done", "doing", "review"], "boards: columns add, move");
     BD.colRemove(k, adm, "team/main", "review"); assert.equal(BD.boardView(k, adm, "team/main").columns.length, 3, "boards: an empty column is removed");
     assert.throws(() => BD.colAdd(k, dev, "team/main", { title: "X" }), code("forbidden"), "boards: DEV does not manage columns");
+    // the column body of POST /api/boards/col (REST and the loopback page share it) and its one dispatch to the core
+    {
+        const { colBody, colWrite } = await import("../src/shared.mjs");
+        const br = (e) => e?.code === "bad_request";
+        for (const [b, why] of [[null, "null"], ["x", "a string"], [[], "an array"], [{ board: "team/main", op: "drop", col: "done" }, "an op not from the list"],
+            [{ board: "team/main", op: "add" }, "add without a title"] /* passes the body, the core refuses — checked below */, [{ board: "team/main", op: "wip", col: "done", wip: 0 }, "wip 0"],
+            [{ board: "team/main", op: "wip", col: "done", wip: 1000 }, "wip 1000"], [{ board: "team/main", op: "wip", col: "done", wip: 1.5 }, "wip 1.5"],
+            [{ board: "team/main", op: "wip", col: "done", wip: "3" }, "wip as a string"], [{ board: "team/main", op: "rename", title: "X" }, "rename without col"],
+            [{ board: "team/main", op: "rm", col: "done", junk: 1 }, "an extra field"], [{ op: "rm", col: "done" }, "no board"]]) {
+            if (why === "add without a title") { assert.throws(() => colWrite(k, adm, colBody(b)), code("invalid"), "colBody: add without a title — the core's refusal"); continue; }
+            assert.throws(() => colBody(b), br, `colBody: ${why} — bad_request`);
+        }
+        assert.deepEqual(colBody({ board: "team/main", op: "wip", col: "done", wip: null }), { board: "team/main", op: "wip", col: "done", wip: null }, "colBody: wip null clears the limit");
+        assert.equal(colWrite(k, adm, colBody({ board: "team/main", op: "add", title: "Body check", wip: 2 })).column, "body-check", "colWrite: add");
+        colWrite(k, adm, colBody({ board: "team/main", op: "move", col: "body-check", after: null }));
+        assert.equal(BD.boardView(k, adm, "team/main").columns[0].key, "body-check", "colWrite: move after null — first");
+        assert.throws(() => colWrite(k, dev, colBody({ board: "team/main", op: "rm", col: "body-check" })), code("forbidden"), "colWrite: the core checks the role");
+        colWrite(k, adm, colBody({ board: "team/main", op: "rm", col: "body-check" }));
+        assert.ok(!BD.boardView(k, adm, "team/main").columns.some((c) => c.key === "body-check"), "colWrite: rm");
+        // a column is found by its key first: a title may repeat another column's key (a page always sends keys)
+        const dupKeys = () => BD.boardView(k, adm, "team/main").columns.map((c) => c.key);
+        const first = dupKeys()[0], last = dupKeys().at(-1);
+        colWrite(k, adm, colBody({ board: "team/main", op: "rename", col: first, title: last }));
+        colWrite(k, adm, colBody({ board: "team/main", op: "wip", col: last, wip: 7 }));
+        assert.equal(BD.boardView(k, adm, "team/main").columns.at(-1).wip, 7, "wip by key sets the limit on that column, not the first one with the same title");
+        colWrite(k, adm, colBody({ board: "team/main", op: "wip", col: last, wip: null }));
+        colWrite(k, adm, colBody({ board: "team/main", op: "rename", col: first, title: "To do" }));
+    }
     // edit, comments, filters
     BD.cardSet(k, dev, "K-1", { title: "First!", assignee: "brd", addLabels: "urgent", due: "2999-01-01" }); BD.cardComment(k, dev, "K-1", "needs a look at the footer");
     assert.equal(BD.cardShow(k, rd, "K-1").comments.length, 1, "boards: a reader sees comments");

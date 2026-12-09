@@ -1074,14 +1074,14 @@ navigation:
   violations.
 - **Esc** closes first an open menu, then the full-page stage panel (back to docked), then the panel itself.
 - **Rights.** What can be read is what is visible to the account (`visible`, `authz.mjs`: a private plan — only to its owner); someone else's
-  private plan and a nonexistent one are the same "no". **From the page are written:** questions ("Questions" below), board cards ("Boards"), event fixes
+  private plan and a nonexistent one are the same "no". **From the page are written:** questions ("Questions" below), board cards and columns ("Boards"), event fixes
   and events of one's own stage (the stage panel); everything else goes through the CLI and REST. A write is `PLAN_WRITE` (`renderPage`): a JSON
-  `POST` to the same REST path as the service's (`…/questions/Q-<n>/answer|drop|redirect|reopen`, `/api/kcards…`, `…/items/<key>/events`,
+  `POST` to the same REST path as the service's (`…/questions/Q-<n>/answer|drop|redirect|reopen`, `/api/kcards…`, `/api/boards/col`, `…/items/<key>/events`,
   `…/events/<uid>/fix`); in the shell — with the Bearer token through the gateway (the identity is the gateway's
   `x-acting-*`, `via ui`); in local `serve` — with the process token in the header `x-plan-write` (the token is in the page), and the server
   also checks `Origin`, `Host` (`127.0.0.1`/`localhost`/`[::1]` of this port — on any request: DNS rebinding, a foreign name — 421) and
   `content-type: application/json`: a form and a foreign page cannot write; local `serve` takes no other writes than
-  `POST …/questions/Q-<n>/answer|drop|redirect|reopen`, `POST /api/kcards`, `POST /api/kcards/K-<n>/set|move|comment` and
+  `POST …/questions/Q-<n>/answer|drop|redirect|reopen`, `POST /api/kcards`, `POST /api/kcards/K-<n>/set|move|comment`, `POST /api/boards/col` (board columns) and
   `POST /api/plans/<plan>/items/<key>/events` and `POST /api/plans/<plan>/items/<key>/events/<uid>/fix` (an event fix, the same body as the
   REST route); `serve --host` on a non-loopback
   address — no writes from the page. The `build` file — no writes.
@@ -1260,6 +1260,14 @@ not open" (404). The REST answers carry no `kind`: `boardsTag` (`ui/boards.js`) 
   place writes nothing; "+" at the foot of a column — `POST /api/kcards`; a click (or Enter) on a card opens the side panel: fields
   (`/set`, only the changed ones) and comments (`/comment`); Esc or ✕ closes it, the focus goes back to the card. A refusal — the server's text
   in an alert line. Local `serve` writes cards with its process token, like questions.
+- **Column editing** (`PLAN_WRITE`, `view.can.board` — the space role "board"; not on an archived board): "⋯" in a column header opens its
+  tools — rename and WIP limit (an inline field: Enter saves, Esc cancels; an empty WIP clears the limit), ← / → (move one place: `op: move`
+  with `after` = the column before the new place, `null` — first), remove (the server refuses a column that holds cards, or the last column;
+  its text shows in the alert line); "+ column" after the last column adds one (a title, an optional WIP limit). All of them are
+  `POST /api/boards/col` `{ board, op: add | rename | move | wip | rm, col?, title?, after?, wip? }` — the same body (`colBody`) and the same
+  dispatch to the core (`colWrite`, `shared.mjs`) as the shared service's route. Local `serve` accepts this route with the same write check as
+  cards (its process token in `x-plan-write`, its own Origin and Host, JSON; otherwise 403); `GET /api/boards/col` is 404. The page does not
+  decide rights: the flag only hides the controls, every write is checked by the core again.
 - **Stage link** in the card panel: the field "stage (plan/key)" links the card to a plan stage (`/set` with `stage`; empty — `null`, unlinks (a link to a stage you cannot see shows an empty field and is not touched by Save; clear it with `kcard set K-n --stage -`);
   an unknown stage or a plan you cannot see — the server's refusal in the panel). The linked stage is shown as `<plan>/<key>`, a link to the
   stage on its plan page. `GET /api/kcards/K-n` gives `stage_ref` (`<plan>/<key>`) and `stage_title` only to a reader who can see that plan and

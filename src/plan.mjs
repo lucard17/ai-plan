@@ -2094,7 +2094,7 @@ if (cmd === "serve") {
     // an invisible plan and a missing plan are the same for the page: null (→ 404)
     const found = (fn) => { try { return fn(); } catch (e) { if (e instanceof PlanError && e.code === "not_found") return null; throw e; } };
     if (!flags.shared) {
-        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, pageEventBody, fixEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
+        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, colBody, colWrite, pageEventBody, fixEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
         // Host: only the addresses of this loopback server; a page under a foreign name (DNS rebinding) is not served and does not write
         const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
         const hostOk = (req) => !LOOPBACK || (typeof req.headers.host === "string" && hosts.has(req.headers.host));
@@ -2103,7 +2103,8 @@ if (cmd === "serve") {
         const readJson = (req) => new Promise((done, fail) => { const c = []; let n = 0; req.on("data", (x) => { n += x.length; if (n > 65536) { fail(new PlanError("bad_request", "body larger than 64 KB")); req.destroy(); } else c.push(x); });
             req.on("end", () => { try { done(JSON.parse(Buffer.concat(c).toString("utf8") || "{}")); } catch { fail(new PlanError("bad_request", "body is not JSON")); } }); req.on("error", fail); });
         const CODE = { bad_request: 400, forbidden: 403, not_found: 404, conflict: 409, invalid: 422 };
-        // writes from the page: questions (an answer and its change, drop, redirect, reopen), board cards (add, set, move, comment),
+        // writes from the page: questions (an answer and its change, drop, redirect, reopen), board cards (add, set, move, comment), board columns
+        // (POST /api/boards/col: add, rename, move, wip, rm — colBody, and colWrite dispatches to the core like the shared route),
         // stage events of the stage panel (start, deployed, done, wait: pageEventBody) and fixes of stage events (the panel's "fix" form:
         // fixEventBody); the same routes as the shared service, bodies the same or narrower; rights and meaning are the core's
         const write = async (req, res, url) => {
@@ -2111,7 +2112,8 @@ if (cmd === "serve") {
             const km = url.pathname.match(/^\/api\/kcards(?:\/(K-\d{1,9})\/(set|move|comment))?$/i);
             const em = url.pathname.match(/^\/api\/plans\/([^/]+)\/items\/([^/]+)\/events$/);
             const fm = url.pathname.match(/^\/api\/plans\/([^/]+)\/items\/([^/]+)\/events\/([^/]+)\/fix$/);
-            if (!m && !km && !em && !fm) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
+            const cm = url.pathname === "/api/boards/col";
+            if (!m && !km && !em && !fm && !cm) { res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such route"); return; }
             if (!writeOk(req)) { res.writeHead(403, { "content-type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: { code: "forbidden", message: "writes only from the page of this aiplan serve" } })); return; }
             try {
                 const dec = (x) => { try { return decodeURIComponent(x); } catch { throw new PlanError("bad_request", "path: broken percent-encoding"); } };
@@ -2119,6 +2121,12 @@ if (cmd === "serve") {
                     const op = km[2] ?? "add", b = kcardBody(op, await readJson(req)), uctx = { actor: ctx.actor, via: "ui" };
                     core.reloadStore(s);
                     const r = op === "add" ? core.cardAdd(s, uctx, b.board, b) : op === "set" ? core.cardSet(s, uctx, km[1], b) : op === "move" ? core.cardMove(s, uctx, km[1], b) : core.cardComment(s, uctx, km[1], b.text);
+                    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r)); return;
+                }
+                if (cm) {
+                    const b = colBody(await readJson(req)), uctx = { actor: ctx.actor, via: "ui" };
+                    core.reloadStore(s);
+                    const r = colWrite(s, uctx, b);
                     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(r)); return;
                 }
                 if (em) {

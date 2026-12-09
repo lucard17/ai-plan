@@ -381,6 +381,17 @@ export function feedParams(query) {
 export const questionBody = (op, b) => ({ answer: B.answer, drop: B.unask, redirect: B.redirect, reopen: B.reopen })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // board card writes of the loopback page (aiplan serve): the same body schemas as the REST routes below
 export const kcardBody = (op, b) => ({ add: B.kcardAdd, set: B.kcardSet, move: B.kcardMove, comment: B.kcardComment })[op](b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
+// a column write of a board (add, rename, move, wip, rm): the body of POST /api/boards/col, the same for REST and the loopback page; colWrite is
+// the one dispatch to the core for both (rights — the space role "board" — and the meaning are the core's)
+export const COL_OPS = ["add", "rename", "move", "wip", "rm"];
+export function colBody(b) {
+    const v = B.boardCol(b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
+    if (!COL_OPS.includes(v.op)) bad(`op: ${COL_OPS.join(" | ")}`);
+    if (v.op !== "add" && v.col == null) bad(`col: required for ${v.op}`);
+    return v;
+}
+export const colWrite = (s, ctx, b) => ({ add: () => core.colAdd(s, ctx, b.board, b), rename: () => core.colRename(s, ctx, b.board, b.col, b), move: () => core.colMove(s, ctx, b.board, b.col, b),
+    wip: () => core.colWip(s, ctx, b.board, b.col, b), rm: () => core.colRemove(s, ctx, b.board, b.col) })[b.op]();
 // a stage event of the loopback page (aiplan serve, the stage panel's buttons): narrower than B.event — only the events the panel offers and
 // their fields (no at, days, cost, take); the meaning (effect required for done, why for wait) is the core's
 export const PAGE_EVENTS = ["start", "deployed", "done", "wait"];
@@ -428,11 +439,7 @@ const ROUTES = [
         core.boardView(s, ctx, q.board, { assignee: q.assignee, label: q.label, dueBefore: q.due_before, overdue: !!q.overdue, q: q.q, archived: !!q.archived })],
     ["POST", /^\/api\/boards$/, { body: B.boardAdd }, (s, ctx, { b }) => core.boardAdd(s, ctx, b)],
     ["POST", /^\/api\/boards\/set$/, { body: B.boardSet }, (s, ctx, { b }) => core.boardSet(s, ctx, b.board, b)],
-    ["POST", /^\/api\/boards\/col$/, { body: B.boardCol }, (s, ctx, { b }) => {
-        const f = { add: () => core.colAdd(s, ctx, b.board, b), rename: () => core.colRename(s, ctx, b.board, b.col, b), move: () => core.colMove(s, ctx, b.board, b.col, b),
-            wip: () => core.colWip(s, ctx, b.board, b.col, b), rm: () => core.colRemove(s, ctx, b.board, b.col) }[b.op];
-        if (!f) bad("op: add | rename | move | wip | rm"); return f();
-    }],
+    ["POST", /^\/api\/boards\/col$/, { body: colBody }, (s, ctx, { b }) => colWrite(s, ctx, b)],
     ["POST", /^\/api\/kcards$/, { body: B.kcardAdd }, (s, ctx, { b }) => core.cardAdd(s, ctx, b.board, b)],
     ["GET", /^\/api\/kcards\/(K-\d+)$/i, {}, (s, ctx, { p }) => core.cardShow(s, ctx, p[0])],
     ["POST", /^\/api\/kcards\/(K-\d+)\/set$/i, { body: B.kcardSet }, (s, ctx, { p, b }) => core.cardSet(s, ctx, p[0], b)],

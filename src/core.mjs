@@ -6817,7 +6817,8 @@ function boardFind(s, ctx, addr) {
     if (!b) fail("not_found", `no board ${spaceAddr(s.db, sp.uid)}/${key}`);
     return { ...b, space: spaceAddr(s.db, sp.uid) };
 }
-const colOf = (st, ref) => { const r = String(ref ?? "").toLowerCase(); const c = st.columns.find((x) => x.key === r || x.title.toLowerCase() === r); if (!c) fail("not_found", `no column ${ref} (${st.columns.map((x) => x.key).join(", ")})`); return c; };
+// a column is found by its key first: titles may repeat, keys never do
+const colOf = (st, ref) => { const r = String(ref ?? "").toLowerCase(); const c = st.columns.find((x) => x.key === r) ?? st.columns.find((x) => x.title.toLowerCase() === r); if (!c) fail("not_found", `no column ${ref} (${st.columns.map((x) => x.key).join(", ")})`); return c; };
 export const boardAdd = locked((s, ctx, { space = "root", key, title, columns = null } = {}) => {
     const sp = spaceFind(s, ctx, space); spaceNeed(s, ctx, sp.uid, "board", "creating a board");
     if (!BOARD_KEY_RE.test(String(key ?? ""))) fail("invalid", "board key: lowercase letters, digits and dashes, up to 40");

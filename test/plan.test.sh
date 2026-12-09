@@ -459,6 +459,11 @@ if [ "$have_browser" = 1 ]; then
     ready "$kbp" "$kbpid" "serve (boards, ru)" && browser "http://127.0.0.1:$kbp" boardsru /b/dept/sprint K-2 bs/s1
     expect "kcard show: the linked stage" "stage bs/s1" KB kcard show K-2
     kill "$kbpid" 2>/dev/null; wait "$kbpid" 2>/dev/null
+    # the same board for an account without the "board" role (no grant — DEV): cards yes, column tools no, a column write by hand is refused
+    kbp=$(freeport); PLAN_DB="$(newdb kb)" PLAN_ACTOR='{"id":"7001","name":"Dev"}' "$P" serve --port "$kbp" >/dev/null 2>&1 & kbpid=$!
+    ready "$kbp" "$kbpid" "serve (boards, DEV)" && browser "http://127.0.0.1:$kbp" boardsdev /b/dept/sprint dept/sprint
+    expect "boards: DEV's columns unchanged" "[backlog · doing · done]" KB board ls
+    kill "$kbpid" 2>/dev/null; wait "$kbpid" 2>/dev/null
 fi
 # identity: PLAN_ACTOR is the author of a write; draft visibility; the owner's rights
 A1='{"id":"101","email":"me@x.ru","name":"Me","roles":["admin"]}'; A2='{"id":"102","email":"bob2@x.ru","name":"Bob","roles":["support_read"]}'
@@ -2732,6 +2737,17 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: a card write, another Origin — 403"    "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://evil.example" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
     expect "serve: a card write as a form — 403"          "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t"}' "$QU/api/kcards"
     expect "serve: a card write, an extra field — 400"    "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","title":"t","junk":1}' "$QU/api/kcards"
+    # the column writes of the boards page (POST /api/boards/col) — the same write check; the body is colBody (op from the list), GET is no route
+    expect "serve: a column write without the token — 403" "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "origin: http://$QU" -d '{"board":"x","op":"add","title":"t"}' "$QU/api/boards/col"
+    expect "serve: a column write, another Origin — 403"   "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://evil.example" -d '{"board":"x","op":"add","title":"t"}' "$QU/api/boards/col"
+    expect "serve: a column write as a form — 403"         "403" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: text/plain' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","op":"add","title":"t"}' "$QU/api/boards/col"
+    expect "serve: a column write, an op not from the list — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","op":"drop","col":"a"}' "$QU/api/boards/col"
+    expect "serve: a column write, an extra field — 400"   "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"x","op":"add","title":"t","junk":1}' "$QU/api/boards/col"
+    expect "serve: a column write to no board — 404 (the core's)" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"nope/x","op":"add","title":"t"}' "$QU/api/boards/col"
+    qq space add qs "QS" >/dev/null; qq board add qs/cols "Cols" --cols "A,B" >/dev/null
+    expect "serve: a column added from the page — written" '"column":"c"' curl -s -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"board":"qs/cols","op":"add","title":"C","wip":2}' "$QU/api/boards/col"
+    expect "serve: the page's column is in the board" "[a · b · c]" qq board ls
+    expect "serve: GET of the column route — 404"           "404" curl -s -o /dev/null -w '%{http_code}' "$QU/api/boards/col"
     expect "serve: card archive is not a page write — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{}' "$QU/api/kcards/K-1/archive"
     expect "serve: a stage event with --take is not a page write — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"start","take":true}' "$QU/api/plans/qp/items/a/events"
     expect "serve: a stage event with days/cost is not a page write — 400" "400" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"done","effect":"x","days":3,"cost":1}' "$QU/api/plans/qp/items/a/events"
