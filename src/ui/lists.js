@@ -306,7 +306,7 @@ export function renderFeed(container, view, state = {}) {
             h("td", { class: `au${legacy ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, r)),
             // the stage (plan) title first, its id — a link to the Gantt — on the line below it
             h("td", { class: "p" }, h("div", { class: "ftl" }, r.title ?? r.planTitle), h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan))),
-            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === T("fix") ? "fix" : EVENT[r.ev] ?? r.ev)),
+            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === "fix" ? T("fix") : EVENT[r.ev] ?? r.ev)),
             park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `${T("stage ")}${r.plan}/${r.key}` : `${T("plan ")}${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
             r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : T("cleared")) :
             // event fix: its own row — what was done to the stage and why; the original event does not change
