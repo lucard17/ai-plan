@@ -10,7 +10,8 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 2. **Identity.** Behind Mattermost, an aiplan person is a Mattermost user (account id = user id), and agents are ai-most role
    bots (the bot's owner is the agent's owner). The interim "the connection's owner account" layer goes away, and an answer is
    written by the person who pressed.
-3. **Where questions are answered.** In aiplan's right-hand panel inside Mattermost. A bot post is a notification with a
+3. **Where questions are answered.** On aiplan's Questions page inside Mattermost (no right-hand panel: it would take the
+   thread's place, where the discussion is). A bot post is a notification with a
    link, and its buttons stay so that the phone works too (mobile apps do not run plugin web code).
 4. **The chat link** (questions ↔ chat) is part of aiplan: `integrations/aimost` here, configured by the team.
 
@@ -21,7 +22,7 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 | Gateway (server, Go) | `/plugins/ai-plan/plan/*` → `aiplan serve --shared` with `x-service-key` + `x-acting-*` (+ `x-acting-user-locale`); strips client identity headers; buffers bodies (RPC has no Content-Length) | `mattermost/server` |
 | Page tickets | `/plugins/ai-plan/token`: a 10-minute HMAC ticket for the session user, the page's bearer | proof |
 | Product page | product switcher entry → `/plan/…`, deep links | proof |
-| Right-hand panel | App Bar icon → Questions; later Hanging for "mine" | proof |
+| App Bar button | App Bar icon → the Questions page (centre; no right-hand panel) | proof |
 | Theme | Mattermost theme → `--bg --text --accent --warn` (+ panel/line/muted/hi) | proof + D6 |
 | Settings | service URL, service key (secret); later the access list switch | proof |
 | People sync | Mattermost display name/email → `x-acting-*` on every request; system admin → `admin` | proof |

@@ -1,7 +1,7 @@
 # Installing ai-plan inside Mattermost
 
 Result: a **Plan** entry in Mattermost's product switcher opens the full page: Gantt, Hanging, Done, Feed, Questions, Pilots,
-Goals. A right-hand panel opens from the App Bar. Mattermost is the only login. The page takes the Mattermost theme, light or
+Goals. The App Bar icon opens its Questions page. Mattermost is the only login. The page takes the Mattermost theme, light or
 dark, and follows it when it changes.
 
 > Status: the plugin is still the proof from `poc/mm-embed` (`ai-plan (proof)`, version 0.0.1). It works, and the steps below

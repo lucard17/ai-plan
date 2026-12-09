@@ -102,12 +102,6 @@
             h(PlanFrame, {route: sub + location.search + location.hash, full: true}), h(WhoAmI));
     }
     const open = (sub) => { const bh = window.WebappUtils && window.WebappUtils.browserHistory; const to = `${BASE_URL}${sub || ""}`; if (bh) bh.push(to); else location.assign(root() + to); };
-    function Rhs() {
-        return h("div", {id: "ai-plan-rhs", style: {display: "flex", flexDirection: "column", height: "100%"}},
-            h("div", {style: {padding: "6px 12px", borderBottom: "1px solid rgba(var(--center-channel-color-rgb),0.12)"}},
-                h("a", {href: "#", onClick: (e) => { e.preventDefault(); open(""); }}, "Open plan full screen ↗")),
-            h("div", {style: {flex: 1, display: "flex"}}, h(PlanFrame, {route: "/questions"})));
-    }
     const Icon = () => h("i", {className: "icon icon-chart-gantt icon-calendar-outline", style: {fontSize: 18}});
 
     // Mattermost's own Settings button: a product page replaces the header's right side, so the page puts it back
@@ -197,10 +191,8 @@
                     mainComponent: FullPage, headerCentreComponent: () => null, headerRightComponent: SettingsButton, showTeamSidebar: false, showAppBar: true});
             }
             registry.registerCustomRoute && registry.registerCustomRoute("/", FullPage);   // fallback: /plug/ai-plan/
-            const rhs = registry.registerRightHandSidebarComponent({component: Rhs, title: "Plan"}) ||
-                registry.registerRightHandSidebarComponent(Rhs, "Plan");
-            const toggle = () => store.dispatch(rhs.toggleRHSPlugin);
-            registry.registerChannelHeaderButtonAction(h(Icon), toggle, "Plan", "Plan: questions (side panel)");
+            // no right-hand panel: it would take the thread's place, where the discussion is; the button opens the page instead
+            registry.registerChannelHeaderButtonAction(h(Icon), () => open("/questions"), "Plan", "Plan: questions");
             registry.registerChannelHeaderMenuAction && registry.registerChannelHeaderMenuAction("Open plan", () => open(""));
             registry.registerMainMenuAction && registry.registerMainMenuAction("Open plan", () => open(""), h(Icon));
             const st = store.getState(), me = st.entities.users.profiles[st.entities.users.currentUserId];
