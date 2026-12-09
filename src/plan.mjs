@@ -12,6 +12,9 @@
 //                                                       --local — a copy of a server plan in the local base (<plan>~local)
 //   aiplan draft diff|apply|drop <draft> [--why "…"] [--yes]   difference with the current source · apply (without --yes — the difference;
 //                                                       the source's plan owner right) · throw away; after apply/drop the draft is closed
+//   aiplan draft share <draft> [--days N] · draft share <draft> --rm   a read-only link to a server draft (<page>/s/<token>): anyone logged in
+//                                                       to the server who has it sees the draft's current state; 14 days (--days 1…90);
+//                                                       a new link revokes the previous one; --rm revokes; the draft's owner only
 //   aiplan mirror [<plan>] · aiplan mirror --rm <plan>    mirror of a server plan in the local base — read-only: refreshed on every
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
 //   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
@@ -810,7 +813,7 @@ if (cmd === "plans") {
         const ps = await X.listPlans({ all: !!flags.all });
         if (place === "remote") observe(ps.map((p) => seenPlan(p.name, p.uid)));
         for (const p of ps)
-            console.log(`${p.name.padEnd(16)} stages ${String(p.items).padStart(3)} · events ${String(p.events).padStart(4)} · milestone ${p.milestone ?? p.goal ?? "—"} · ${p.title}${p.area ? ` · area ${p.area}` : ""}${p.parked ? ` · parked since ${p.parked.at}` : ""}${p.draft_of ? ` · draft of ${p.draft_of}` : ""}${p.mirror ? ` · mirror as of ${atTz(p.mirror.at)}${p.mirror.lost ? `, access lost ${atTz(p.mirror.lost)}` : ""}` : ""}${p.closed ? ` · closed ${p.closed.at}` : ""}${tag}`);
+            console.log(`${p.name.padEnd(16)} stages ${String(p.items).padStart(3)} · events ${String(p.events).padStart(4)} · milestone ${p.milestone ?? p.goal ?? "—"} · ${p.title}${p.area ? ` · area ${p.area}` : ""}${p.parked ? ` · parked since ${p.parked.at}` : ""}${p.draft_of ? ` · draft of ${p.draft_of}` : ""}${p.shared ? ` · shared until ${p.shared.until}` : ""}${p.mirror ? ` · mirror as of ${atTz(p.mirror.at)}${p.mirror.lost ? `, access lost ${atTz(p.mirror.lost)}` : ""}` : ""}${p.closed ? ` · closed ${p.closed.at}` : ""}${tag}`);
         console.log(place === "local" ? `base: ${core.dbLabel(DB_PATH)}` : `server: ${URL_}`);
     });
     process.exit(0);
@@ -993,6 +996,26 @@ if (cmd === "draft") {
     // a draft: create — where the source is (--local — a server source into the local base); diff/apply/drop — where the draft is,
     // and for a local draft of a server plan (draft_src = server) — against the current server
     const SUB = new Set(["diff", "apply", "drop"]);
+    // a read-only link to a server draft: anyone logged in to the server who has the link sees the draft's current state; --rm revokes it
+    if (pos[0] === "share" && pos[1]) {
+        if (flags.rm && flags.days !== undefined) die("draft share <draft> --rm: --days is not for a revocation");
+        const days = flags.days === undefined ? undefined : /^\d{1,3}$/.test(String(flags.days)) ? Number(flags.days) : NaN;
+        if (days !== undefined && !(days >= 1 && days <= core.SHARE_DAYS_MAX)) die(`draft share --days N: an integer 1…${core.SHARE_DAYS_MAX} (default ${core.SHARE_DAYS})`);
+        const { name: d, place: where } = await locate(pos[1], "share");
+        if (where === "local") throw new PlanError("bad_request", `draft share: ${d} is in the local base — a share link needs the server (PLAN_URL): only its accounts can open the link`);
+        const row = (await remote.request(...REST.listPlans({ all: true }))).find((p) => p.name === d);
+        if (!row?.draft_of) throw new PlanError("invalid", `${d} is not a draft (aiplan draft <plan> — to create one)`);
+        const base = `${pp(row.draft_of)}/drafts/${enc(d)}/share`;
+        if (flags.rm) {
+            const r = await remote.request("DELETE", base);
+            console.log(r.revoked ? `draft ${d}: the share link is revoked — it answers 404 now [server]` : `draft ${d}: no active share link [server]`);
+            process.exit(0);
+        }
+        const r = await remote.request("POST", base, noNull({ days }));
+        console.log(`${remote.publicBase() || URL_}${r.path}`);
+        console.log(`draft ${d} of ${r.src}: read-only, for anyone logged in to the server who has the link; until ${r.until}${r.replaced ? "; the previous link is revoked" : ""} [server]`);
+        process.exit(0);
+    }
     if (SUB.has(pos[0]) && pos[1]) {
         const [sub, d0] = pos;
         const { name: d, place: where } = await locate(d0, sub === "diff" ? "export" : sub);
@@ -1022,7 +1045,7 @@ if (cmd === "draft") {
         console.log(r.applied ? `applied to ${row.draft_of} [server]; draft ${d} closed` : sub === "diff" ? `draft ${d} against ${row.draft_of}` : "dry run — to apply: --yes");
         process.exit(0);
     }
-    if (!pos[0]) die('draft <plan> [--as <name>] [--local] · draft diff|apply|drop <draft> [--why "…"] [--yes]');
+    if (!pos[0] || (pos[0] === "share" && !pos[1])) die('draft <plan> [--as <name>] [--local] · draft diff|apply|drop <draft> [--why "…"] [--yes] · draft share <draft> [--days N] [--rm]');
     if (flags.local && !URL_) throw new PlanError("bad_request", "draft --local: no server set — PLAN_URL (env or ~/.config/aiplan/env)");
     const { name: src, place: where } = await locate(pos[0], flags.local ? "export" : "draft");
     const as = flags.as && flags.as !== true ? String(flags.as) : undefined;

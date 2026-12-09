@@ -584,12 +584,24 @@ in `plans` — marked "draft of <source>".
 | `aiplan draft diff <draft>` | the structure diff against the **current** source — output as of `apply` without `--yes`; for `--local` — a dry run of `PUT /api/plans/<source>/structure?dry=1` on the server |
 | `aiplan draft apply <draft> [--why] [--yes]` | without `--yes` — only the diff; with `--yes` — `apply` of the draft's structure to the source (the right of the **source's** owner: not the owner — 403, code 3; dropped stages with events — by a `drop` event with `--why`, by default "from draft <name>"), then the draft is closed: "applied to <source>" |
 | `aiplan draft drop <draft>` | close the draft ("discarded"); the source is not touched |
+| `aiplan draft share <draft> [--days N]` | a read-only link to a **server** draft: prints `<page>/s/<token>` (`PLAN_PUBLIC_URL`, otherwise `<PLAN_URL>/ui`) and the expiry. Anyone logged in to the server who has the link sees the draft's **current** state (a live view, not a snapshot) on the page `/ui/s/<token>` — the Gantt with a banner "Draft … of … — read-only, shared until …", no write controls; nobody without an account. Lives 14 days by default, `--days` 1…90; a new link revokes the previous one (one active link per draft). Only the draft's owner; a local draft — refused (a link needs the server's accounts) |
+| `aiplan draft share <draft> --rm` | revoke the link: it answers 404 at once |
 
 A draft's events and log entries never go to the source: the shared plan's journal is facts, not experiments. A draft of a draft is not created.
 `~` in a plan name is for drafts only: `init`, `import`, `publish` (and `POST`/`PUT /api/plans`) do not create a name with `~` (`invalid`);
 a plan with `~` that already exists in the base from before this rule keeps working.
 REST (`shared.mjs`): `POST /api/plans/<p>/drafts` (`{ as? }`) · `GET …/drafts/<d>/diff` · `POST …/drafts/<d>/apply` (`{ why? }`) ·
 `DELETE …/drafts/<d>`; a draft not of this source or another's — 404. The core — `createDraft` · `draftOf` · `draftDiff` · `applyDraft` · `dropDraft`.
+
+Share links: `POST …/drafts/<d>/share` (`{ days? }`, 1…90, default 14; the answer has the token once: `{ token, path, expires, until, replaced }`) ·
+`DELETE …/drafts/<d>/share` (`{ revoked }`) — the draft's owner only, others get 404 · `GET /api/share/<token>` — the draft's plan view for any
+logged-in account, every write capability `false` (not cached: the link expires by the clock) · `GET /s/<token>` — 302 to `/ui/s/<token>`.
+An unknown, expired or revoked token, or a closed draft (applied, dropped) — 404; no identity — 401. The base keeps only the token's sha256
+(`draft_shares`, migration `005`, additive). The link lifts the private visibility of that one draft for reading through `/api/share` only:
+`/api/plans/<draft>/…` stays 404 for the reader (no events, log entries, questions or structure through a share), the draft gets into none of
+the reader's lists (plans, "Hanging", "All plans", report, people's load), and a cross-plan link of the draft to a plan the reader cannot see is
+an unavailable link without an address, as for any reader. The chat bridge has no share routes. In `plans` the owner sees "shared until <time>".
+The core — `shareDraft` · `unshareDraft` · `sharedDraft` · `sharedView`.
 
 ## Mirror
 

@@ -3849,6 +3849,135 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     mkPlan("cm"); k.db.prepare("update plans set mirror_of = 'http://127.0.0.1:1/cm' where name = 'cm'").run();
     assert.deepEqual(ev(own, "cm"), { s1: false, s2: false }, "can.event: a mirror — none");
 }
+// draft shares (aiplan draft share): a read-only link for anyone logged in; the owner shares and revokes; one active link; expiry, revocation and a
+// closed draft are 404; the reader stays the actor (a cross-plan link to a plan they cannot see stays hidden); no writes and no lists through the share
+{
+    const C = await import("../src/core.mjs");
+    const { shellRoute } = await import("../src/ui/route.mjs");
+    const { createHash } = await import("node:crypto");
+    const k = newStore("share.db");
+    const own = { actor: C.withActor(k, { id: "90", email: "shr@x.ru", name: "Sara" }), via: "cli" };
+    const rd = { actor: C.withActor(k, { id: "91", email: "rdr@x.ru", name: "Reader" }), via: "ui" };
+    const anon = { actor: null, via: "ui" };
+    const mk = (name, key, title) => { C.initPlan(k, own, { name, title: name }); C.upsertTrack(k, own, name, { key: "T", title: "Track" }); C.addItem(k, own, name, { key, track: "T", title, dur: 1 }); };
+    mk("secret", "x", "Hidden target title"); k.db.prepare("update plans set visibility = 'private' where name = 'secret'").run();
+    mk("pub", "y", "Public target");
+    mk("src", "a", "Stage A"); C.addEvent(k, own, "src", "a", { ev: "start" });
+    C.addItem(k, own, "src", { key: "b", track: "T", title: "Stage B", dur: 1 });
+    const d = C.createDraft(k, own, "src").name;
+    assert.equal(d, "src~shr", "share: the draft's name");
+    // in the draft (private, the owner's) a link to the owner's private plan is reachable: the owner sees it, a reader of the share must not
+    C.patchItem(k, own, d, "b", { waits: ["secret/x", "pub/y"] });
+    assert.ok(C.planView(k, own, d).items.find((i) => i.key === "b").waits.includes("secret/x"), "share: the owner's own view has the private link");
+
+    assert.throws(() => C.shareDraft(k, rd, d), code("not_found"), "share: not the owner — no such draft (404)");
+    assert.throws(() => C.shareDraft(k, anon, d), (e) => code("bad_request")(e) && /needs the server/.test(e.message), "share: without an account (a local base) — refused, the server is needed");
+    assert.throws(() => C.shareDraft(k, own, "src"), code("not_found"), "share: not a draft — no such draft");
+    for (const days of [0, 91, 1.5, "3"]) assert.throws(() => C.shareDraft(k, own, d, { days }), code("bad_request"), `share: days ${days} — refused`);
+    const sh = C.shareDraft(k, own, d);
+    assert.ok(C.SHARE_TOKEN_RE.test(sh.token) && sh.path === `/s/${sh.token}`, "share: a 43-character base64url token, the page path /s/<token>");
+    assert.equal(sh.replaced, false, "share: the first link replaces nothing");
+    const days14 = Math.round((Date.parse(sh.expires) - Date.now()) / 86_400_000);
+    assert.equal(days14, 14, "share: 14 days by default");
+    assert.equal(k.db.prepare("select count(*)::int n from draft_shares where token_hash = ?").get(sh.token).n, 0, "share: the token itself is not stored");
+    assert.equal(k.db.prepare("select count(*)::int n from draft_shares where token_hash = ?").get(createHash("sha256").update(sh.token).digest("hex")).n, 1, "share: only its sha256 is stored");
+
+    // the view: the draft for another account, read-only, the private link hidden
+    const v = C.sharedView(k, rd, sh.token);
+    assert.deepEqual([v.plan, v.share.draft, v.share.src, v.share.until], [d, d, "src", sh.until], "share: the reader gets the draft with the banner data");
+    const b = v.items.find((i) => i.key === "b");
+    assert.deepEqual(b.waits, ["pub/y"], "share: a link to a plan the reader cannot see is not in waits");
+    assert.deepEqual(b.waitsUnavailable, [{ key: null }], "share: … it is an unavailable link without an address");
+    assert.ok(!JSON.stringify(v).includes("secret") && !JSON.stringify(v).includes("Hidden target title"), "share: neither the private plan's name nor its stage's title is in the view");
+    assert.ok((v.external ?? []).every((g) => g.plan === "pub"), "share: ghost bars only of plans the reader sees");
+    for (const who of [rd, own]) {
+        const w = C.sharedView(k, who, sh.token);
+        assert.ok(w.items.every((i) => Object.values(i.can).every((x) => x === false)), "share: no stage event rights in the shared view");
+        assert.ok(w.items.flatMap((i) => i.events).every((e) => !e.can || Object.values(e.can).every((x) => x === false)), "share: no event fix rights in the shared view (the owner too)");
+    }
+    assert.ok(C.planView(k, own, d).items.flatMap((i) => i.events).some((e) => e.can?.fix), "share: (control) the owner's own view of the draft has a fix right");
+    assert.throws(() => C.sharedView(k, anon, sh.token), code("not_found"), "share: no account — no view");
+    assert.throws(() => C.sharedView(k, rd, "A".repeat(43)), code("not_found"), "share: an unknown token — 404");
+    assert.throws(() => C.sharedView(k, rd, "not-a-token"), code("not_found"), "share: a malformed token — 404");
+    // a live view: the owner's later change is in the next answer
+    C.addItem(k, own, d, { key: "late", track: "T", title: "Added after sharing", dur: 1 });
+    assert.ok(C.sharedView(k, rd, sh.token).items.some((i) => i.key === "late"), "share: the view is the draft's current state");
+
+    // the share lifts nothing else: the reader neither reads the draft by name nor writes to it, and it is in none of their lists
+    assert.throws(() => C.planView(k, rd, d), code("not_found"), "share: the plan route stays 404 for the reader");
+    assert.throws(() => C.addEvent(k, rd, d, "a", { ev: "done", effect: "x" }), code("not_found"), "share: no stage events through the share");
+    assert.throws(() => C.addLog(k, rd, d, { text: "x" }), code("not_found"), "share: no log entries through the share");
+    assert.throws(() => C.askQuestion(k, rd, d, { text: "x" }), code("not_found"), "share: no questions through the share");
+    assert.throws(() => C.addItem(k, rd, d, { key: "z", track: "T", title: "z", dur: 1 }), code("not_found"), "share: no structure through the share");
+    assert.ok(!C.listPlans(k, rd, { all: true }).some((p) => p.name === d), "share: not in the reader's plans");
+    assert.ok(!C.planView(k, rd, "pub").plans.some((p) => p.name === d), "share: not in the reader's plan list of the page");
+    assert.ok(!C.hangingView(k, rd).rows.some((r) => r.plan === d), "share: not in Hanging");
+    assert.ok(!(C.allView(k, rd).groups ?? []).some((g) => g.key === d), "share: not in All plans");
+    assert.ok(!Object.values(C.planView(k, rd, "pub").loadAll ?? {}).some((days) => JSON.stringify(days).includes(d)), "share: not in people's load");
+    // the owner's plans: "shared until"; another account's list has no such field
+    assert.equal(C.listPlans(k, own).find((p) => p.name === d).shared?.until, sh.until, "share: the owner's plans show the expiry");
+
+    // one active link: a new one revokes the previous; --days
+    const sh2 = C.shareDraft(k, own, d, { days: 1 });
+    assert.equal(sh2.replaced, true, "share: a new link says it replaced the previous one");
+    assert.equal(Math.round((Date.parse(sh2.expires) - Date.now()) / 86_400_000), 1, "share: days 1");
+    assert.throws(() => C.sharedView(k, rd, sh.token), code("not_found"), "share: the previous link is 404 after a new one");
+    assert.equal(C.sharedView(k, rd, sh2.token).plan, d, "share: the new link works");
+    // expiry
+    k.db.prepare("update draft_shares set expires_at = ? where token_hash = ?").run(new Date(Date.now() - 1000).toISOString(), createHash("sha256").update(sh2.token).digest("hex"));
+    assert.throws(() => C.sharedView(k, rd, sh2.token), code("not_found"), "share: an expired link is 404");
+    assert.equal(C.listPlans(k, own).find((p) => p.name === d).shared, undefined, "share: an expired link is not \"shared until\"");
+    // revocation: only by the owner
+    const sh3 = C.shareDraft(k, own, d, { days: 90 });
+    assert.equal(sh3.replaced, false, "share: an expired link is not counted as replaced");
+    assert.throws(() => C.unshareDraft(k, rd, d), code("not_found"), "share --rm: not the owner — 404");
+    assert.equal(C.sharedView(k, rd, sh3.token).plan, d, "share --rm: another account's attempt changed nothing");
+    assert.equal(C.unshareDraft(k, own, d).revoked, true, "share --rm: revoked");
+    assert.throws(() => C.sharedView(k, rd, sh3.token), code("not_found"), "share --rm: the link is 404");
+    assert.equal(C.unshareDraft(k, own, d).revoked, false, "share --rm again: nothing active");
+    // a closed draft (applied or dropped): its links stop working, a new one is refused
+    const sh4 = C.shareDraft(k, own, d);
+    C.dropDraft(k, own, d);
+    assert.throws(() => C.sharedView(k, rd, sh4.token), code("not_found"), "share: a dropped draft's link is 404");
+    assert.throws(() => C.shareDraft(k, own, d), code("conflict"), "share: a closed draft is not shared");
+
+    // the service: /api/share/<token> for anyone logged in, nothing for the anonymous; the share routes are the owner's; the draft's routes stay 404
+    const d2 = C.createDraft(k, own, "src").name;
+    const { createHandler: mkHandler } = await import("../src/shared.mjs");
+    const { createServer: mkServer } = await import("node:http");
+    const SK = "s".repeat(40);
+    const hs = mkServer(mkHandler({ s: k, key: SK })).listen(0, "127.0.0.1");
+    await new Promise((r) => hs.once("listening", r));
+    const base = `http://127.0.0.1:${hs.address().port}`;
+    const call = (method, path, id, body) => fetch(`${base}${path}`, { method, redirect: "manual", headers: { "x-service-key": SK, ...(id ? { "x-acting-user-id": id } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    try {
+        const sp = `/api/plans/src/drafts/${encodeURIComponent(d2)}/share`;
+        assert.equal((await call("POST", sp, "91", {})).status, 404, "REST share: not the owner — 404");
+        assert.equal((await call("POST", sp, "90", { days: 91 })).status, 400, "REST share: days 91 — 400");
+        assert.equal((await call("POST", sp, "90", { days: 2, x: 1 })).status, 400, "REST share: an extra field — 400");
+        const rs = await (await call("POST", sp, "90", { days: 2 })).json();
+        assert.ok(C.SHARE_TOKEN_RE.test(rs.token), "REST share: the owner gets a token");
+        const g = await call("GET", `/api/share/${rs.token}`, "91");
+        assert.equal(g.status, 200, "REST share: another account with the link — 200");
+        assert.equal((await g.json()).share.draft, d2, "REST share: the shared draft's view");
+        assert.equal((await call("GET", `/api/share/${rs.token}`, null)).status, 401, "REST share: no identity — 401");
+        assert.equal((await call("GET", `/api/plans/${encodeURIComponent(d2)}`, "91")).status, 404, "REST share: the draft's own route stays 404 for the reader");
+        assert.equal((await call("POST", `/api/plans/${encodeURIComponent(d2)}/items/a/events`, "91", { ev: "start" })).status, 404, "REST share: no event write for the reader");
+        assert.equal((await call("POST", `/api/plans/${encodeURIComponent(d2)}/logs`, "91", { text: "x" })).status, 404, "REST share: no log write for the reader");
+        assert.equal((await call("DELETE", sp, "91")).status, 404, "REST share --rm: not the owner — 404");
+        const root = await call("GET", `/s/${rs.token}`, "91");
+        assert.equal(root.status, 302, "REST share: /s/<token> redirects for a logged-in account");
+        assert.ok(root.headers.get("location").endsWith(`/ui/s/${rs.token}`), "REST share: … to the read-only page /ui/s/<token>");
+        assert.equal((await call("GET", `/ui/s/${rs.token}`, null)).status, 200, "REST share: the page shell (no data without identity)");
+        assert.equal((await call("DELETE", sp, "90")).status, 200, "REST share --rm: the owner revokes");
+        assert.equal((await call("GET", `/api/share/${rs.token}`, "91")).status, 404, "REST share: a revoked link — 404 at once (no view cache)");
+        assert.equal((await call("GET", `/s/${rs.token}`, "91")).status, 404, "REST share: /s/<token> of a revoked link — 404");
+    } finally { hs.close(); }
+    const tk = "B".repeat(43);
+    assert.deepEqual(shellRoute(`/s/${tk}`, new URLSearchParams(), C.FEED_VOCAB), { title: "Shared draft", live: `/api/share/${tk}` }, "shell: /s/<token> is the shared draft page");
+    assert.equal(shellRoute(`/s/${"B".repeat(42)}`, new URLSearchParams(), C.FEED_VOCAB), null, "shell: a token of the wrong length is no page");
+    k.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

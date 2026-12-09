@@ -15,7 +15,7 @@ import { openPgSync } from "../src/pgsync.mjs";
 const url = process.env.PLAN_TEST_PG_URL;
 if (!url) { console.log("pgschema SKIP: PLAN_TEST_PG_URL is not set"); process.exit(0); }
 
-const TABLES = ["access_grants", "access_marks", "baselines", "board_marks", "boards", "card_links", "card_snaps", "cards", "days_off", "event_fixes", "events", "item_cards",
+const TABLES = ["access_grants", "access_marks", "baselines", "board_marks", "boards", "card_links", "card_snaps", "cards", "days_off", "draft_shares", "event_fixes", "events", "item_cards",
     "item_mr", "item_now", "items", "kcard_comments", "kcard_marks", "kcards", "logs", "names", "outcome_marks", "outcome_points", "outcome_state_marks", "outcome_unit_marks", "outcome_units",
     "outcomes", "people", "people_off", "pilot_events", "pilot_marks", "pilots", "plan_closes", "plan_gen", "plan_owner_marks", "plan_parks", "plan_schema", "plans",
     "question_events", "questions", "space_grants", "space_marks", "spaces", "tracks", "waits"];

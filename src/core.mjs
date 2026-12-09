@@ -6,18 +6,18 @@ import { roleIn, loadSpaceModel, spaceChain, ROOT_UID } from "./spaces.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ROLES, can, authorize, visible, isAdmin, isPlanOwner, ownsPlan, coOwnerIds } from "./authz.mjs";
 // the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + aiplan migrate
 import { openPgSync } from "./pgsync.mjs";
 import { checkSchema } from "./migrate.mjs";
-import { PLAN_TZ, todayTz, nowTzMinute, tzDay, tzMs } from "./tz.mjs";
+import { PLAN_TZ, todayTz, nowTzMinute, tzDay, tzMinute, tzMs } from "./tz.mjs";
 export { PLAN_TZ };
 // address formats and shell page routes are shared with the page (ui/route.mjs, glued into it too): PLAN_NAME_RE is a plan name
 // (latin letters, digits, _ . ~ -, a draft is x~me, not starting with a dot or a hyphen, up to 64 characters, no paths); UUID_RE is an entity uid (a slug
 // of that form is forbidden, so an address cannot be mistaken for a uid); FEED_CURSOR_RE is a feed page cursor; isDate is a real calendar date
-import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf } from "./ui/route.mjs";
-export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, isDate };
+import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf } from "./ui/route.mjs";
+export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate };
 
 const here = dirname(fileURLToPath(import.meta.url));
 // tool version: the shared service image (Dockerfile) is tagged :<major> and :<version>-<sha> by CI
@@ -3655,7 +3655,7 @@ function listPlans0(s, ctx, { all = false } = {}) {
         .filter((p) => vis(s, ctx, p))
         .map((p) => ({ ...p, parked: parksOf(s, p.name).plan }))
         .map((p) => ({ name: p.name, title: p.title, milestone: p.milestone ?? p.goal, goal: p.milestone ?? p.goal, area: p.area ?? null, items: p.n, events: p.ev, closed: closedOf(s, p.name), source_uid: p.source_uid ?? null, draft_of: p.draft_of ?? null,
-            own: ownsPlan(p, ctx.actor), uid: p.uid, ...(p.mirror_of ? { mirror: { of: p.mirror_of, at: p.mirror_at, lost: p.mirror_lost_at ?? null } } : {}),
+            own: ownsPlan(p, ctx.actor), uid: p.uid, ...(p.draft_of && ownsPlan(p, ctx.actor) ? ((x) => (x ? { shared: x } : {}))(draftShareOf(s, ctx, p.name)) : {}), ...(p.mirror_of ? { mirror: { of: p.mirror_of, at: p.mirror_at, lost: p.mirror_lost_at ?? null } } : {}),
             ...(p.parked ? { parked: { at: p.parked.at, why: p.parked.why } } : {}) }))
         .filter((p) => all || !p.closed);
 }
@@ -4678,6 +4678,81 @@ export function closeDraft(s, ctx, d, why) {
     return closeOrReopen(s, ctx, "close", d, { why, force: true });
 }
 export const dropDraft = (s, ctx, d) => ({ ...closeDraft(s, ctx, d, "discarded"), src: planRow(s, d).draft_of });
+// ── draft shares: a read-only link to a draft (aiplan draft share) ──────────────────────────────────
+// The link is /s/<token> of the page; whoever is logged in to the service and has it sees the draft's CURRENT state (sharedView), read-only, nobody
+// else: there is no anonymous access, and without the link the draft stays invisible (lists, routes /api/plans/<draft>/… — all as before).
+// The token is 32 random bytes in base64url, the base keeps only its sha256 (draft_shares, 005). One active link per draft: a new one revokes
+// the previous one. The link lives SHARE_DAYS days (1…SHARE_DAYS_MAX), expired, revoked or of a closed draft (applied, dropped) is 404.
+// Only the draft's owner shares and revokes; for anyone else the draft does not exist (404, as for other draft operations). Server only: a local
+// base has no accounts to show the link to (no actor — refused).
+export const SHARE_DAYS = 14, SHARE_DAYS_MAX = 90;
+const shareHash = (t) => createHash("sha256").update(String(t)).digest("hex");
+const activeShare = (s, planUid, now = nowIso()) => s.db.prepare("select id, uid, expires_at, created_at from draft_shares where plan_uid = ? and revoked_at is null and expires_at > ? order by id desc limit 1").get(planUid, now) ?? null;
+// a draft the actor owns, or not_found without telling whether it exists
+function ownDraftRow(s, ctx, d, what) {
+    if (!ctx.actor) fail("bad_request", `${what}: a share link needs the server (PLAN_URL): a local base has no accounts to show the draft to`);
+    const r = typeof d === "string" ? planRow(s, d) : null;
+    if (!r || !r.draft_of || !planNames(s, ctx).includes(d) || !ownsPlan(r, ctx.actor)) fail("not_found", `no draft ${String(d).slice(0, 80)}`);
+    return r;
+}
+function shareDraftTx(s, ctx, d, { days = SHARE_DAYS } = {}) {
+    if (!Number.isInteger(days) || days < 1 || days > SHARE_DAYS_MAX) fail("bad_request", `days: an integer 1…${SHARE_DAYS_MAX}`);
+    const r = ownDraftRow(s, ctx, d, "draft share");
+    if (closedOf(s, d)) fail("conflict", `draft ${d} is closed (${closedOf(s, d).at}): a closed draft is not shared`);
+    const now = nowIso(), prev = activeShare(s, r.uid, now);
+    const token = randomBytes(32).toString("base64url"), expires = new Date(Date.parse(now) + days * DAY).toISOString(), a = authorOf(ctx);
+    s.db.prepare("update draft_shares set revoked_at = ? where plan_uid = ? and revoked_at is null").run(now, r.uid);
+    s.db.prepare("insert into draft_shares (uid, plan_uid, token_hash, created_at, expires_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), r.uid, shareHash(token), now, expires, a.actor, a.via ?? null, a.agent);
+    return { name: d, src: r.draft_of, token, path: `/s/${token}`, expires, until: tzMinute(expires), days, replaced: !!prev };
+}
+// revoke the draft's active link (a closed draft too: its link is dead anyway, the revocation is a record); none active — revoked: false
+function unshareDraftTx(s, ctx, d) {
+    const r = ownDraftRow(s, ctx, d, "draft share --rm");
+    const now = nowIso(), prev = activeShare(s, r.uid, now);
+    s.db.prepare("update draft_shares set revoked_at = ? where plan_uid = ? and revoked_at is null").run(now, r.uid);
+    return { name: d, src: r.draft_of, revoked: !!prev };
+}
+// the owner's active link of a draft: { until, expires } or null (plans: "shared until"); the token itself is not kept, so it is not shown again
+export function draftShareOf(s, ctx, d) {
+    const r = planRow(s, d);
+    if (!ctx.actor || !r?.draft_of || !ownsPlan(r, ctx.actor) || closedOf(s, d)) return null;
+    const x = activeShare(s, r.uid);
+    return x ? { expires: x.expires_at, until: tzMinute(x.expires_at) } : null;
+}
+// token → the shared draft { name, src, expires, until } for a logged-in reader; unknown, expired, revoked, a closed or missing draft — not_found
+export function sharedDraft(s, ctx, token) {
+    const none = () => fail("not_found", "no such link");
+    if (!ctx.actor || typeof token !== "string" || !SHARE_TOKEN_RE.test(token)) none();
+    const x = s.db.prepare("select p.name, d.expires_at from draft_shares d join plans p on p.uid = d.plan_uid where d.token_hash = ? and d.revoked_at is null and d.expires_at > ?").get(shareHash(token), nowIso());
+    const r = x ? planRow(s, x.name) : null;
+    if (!r?.draft_of || r.mirror_of || r.published_to || r.mirror_lost_at || closedOf(s, x.name)) none();
+    return { name: x.name, src: r.draft_of, expires: x.expires_at, until: tzMinute(x.expires_at) };
+}
+// the shared draft's Gantt for the reader ctx: the same view as the plan page builds (standalone: no plan list, no load, the draft is in no list),
+// with every write capability off, and the reader stays the actor: a cross-plan link to a plan the reader cannot see is hidden exactly as for a reader
+// of a plan (the draft's own owner may see more: their private plans). share: { draft, src, until } is the page's banner
+export function sharedView(s, ctx, token) {
+    return readScope(s, () => {
+        const x = sharedDraft(s, ctx, token);
+        const v = ganttView(s, ctx, loadPlan(s.db, x.name), loadEvents(s.db, x.name), "");
+        const seen = new Set(planNames(s, ctx)), ok = (w) => !isCross(w) || seen.has(splitAddr(w)[0]);
+        const off = (c) => (c && typeof c === "object" ? Object.fromEntries(Object.keys(c).map((k) => [k, false])) : c);
+        for (const i of v.items) {
+            const hid = (i.waits ?? []).filter((w) => !ok(w));
+            if (hid.length) { i.waits = i.waits.filter(ok); i.waitsUnavailable = [...(i.waitsUnavailable ?? []), ...hid.map(() => ({ key: null }))]; }
+            if (i.early) { i.early = i.early.filter(ok); if (!i.early.length) delete i.early; }
+            if (i.cut) { i.cut = i.cut.filter((c) => ok(c.id)); if (!i.cut.length) delete i.cut; }
+            if (i.parked?.waits) i.parked.waits = i.parked.waits.filter(ok);
+            if (i.outs) { i.outs = i.outs.filter((o) => seen.has(o.plan)); if (!i.outs.length) delete i.outs; }
+            i.can = off(i.can);
+            for (const e of i.events ?? []) if (e.can) e.can = off(e.can);
+        }
+        if (v.external) { v.external = v.external.filter((g) => seen.has(g.plan)); if (!v.external.length) delete v.external; }
+        v.share = { draft: x.name, src: x.src, until: x.until };
+        return v;
+    });
+}
 // ── mirror: a read-only local copy of a server plan (aiplan mirror) ──────────────────────────────────
 // A plans row with mirror_of = the server address; the CLI routes writes to the plan to the server, the core rejects them (notMirror). Loading more is
 // the answer of GET /api/plans/<p>/sync?after=<cursor> in one transaction (a transaction with the writer lock: parallel reads wait instead of failing on lock
@@ -5791,6 +5866,8 @@ export const migrateIdentity = locked(migrateIdentityTx);
 export const upsertPlan = locked(upsertPlanTx);
 export const applyDraft = locked(applyDraftTx);
 export const createDraft = locked(createDraftTx);
+export const shareDraft = locked(shareDraftTx);
+export const unshareDraft = locked(unshareDraftTx);
 export const askQuestion = locked(askTx);
 export const answerQuestion = locked(answerTx);
 export const dropQuestion = locked(dropQuestionTx);

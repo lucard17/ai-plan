@@ -5,6 +5,8 @@
 export const PLAN_NAME_RE = /^[A-Za-z0-9_][\w.~-]{0,63}$/;
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const FEED_CURSOR_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z~[elpqanrs]~\d{1,15}$/;
+// a draft share token (aiplan draft share): 32 random bytes in base64url, 43 characters; never a uuid, so /s/<token> and /s/<uuid> do not mix
+export const SHARE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 // a real calendar date YYYY-MM-DD (2026-13-01 and 2026-02-30 are not)
 export const isDate = (x) => typeof x === "string" && /^\d{4}-\d\d-\d\d$/.test(x) && ((t) => !Number.isNaN(+t) && t.toISOString().slice(0, 10) === x)(new Date(`${x}T00:00:00Z`));
 // a path segment with a plan name → { name } | { error: [code, text] } (broken percent-encoding — bad_request, not a plan name — invalid)
@@ -139,6 +141,8 @@ export function shellRoute(path, query, vocab) {
     // a permanent link inside the shell: the page address — with a token through /api/link (redirect view)
     const sl = p.match(/^\/s\/([^/]+)\/?$/);
     if (sl && UUID_RE.test(sl[1])) return { title: "Link", live: `/api/link/${sl[1].toLowerCase()}` };
+    // a shared draft (aiplan draft share): the draft's Gantt, read-only, by the link's token; unknown or expired — the view answers 404
+    if (sl && SHARE_TOKEN_RE.test(sl[1])) return { title: "Shared draft", live: `/api/share/${sl[1]}` };
     if (/^\/hanging\/?$/.test(p)) return { title: "Hanging", live: "/api/hanging" }; // ?who= is the page's own filter (hangingWhoOf)
     if (p === "/") return { title: "For me", live: "/api/for-me" };
     return null;

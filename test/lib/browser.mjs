@@ -8,6 +8,8 @@
 //   node browser.mjs <base> frame <path#key> <plan> <all tracks, comma-separated>  frame: panel widths, docked/overlay, Esc, plan search
 //   node browser.mjs <base> shell <path under /ui>…           the shared service's shell in the iframe of the gateway stub (gate.mjs): token over
 //                                                                postMessage, the page is drawn without errors, internal links are under the prefix
+//   node browser.mjs <base> sharepage <token> <draft> <source> <key> [<owner's draft name>]  a shared draft (/tools/plan/s/<token>#key) in the
+//                                                                gateway's shell: the read-only banner, the Gantt, the panel without write controls
 //   node browser.mjs <base> sync <plan> <key> <other plan>  the host bridge with the shell (gate.mjs /tools/plan): direct open with #key,
 //                                                                navigation inside changes the shell's address without a history entry, navigate.to and the shell's
 //                                                                "back", the echo is bounded, a foreign origin is ignored, "⧉ link" is the shell's address;
@@ -421,6 +423,29 @@ try {
         const at = await evalJs("(() => { const l = document.querySelector('iframe').contentWindow.location; return decodeURIComponent(l.pathname) + l.hash; })()").catch((e) => e.message);
         drawn && at === want ? ok(`shell /ui/s/<uuid>: by the token, to ${want}, the panel is open`) : bad(`shell /ui/s/<uuid>: the iframe has ${at} (expected ${want}), the panel is ${drawn ? "open" : "not open"}`);
         if (errors.length) bad(`shell /ui/s/<uuid>: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "sharepage") {
+        // a shared draft (aiplan draft share) in the gateway's shell tab: /tools/plan/s/<token>#<key> — the banner "Draft … of … — read-only",
+        // the Gantt, the stage panel open and without a single write control ([data-act]: event buttons, "fix"); control (optional, the draft owner's
+        // gateway) — the owner's own page of the draft has them, so the selector is not empty by mistake; an unknown token — the not-found placeholder
+        const [token, draft, src, key, control] = args;
+        const F = "document.querySelector('iframe')";
+        const inF = (expr) => `(() => { const d = ${F}?.contentDocument; if (!d) return null; return ${expr}; })()`;
+        const open = async (route) => { await page("Page.navigate", { url: "about:blank" }); await sleep(100); errors.length = 0; await page("Page.navigate", { url: `${base}/tools/plan${route}` }); };
+        await open(`/s/${token}#${key}`);
+        const drawn = await until(inF("!!d.querySelector('.shareban') && !!d.querySelector('.side.open h2')"), 10000);
+        const r = await evalJs(inF("({ ban: d.querySelector('.shareban')?.textContent ?? '', acts: d.querySelectorAll('[data-act]').length, rows: d.querySelectorAll('.lrow').length, side: d.querySelector('.side.open h2')?.textContent ?? '' })")).catch((e) => ({ err: e.message }));
+        drawn && r?.ban?.includes(draft) && r.ban.includes(src) && /read-only, shared until \d{4}-\d\d-\d\d \d\d:\d\d/.test(r.ban) ? ok(`sharepage: the banner «${r.ban}»`) : bad(`sharepage: no banner — ${JSON.stringify(r)}`);
+        r?.rows > 0 ? ok(`sharepage: the draft's Gantt is drawn (${r.rows} rows)`) : bad(`sharepage: no Gantt rows — ${JSON.stringify(r)}`);
+        drawn && r?.acts === 0 ? ok(`sharepage: the stage panel of ${key} is open without write controls`) : bad(`sharepage: write controls on the shared page — ${JSON.stringify(r)}`);
+        if (errors.length) bad(`sharepage: page error — ${errors[0].split("\n")[0]}`);
+        if (control) {
+            await open(`/p/${control}#${key}`);
+            const cd = await until(inF("!!d.querySelector('.side.open h2')"), 10000);
+            const n = await evalJs(inF("d.querySelectorAll('[data-act]').length")).catch(() => null);
+            cd && n > 0 ? ok(`sharepage: control — the owner's own page of the draft has write controls (${n})`) : bad(`sharepage: control — the owner's page has no write controls (${n}), the check above proves nothing`);
+        }
+        await open(`/s/${"A".repeat(43)}`);
+        (await until(inF("/did not open/.test(d.body?.textContent ?? '')"), 10000)) ? ok("sharepage: an unknown token — the not-found placeholder") : bad(`sharepage: an unknown token — ${await evalJs(inF("d.body?.textContent?.slice(0, 200)")).catch((e) => e.message)}`);
     } else if (mode === "sync") {
         // syncing the address with the shell over the host bridge: the tab emulator is gate.mjs (/tools/plan<route>, /bare/plan is without shellBase)
         const [plan, key, plan2] = args;

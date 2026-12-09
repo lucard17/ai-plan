@@ -1718,6 +1718,32 @@ r1 add lk2 T "local edit 2" 1 --plan dsrc~local~2 >/dev/null
 expect "draft apply of a local one to the server" "applied to dsrc" r1 draft apply dsrc~local~2 --yes --why "from a local draft"
 expect "apply of a local one: the stage on the server" "lk2"          r1 ls --plan dsrc
 srvsql "select name from plans" | grep -q "local" && bad "a local draft got to the server" || ok "a local draft did not get to the server"
+# draft share: a read-only link to a server draft for anyone logged in who has it; --days 1…90; a new link revokes the previous one; --rm; the owner only
+expect "draft share: no draft — usage"      "draft share <draft>"      r1 draft share
+expect "draft share --days 0 — refused"      "an integer 1…90"         r1 draft share dsrc~me~2 --days 0
+expect "draft share --days 91 — refused"     "an integer 1…90"         r1 draft share dsrc~me~2 --days 91
+expect "draft share --days x — refused"      "an integer 1…90"         r1 draft share dsrc~me~2 --days x
+expect "draft share --rm --days — refused"   "not for a revocation"    r1 draft share dsrc~me~2 --rm --days 3
+expect "draft share: not a draft — refused"  "is not a draft"          r1 draft share dsrc
+sh1="$(r1 draft share dsrc~me~2 2>&1)"
+link1="$(printf '%s\n' "$sh1" | head -1)"; tok1="${link1##*/s/}"
+case "$link1" in "$SURL/ui/s/"???????????????????????????????????????????) ok "draft share: the link is <page>/s/<token>";; *) bad "draft share: the link — $sh1";; esac
+case "$sh1" in *"draft dsrc~me~2 of dsrc: read-only"*"until $(TZ=Europe/Moscow date -d '+14 days' +%Y-%m-%d)"*) ok "draft share: the expiry — 14 days";; *) bad "draft share: the expiry — $sh1";; esac
+expect "draft share: the reader's view by the link"  '"draft":"dsrc~me~2"'  curl -s -H @"$SKH" -H 'x-acting-user-id: 102' "$SURL/api/share/$tok1"
+expect "draft share: no identity — 401"      "401"                     st -H @"$SKH" "$SURL/api/share/$tok1"
+expect "draft share: the draft itself stays 404 for the reader" "404"  st -H @"$SKH" -H 'x-acting-user-id: 102' "$SURL/api/plans/dsrc~me~2"
+r2 plans --all | grep -q "dsrc~me~2" && bad "draft share: the shared draft is in the reader's plans" || ok "draft share: not in the reader's plans"
+expect "draft share: the owner's plans — shared until" "shared until $(TZ=Europe/Moscow date -d '+14 days' +%Y-%m-%d)" r1 plans
+expect "draft share: another account cannot share — the draft does not exist for it" "no plan dsrc~me~2" r2 draft share dsrc~me~2
+expect "draft share: only the hash is stored"  "'n=1'"  srvsql "select 'n=' || count(*) a from draft_shares where token_hash = encode(sha256('$tok1'::bytea), 'hex')"
+sh2="$(r1 draft share dsrc~me~2 --days 3 2>&1)"; tok2="$(printf '%s\n' "$sh2" | head -1)"; tok2="${tok2##*/s/}"
+case "$sh2" in *"until $(TZ=Europe/Moscow date -d '+3 days' +%Y-%m-%d)"*"the previous link is revoked"*) ok "draft share --days 3: a new link revokes the previous one";; *) bad "draft share --days 3 — $sh2";; esac
+expect "draft share: the previous link — 404" "404"  st -H @"$SKH" -H 'x-acting-user-id: 102' "$SURL/api/share/$tok1"
+expect "draft share: the new link — 200"      "200"  st -H @"$SKH" -H 'x-acting-user-id: 102' "$SURL/api/share/$tok2"
+expect "draft share --rm: not the owner — the draft does not exist for it" "no plan dsrc~me~2" r2 draft share dsrc~me~2 --rm
+expect "draft share --rm"                     "the share link is revoked" r1 draft share dsrc~me~2 --rm
+expect "draft share --rm: the link — 404"     "404"  st -H @"$SKH" -H 'x-acting-user-id: 102' "$SURL/api/share/$tok2"
+expect "draft share --rm again"               "no active share link" r1 draft share dsrc~me~2 --rm
 # a draft of a local plan without a server and without an account: <plan>~me in the same base; excluded from Hanging, /all and Done
 DL_DB="$(newdb dl)"; dl() { PLAN_DB="$DL_DB" "$P" "$@"; }
 dl init dl "Local source" >/dev/null; dl track T "Track" --plan dl >/dev/null; dl add a T "stage" 1 --plan dl >/dev/null
@@ -1732,6 +1758,7 @@ expect "draft diff locally"       "add: n"         dl draft diff dl~me
 expect "draft apply locally"      "applied to dl"      dl draft apply dl~me --yes
 expect "draft apply locally: the event did not go" '"status": "plan"' dl show dl/a
 expect "draft --local without a server — refused" "PLAN_URL"   dl draft dl --local
+expect "draft share of a local draft — refused: the server is needed" "a share link needs the server" dl draft share dl-alt
 expect "draft drop locally"       "draft dl-alt thrown away" dl draft drop dl-alt
 expect "draft drop again — refused" "is already closed"        dl draft drop dl-alt
 # ── a read mirror (aiplan mirror): a copy of a server plan in the local base; loading more by cursor and uid, writes go to the server ──
@@ -2291,7 +2318,19 @@ if [ "$have_browser" = 1 ]; then
     igp=$(freeport); GATE_PORT="$igp" GATE_UPSTREAM="$ipt" PLAN_SERVICE_KEY="$SKEY" GATE_USER="$A1" node "$here/lib/gate.mjs" >/dev/null 2>&1 & igpid=$!
     ready "$igp" "$igpid" "gateway stub (gate.mjs)"
     browser "http://127.0.0.1:$igp" shelllink "$u_sa" "/api/tools/plan/ui/p/sp2#a1"
+fi
+# a shared draft's page (aiplan draft share): /s/<token> → 302 to /ui/s/<token>; the shell polls /api/share/<token>
+sp_tok="$(is1 draft share sp2~me | head -1)"; sp_tok="${sp_tok##*/s/}"
+expect "shared /s/<share token> — 302 to the read-only page" "302 ../ui/s/$sp_tok" sh -c "curl -s -o /dev/null -D - -H @'$SKH' -H 'x-acting-user-id: 102' '$IURL/s/$sp_tok' | tr -d '\r' | awk '/^HTTP/{c=\$2} tolower(\$1)==\"location:\"{print c, \$2}'"
+expect "ui: /ui/s/<share token> — the shell, polling /api/share" "\"/api/share/$sp_tok\"" curl -s -H @"$SKH" "$IURL/ui/s/$sp_tok"
+if [ "$have_browser" = 1 ]; then
+    # the owner (A1) with the control on their own page of the draft, then another account (A2) — the same read-only page
+    browser "http://127.0.0.1:$igp" sharepage "$sp_tok" "sp2~me" "sp2" "a1" "sp2~me"
     kill "$igpid" 2>/dev/null; wait "$igpid" 2>/dev/null
+    igp2=$(freeport); GATE_PORT="$igp2" GATE_UPSTREAM="$ipt" PLAN_SERVICE_KEY="$SKEY" GATE_USER="$A2" node "$here/lib/gate.mjs" >/dev/null 2>&1 & igpid2=$!
+    ready "$igp2" "$igpid2" "gateway stub (gate.mjs)"
+    browser "http://127.0.0.1:$igp2" sharepage "$sp_tok" "sp2~me" "sp2" "a1"
+    kill "$igpid2" 2>/dev/null; wait "$igpid2" 2>/dev/null
 fi
 # the name directory: names of server plans and stages from its answers (ls, plans, hanging, feed, show) — name ↔ uid ↔ place
 is1 init nm "Directory" --shared >/dev/null; is1 track T "Track" --plan nm >/dev/null; is1 add k T "stage" 1 --plan nm >/dev/null; is1 start nm/k >/dev/null

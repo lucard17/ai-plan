@@ -3,6 +3,7 @@
 // and there is one, otherwise the English text itself. Keys are the English texts as written in ui/*.js; the catalog is the upstream
 // Russian of the same lines. Texts from the server's views (status words of the CLI, refusals) stay English.
 const PLAN_RU = {
+    "Draft ": "Черновик ",
     "\nremaining: ": "\nосталось: ",
     " (baseline ": " (исходный план ",
     " (estimate ": " (оценка ",
@@ -30,6 +31,7 @@ const PLAN_RU = {
     " new · −": " новых · −",
     " not found": " не найден",
     " of ": " из ",
+    " — read-only, shared until ": " — только чтение, ссылка действует до ",
     " overdue by ": " просрочена на ",
     " records)": " записей)",
     " returned · +": " вернулось · +",

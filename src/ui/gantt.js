@@ -6,6 +6,9 @@ const GANTT_CSS = `
 .pg .helpl{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:12px;width:322px} .pg .helpl li{margin:3px 0}
 .pg .sw{display:inline-block;width:18px;height:10px;border-radius:3px;box-sizing:border-box}
 .pg .nonote{text-decoration:underline dotted #f8717199;text-underline-offset:3px}
+/* a shared draft (aiplan draft share): the read-only banner above the header */
+.pg .shareban{margin:0 0 8px;padding:6px 10px;border:1px solid var(--warn);border-radius:8px;background:color-mix(in srgb,var(--warn) 12%,var(--bg));color:var(--hi);font-size:13px}
+.pg .shareban code{margin:0 2px}
 .pg .tl{display:flex;flex-direction:column;gap:2px;min-width:260px;max-height:60vh;overflow:auto}
 .pg .tl label{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--text)} .pg .tl label:hover{background:var(--panel)}
 .pg .tl i{display:inline-block;width:9px;height:9px;border-radius:2px;flex:0 0 9px}
@@ -261,6 +264,9 @@ export function renderGantt(container, view, state = {}) {
         h("ul", { class: "helpl" }, h("li", {}, T("click on a stage — details in the panel on the right; ✕ or Esc — close")),
             h("li", {}, T("hover — the stage's chain: what it waits for and what waits for it")), h("li", {}, T("filters are in the page address: a link and «Views» open with them too")),
             view.groups ? h("li", {}, T("a plan's bar: hover — its dates against the baseline; collapsed plans are in the page address too")) : null));
+    // a shared draft (/s/<token>, core sharedView): who shares what and until when; the view carries no write rights, so the page offers no writes
+    if (view.share) put(work, h("div", { class: "shareban", role: "note", "data-share": view.share.draft },
+        T("Draft "), h("code", {}, view.share.draft), T(" of "), h("code", {}, view.share.src), T(" — read-only, shared until "), view.share.until));
     put(work, h("div", { class: "top" },
             h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
             view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),

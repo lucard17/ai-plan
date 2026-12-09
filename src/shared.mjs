@@ -235,6 +235,8 @@ const B = {
     // draft: only the name (the source comes from the path; a copy from the server is CLI-only, in its own database); apply takes a reason for removed stages
     draft: V.obj({ "as?": V.name }),
     draftApply: V.obj({ "why?": V.text }),
+    // a read-only link to a draft: its lifetime in days (1…SHARE_DAYS_MAX, default SHARE_DAYS: the core)
+    draftShare: V.obj({ "days?": (v, f) => (Number.isInteger(v) && v >= 1 && v <= core.SHARE_DAYS_MAX ? v : bad(`${f}: integer 1…${core.SHARE_DAYS_MAX}`)) }),
     // rename: a plan gets a new name (format: core), a stage / track / person gets a new key
     rename: V.obj({ name: V.name }),
     rekey: V.obj({ key: V.key }),
@@ -473,6 +475,12 @@ const ROUTES = [
     ["GET", new RegExp(`^${P}/drafts/([^/]+)/diff$`), {}, (s, ctx, { p }) => core.draftDiff(s, ctx, draftParam(s, ctx, p))],
     ["POST", new RegExp(`^${P}/drafts/([^/]+)/apply$`), { body: B.draftApply }, (s, ctx, { p, b }) => core.applyDraft(s, ctx, draftParam(s, ctx, p), b)],
     ["DELETE", new RegExp(`^${P}/drafts/([^/]+)$`), {}, (s, ctx, { p }) => core.dropDraft(s, ctx, draftParam(s, ctx, p))],
+    // a read-only link to a draft (the draft's owner): issue (revokes the previous one) and revoke; the token is in the answer only once
+    ["POST", new RegExp(`^${P}/drafts/([^/]+)/share$`), { body: B.draftShare }, (s, ctx, { p, b }) => core.shareDraft(s, ctx, draftParam(s, ctx, p), b)],
+    ["DELETE", new RegExp(`^${P}/drafts/([^/]+)/share$`), {}, (s, ctx, { p }) => core.unshareDraft(s, ctx, draftParam(s, ctx, p))],
+    // the shared draft's view for anyone logged in with the link (the page /ui/s/<token>): read-only, the draft is visible only here;
+    // not cached: the link expires by the clock, not by a write
+    ["GET", /^\/api\/share\/([^/]+)$/, { nocache: true }, (s, ctx, { p }) => core.sharedView(s, ctx, p[0])],
     ["GET", new RegExp(`^${P}/check$`), {}, (s, ctx, { p }) => core.checkPlan(s, ctx, p[0])],
     ["POST", new RegExp(`^${P}/tracks$`), { body: B.addTrack }, (s, ctx, { p, b }) => core.upsertTrack(s, ctx, p[0], b, "create")],
     ["PATCH", new RegExp(`^${P}/tracks/([^/]+)$`), { body: B.patchTrack }, (s, ctx, { p, b }) => core.upsertTrack(s, ctx, p[0], { ...b, key: p[1] }, "update")],
@@ -600,6 +608,8 @@ function params(path, raw) {
     if (path.startsWith("/api/resolve/")) return raw.map((x) => { const a = seg(x); return /^[\w.~:/-]{1,200}$/.test(a) ? a : bad("address: plan, plan/key, plan:track or uuid"); });
     if (path.startsWith("/api/plans/")) return raw.map((x, n) => (n === 0 || (n === 1 && /^\/api\/plans\/[^/]+\/drafts\//.test(path)) ? planParam(x) : keyParam(x)));
     if (path.startsWith("/api/off/")) return raw.map((x) => V.date(seg(x), "day in path"));
+    // a share token: an unknown form is 404, like an unknown token (the answer does not tell a malformed link from a dead one)
+    if (path.startsWith("/api/share/")) return raw.map((x) => { const a = seg(x); if (!core.SHARE_TOKEN_RE.test(a)) throw new PlanError("not_found", "no such link"); return a; });
     // a goal in the path is G-<n> (a number and a uid are not a REST route address but a CLI/view link)
     if (path.startsWith("/api/outcomes/")) return raw.map((x) => { const a = seg(x); return core.OUTCOME_RE.test(a) ? a : bad("goal in path: G-<n>"); });
     // a card in the path is C-<n>, a numeric Kaiten id or a card uid (a Kaiten link is not a segment: it contains "/")
@@ -719,6 +729,12 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
         // permalink /s/<uuid> (identity from the gateway) → 302 to the shell page; no identity, missing or not visible: 404
         if (req.method === "GET" && /^\/s\/[^/]+$/.test(path)) {
             sync();
+            // a draft share token (aiplan draft share) → the read-only page /ui/s/<token>; a dead link: 404 here too
+            const tk = seg(path.slice(3));
+            if (core.SHARE_TOKEN_RE.test(tk)) {
+                if (actor) core.sharedDraft(s, { actor: core.withActor(s, actor), via: "ui" }, tk); else throw new PlanError("not_found", "no such link");
+                return send(res, 302, "", "text/plain; charset=utf-8", { location: `${rel}/ui/s/${tk}` });
+            }
             const l = actor ? core.permalink(s, { actor: core.withActor(s, actor), via: "ui" }, seg(path.slice(3))) : null;
             if (!l) throw new PlanError("not_found", "no such link");
             return send(res, 302, "", "text/plain; charset=utf-8", { location: `${rel}/ui${l.href}` });
@@ -751,6 +767,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
         sync();
         // the plan in the path is a name, uuid or old name: the core gets the current name (not visible or missing: as is, the core says "no plan")
         if (path.startsWith("/api/plans/")) for (const n of /^\/api\/plans\/[^/]+\/drafts\/[^/]+/.test(path) ? [0, 1] : [0]) p[n] = core.resolvePlan(s, ctx, p[n])?.name ?? p[n];
+        if (method === "GET" && opt.nocache) return send(res, 200, JSON.stringify(await fn(s, ctx, { p, q, b })));
         if (method === "GET") {
             const ck = `${actor.id}\n${core.todayTz()}\n${raw}`;
             let hit = cache.get(ck);
