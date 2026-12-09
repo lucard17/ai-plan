@@ -172,8 +172,8 @@ export function renderGantt(container, view, state = {}) {
         return { ...i, s: s0, e: new Date(+s0 + (p.len - 1) * DAY), bs: null, be: null };
     });
     const off = noAxis ? () => false : isOff;
-    // a shift against the baseline in working days: + later, − earlier, 0 — on it or no baseline
-    const slipWd = (e, be) => (!e || !be || +be === +e ? 0 : e > be ? workDays(be, e) - 1 : -(workDays(e, be) - 1));
+    // a shift against the baseline in working days: + later, − earlier, 0 — on it or no baseline (route.mjs slipWorkDays: a weekend edge is no shift)
+    const slipWd = (e, be) => slipWorkDays(e, be, isOff);
     const when = (i) => (i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : i.parked ? parkText(i) : "—");
     const todayD = toDate(view.today);
     const wk0 = new Date(+todayD - ((todayD.getUTCDay() + 6) % 7) * DAY), wk1 = new Date(+wk0 + 6 * DAY);
@@ -223,7 +223,7 @@ export function renderGantt(container, view, state = {}) {
     const gm = view.milestone ?? view.goal;   // aiplan milestone (goal — the view's old name)
     if (gm) {
         const g = gm;
-        const slip = g.end && g.baseEnd && g.end !== g.baseEnd ? (toDate(g.end) > toDate(g.baseEnd) ? workDays(toDate(g.baseEnd), toDate(g.end)) - 1 : -(workDays(toDate(g.end), toDate(g.baseEnd)) - 1)) : 0;
+        const slip = g.end && g.baseEnd ? slipWd(toDate(g.end), toDate(g.baseEnd)) : 0;
         // a milestone without a baseline (added after it, unplanned) — no comparison with the baseline
         goalTxt = `${T("milestone: ")}${g.title} — ${fmtS(g.end)}${!g.baseEnd ? "" : slip ? `${T(" (baseline ")}${fmtS(g.baseEnd)}, ${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : T(" (on baseline)")}`;
         goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `${T("milestone ")}${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : ""}`);
@@ -297,7 +297,7 @@ export function renderGantt(container, view, state = {}) {
         h("label", {}, T("show"), select(filter.show, [[null, T("everything")], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
         // "All plans": one plan — one bar (collapse all), or every stage (expand all)
         view.groups ? h("button", { class: "tb", type: "button", "data-rollup": collapsed.size ? "expand" : "collapse",
-            title: collapsed.size ? T("show the stages of every plan") : T("one bar per plan: from its first stage to its milestone"),
+            title: collapsed.size ? T("show the stages of every plan") : T("one bar per plan: from its first start to its last end"),
             onclick: () => { if (collapsed.size) collapsed.clear(); else for (const g of view.groups) collapsed.add(g.key); rerender(); } },
             collapsed.size ? T("expand all") : T("plans only")) : null,
         view.groups ? null : h("span", { class: "lbl" }, T("tracks"), popBtn(state, "tracks", `${hidden.size ? `${shownTracks}${T(" of ")}${view.tracks.length}` : T("all")} ▾`, trackList, T("which tracks to show"))),
@@ -316,7 +316,9 @@ export function renderGantt(container, view, state = {}) {
         if (g.key !== undefined) {
             const own = items.filter((i) => tracks.some((t) => t.key === i.track));
             if (!own.length) continue;
-            rows.push({ kind: "group", g, own, y });
+            // the plan's dates, baseline, slip and milestone — from all its stages: the who/show filters choose the rows, not the plan's dates
+            const whole = allItems.filter((i) => tracks.some((t) => t.key === i.track));
+            rows.push({ kind: "group", g, own, whole, y });
             y += L.track;
             if (collapsed.has(g.key)) { y += L.gap; continue; }
         }
@@ -412,7 +414,7 @@ export function renderGantt(container, view, state = {}) {
             effort(i) ? h("div", { class: "m" }, `${T("effort: ")}${effort(i)}`) : null,
             (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? T("waits for a decision") : T("waits")}: `, mdInline(i.why, view, null, 160)) : null,
             i.early?.length ? h("div", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, `${T("started, but not deployed: ")}${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}`) : null,
-            i.be && +i.be !== +i.e ? h("div", { class: "m" }, `${T("baseline ")}${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)} · ${i.e < i.be ? T("earlier") : T("later")}${T(" by ")}${workDays(...(i.e < i.be ? [i.e, i.be] : [i.be, i.e])) - 1}${T(" working days")}`) : null,
+            i.be && +i.be !== +i.e ? h("div", { class: "m" }, `${T("baseline ")}${fmtS(i.baseStart)} – ${fmtS(i.baseEnd)}${slipWd(i.e, i.be) ? ` · ${i.e < i.be ? T("earlier") : T("later")}${T(" by ")}${Math.abs(slipWd(i.e, i.be))}${T(" working days")}` : ""}`) : null,
             i.slack != null ? h("div", { class: "m" }, i.critical ? T("critical path") : `${T("slack ")}${i.slack}${T(" working days")}`) : null,
             i.parked ? h("div", { class: "m" }, `${i.est === null ? T("no estimate") : `${T("estimate ")}${i.est}${T(" working days")}`} · ${parkWho(view, i)}`) : null,
             i.unplanned ? h("div", { style: "color:color-mix(in oklab, #c4b5fd 70%, var(--text))" }, `${T("unplanned: ")}${i.unplanned.why}${i.unplanned.from ? `${T(" · source: ")}${i.unplanned.from}` : ""}`) : null,
@@ -553,17 +555,19 @@ export function renderGantt(container, view, state = {}) {
     const planInfo = new Map(); // plan → what its tooltip shows (showPlan): a redraw puts the tooltip back
     for (const r of [...rows, ...lrows]) {
         if (r.kind === "group") {
-            const { g, own } = r, shut = collapsed.has(g.key), dated = own.filter((i) => i.s);
+            // own — all stages of the plan (r.whole): the row and the bar describe the plan whatever the who/show filters
+            const { g, whole: own } = r, shut = collapsed.has(g.key), dated = own.filter((i) => i.s);
             const a = new Date(Math.min(...dated.map((i) => i.s))), b = new Date(Math.max(...dated.map((i) => i.e)));
             const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
             const wait = own.filter((i) => i.waitingOwner).length;
             // the plan's baseline: from the earliest baseline start to the latest baseline end of its stages (no stage baselines — the milestone's baseline end);
-            // the slip — of the milestone against its baseline, without a milestone — of the plan's last end against the latest baseline end
+            // the slip — of the milestone against its baseline; without a milestone or a milestone without a baseline (added after it) — of the plan's
+            // last end against the latest baseline end; no baseline at all — no slip (and no "on baseline")
             const based = own.filter((i) => i.bs && i.be);
             const ba = based.length ? new Date(Math.min(...based.map((i) => i.bs))) : null;
             const mk = g.milestone?.key ?? g.milestone, ms = mk ? own.find((i) => i.key === `${g.key}/${mk}`) : null;
             const bb = based.length ? new Date(Math.max(...based.map((i) => i.be))) : ms?.be ?? null;
-            const slip = !dated.length ? 0 : ms?.e ? slipWd(ms.e, ms.be) : slipWd(b, bb);
+            const slip = !dated.length ? 0 : ms?.e && ms.be ? slipWd(ms.e, ms.be) : slipWd(b, bb);
             const slipTxt = slip ? `${slip > 0 ? "+" : ""}${slip}${T(" wd")}` : "";
             const info = { g, own, a: dated.length ? a : null, b: dated.length ? b : null, ba, bb, ms, slip, pct, wait,
                 startActual: dated.some((i) => +i.s === +a && i.status !== "plan"), endActual: own.every((i) => i.status === "done" || i.dropped) };
@@ -754,9 +758,13 @@ export function renderGantt(container, view, state = {}) {
             const to = planOf(i.key), from = planOf(k), A = groupBar.get(from), Bb = groupBar.get(to);
             if (from === to || !A || !Bb || !(A.shut || Bb.shut) || seen.has(`${k}>${i.key}`)) continue;
             seen.add(`${k}>${i.key}`);
-            // from the end of the input stage to the start of the stage that waits for it: the dates of the stages, on the rows of the plans
+            // from the end of the input stage to the start of the stage that waits for it: the dates of the stages; a folded side — on its plan's row,
+            // an expanded side — on the stage's own row. A folded input leaves under its bar (over it when the stage is higher), not through the
+            // milestone diamond and the "+N wd" label after the bar
             const src = byKey.get(k); if (!src?.e || !i.s) continue;
-            const ex = x(src.e) + dayW - pd(2), sx = x(i.s) + pd(2), vx = Math.max(ex + 6, sx - 8), ay = A.y + 18, by = Bb.y + 18;
+            const by = Bb.shut || i.y == null ? Bb.y + 18 : i.y + L.row / 2;
+            const ay = A.shut || src.y == null ? (by > A.y ? A.y + L.track - 5 : A.y + 5) : src.y + L.row / 2;
+            const ex = x(src.e) + dayW - pd(2), sx = x(i.s) + pd(2), vx = Math.max(ex + 6, sx - 8);
             const a = s("path", { class: "dep", "data-from": from, "data-to": to, d: `M${ex},${ay} H${vx} V${by} H${sx}`, fill: "none" });
             a.append(s("title", {}, `${i.title} (${to})${T(" — after «")}${src.title}» (${from})`));
             arrows.append(a);

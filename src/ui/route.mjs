@@ -80,6 +80,16 @@ export function collapseParam(collapsed, keys) {
     if (!on.length) return null;
     return on.length === keys.length ? "*" : on.join(",");
 }
+// a forecast end e against a baseline end be (Dates at UTC midnight) in working days: + later, − earlier, 0 — on it, or either is missing.
+// The working days strictly after the earlier date up to the later one are counted (isOff(d) — a day off), so a weekend edge is no shift:
+// Sun against Sat is 0, Mon against Sat is +1, Sat against Mon is −1. The Gantt's plan header, plan rollup and stage tooltip use it
+export function slipWorkDays(e, be, isOff) {
+    if (!e || !be || +e === +be) return 0;
+    const [a, b, sign] = e > be ? [be, e, 1] : [e, be, -1];
+    let n = 0;
+    for (let t = +a + 86_400_000; t <= +b; t += 86_400_000) if (!isOff(new Date(t))) n++;
+    return n ? sign * n : 0;
+}
 // a board address in a page path (/b/<space…>/<key>): 1…8 segments of lowercase Latin letters, digits and dashes, each up to 40 characters
 // (the core's space and board keys); taken raw, without decoding: nothing else (a dot, a percent sign, an empty segment) gets into the view address
 export const BOARD_ADDR_RE = /^[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40}){0,7}$/;

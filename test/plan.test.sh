@@ -3062,17 +3062,21 @@ if [ "$have_browser" = 1 ]; then
 fi
 # page: "All plans" rollup — "plans only" / "expand all", ?collapse= in the address, the plan's dates in its row, the milestone and its slip,
 # arrows between folded plans, the plan tooltip with planned and forecast dates. ru/a grows 2 → 40 days after the baseline: the milestone ru/m
-# slips by +38 working days whatever the weekday, and ru is the rightmost bar of the canvas (its slip label must fit). Checks "rollup ui: …"
+# slips by +38 working days whatever the weekday, and ru is the rightmost bar of the canvas (its slip label must fit). Only ru/a has an assignee
+# (rp): ?who=rp must not change ru's dates and slip. rw's milestone z is added after the baseline (no baseline of its own) and rw/c grows 1 → 3:
+# rw's slip is its last end against the latest baseline end, +3 working days whatever the weekday. Checks "rollup ui: …"
 if [ "$have_browser" = 1 ]; then
     RUD="$(newdb rollup)"; ruq() { PLAN_DB="$RUD" "$P" "$@"; }
+    ruq person rp "Rollup Person" >/dev/null
     ruq init ru "Rollup A" >/dev/null; ruq track A "Track" --plan ru >/dev/null
-    ruq add a A "first of A" 2 --plan ru >/dev/null; ruq add m A "milestone of A" 1 --plan ru --waits a >/dev/null; ruq milestone m --plan ru >/dev/null
+    ruq add a A "first of A" 2 --plan ru --who rp >/dev/null; ruq add m A "milestone of A" 1 --plan ru --waits a >/dev/null; ruq milestone m --plan ru >/dev/null
     ruq init rv "Rollup B" >/dev/null; ruq track B "Track" --plan rv >/dev/null; ruq add b B "waits for A" 2 --plan rv --waits ru/m >/dev/null
     ruq init rw "Rollup C" >/dev/null; ruq track C "Track" --plan rw >/dev/null; ruq add c C "on its own" 1 --plan rw >/dev/null
     for p in ru rv rw; do ruq rebaseline --plan "$p" --why "baseline" >/dev/null; done
     ruq set ru/a --dur 40 >/dev/null
+    ruq add z C "late milestone" 1 --plan rw --waits c --unplanned --why "$UW" >/dev/null; ruq milestone z --plan rw >/dev/null; ruq set rw/c --dur 3 >/dev/null
     ruport=$(freeport); PLAN_DB="$RUD" "$P" serve --port "$ruport" >/dev/null 2>"$T/ruserve.err" & rupid=$!
-    ready "$ruport" "$rupid" "serve rollup" && browser "http://127.0.0.1:$ruport" rollup ru rv rw 38
+    ready "$ruport" "$rupid" "serve rollup" && browser "http://127.0.0.1:$ruport" rollup ru rv rw 38 3 rp
     kill "$rupid" 2>/dev/null; wait "$rupid" 2>/dev/null
 fi
 # ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),

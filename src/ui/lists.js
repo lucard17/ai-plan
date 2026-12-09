@@ -11,7 +11,7 @@ const LISTS_CSS = `
 .pg .hang td .kid{display:block;margin-top:2px} .pg .hang td .kid a{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--faint);text-decoration:none}
 .pg .hang td .kid a:hover{color:var(--hi);text-decoration:underline}
 .pg .tip a,.pg .hang a{text-decoration:none}
-.pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px}
+.pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px} .pg .hang td .kid .cp{margin:0 0 0 6px;padding:0 5px}
 .pg .hang h3{scroll-margin-top:8px} .pg .hang .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text));font-size:12.5px;margin-top:3px}
 .pg .hang tr.pl .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600} .pg .nw .late,.pg .nwc .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600} .pg .hang tr.pl .wt{color:var(--warn);font-weight:600}
 
@@ -23,7 +23,8 @@ const LISTS_CSS = `
 .pg .ctl input[type=checkbox]{margin:0}
 .pg .feed td.t{color:var(--muted);white-space:nowrap;width:1%;font-variant-numeric:tabular-nums}
 .pg .feed td.au{white-space:nowrap;width:1%;color:color-mix(in oklab, #7dd3fc 70%, var(--text));font-size:12.5px} .pg .feed td.au.legacy{color:var(--faint);font-style:italic}
-.pg .feed td.p{max-width:220px;overflow:hidden;text-overflow:ellipsis} .pg .feed td.p small{display:block;color:var(--faint);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg .feed td.p{max-width:220px;overflow:hidden;text-overflow:ellipsis} .pg .feed td.p .ftl,.pg .feed td.p .kid{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg .hang td .kid code{font-size:11px;color:var(--faint)}
 .pg .feed td.e{white-space:nowrap;width:1%} .pg .feed .evk{font-size:11.5px;border-radius:4px;padding:1px 6px;background:var(--line);color:var(--soft)}
 .pg .feed .evk.review{background:var(--warn);color:#111} .pg .feed .evk.wait{background:#93c5fd;color:#111} .pg .feed .evk.done{background:#166534;color:#dcfce7}
 .pg .feed .evk.drop{background:#7f1d1d;color:#fee2e2} .pg .feed .evk.log{background:none;box-shadow:inset 0 0 0 1px var(--line2);color:var(--muted)}
@@ -120,8 +121,10 @@ export function renderHanging(container, view, state = {}) {
         if (k === "pilot") {
             for (const r of own) { const pl = r.pilot, href = pilotHref(view, pl.id), st = pilotStatus(pl), sid = `${r.plan}/${r.key}`;
                 tb.append(h("tr", { class: `pl${st.k === "late" ? " late" : ""}${st.k === "waiting" ? " wait" : ""}`, "data-p": pl.id },
-                    h("td", { class: "p" }, h("a", { href, title: `${r.planTitle}${T(" — open the pilot")}` }, pl.id), h("div", {}, copyBtn("⧉", pl.id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link")))),
-                    h("td", {}, h("b", {}, mdInline(pl.title, view)), h("div", { class: "note" }, T("stage "), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` }, sid), ` — ${r.title}`),
+                    // the pilot title first, its id (P-n, a link to the "Pilots" screen) with the copy buttons — on the line below it
+                    h("td", {}, h("b", {}, mdInline(pl.title, view)),
+                        h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle}${T(" — open the pilot")}` }, pl.id), copyBtn("⧉", pl.id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link"))),
+                        h("div", { class: "note" }, T("stage "), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` }, sid), ` — ${r.title}`),
                         pl.where ? h("div", { class: "why" }, T("where: "), mdInline(pl.where, view, null, 220)) : null,
                         pilotCoverageText(pl) != null ? h("div", { class: "note pcov" }, ...pilotCoverageNodes(pl)) : null,
                         pilotThOkText(pl) != null ? h("div", { class: "note th" }, pilotThOkText(pl)) : null,
@@ -137,9 +140,11 @@ export function renderHanging(container, view, state = {}) {
         }
         for (const r of own) { const id = r.key ? `${r.plan}/${r.key}` : r.question, href = r.key ? `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` : qhref(r.question);
           tb.append(h("tr", {},
-            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle} — ${r.key ? T("open the stage") : T("open the question")}` }, id),
-                h("div", {}, copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link")))),
-            h("td", {}, h("b", {}, r.title), r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
+            // the stage (question) title first, its id — a link to the Gantt (to the question) — with the copy buttons on the line below it
+            h("td", {}, h("b", {}, r.title),
+                h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle} — ${r.key ? T("open the stage") : T("open the question")}` }, id),
+                    copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link"))),
+                r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
                 r.to?.length ? h("div", { class: "note" }, `${T("waits for: ")}${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
                 r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null,
                 r.note ? h("div", { class: "note" }, mdInline(r.note, view, null, 220)) : null),
@@ -212,9 +217,10 @@ export function renderDone(container, view, state = {}) {
         return h("button", { class: `fold${on ? " on" : ""}`, "data-fold": id, title: on ? T("fold log entries") : T("show log entries"), onclick: () => { open.has(id) ? open.delete(id) : open.add(id); renderDone(container, view, state); } }, `${on ? "−" : "+"}${n}${T(" log entries")}`); };
     const logRows = (id, ls) => (anyOpen || open.has(id) ? ls.slice().sort((a, b) => b.at.localeCompare(a.at) || lnum(b.id) - lnum(a.id)).map((r) => h("tr", { class: "sub" },
         h("td", { class: "d" }, fmtS(r.at)),
-        // the entry's title first, its id (L-n) with the copy button — on the line below; the third cell is gone, the id column stays with the milestone rows
+        // the entry's title first, its id (L-n) with the copy button — on the line below; the id column of a log row stays empty
         h("td", {}, mdInline(r.title, view), h("div", { class: "note" }, h("code", {}, r.id), " ", copyBtn("⧉", r.id)),
-            r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))))) : []);
+            r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))),
+        h("td", { class: "p" }))) : []); // an empty id cell: every row of the table has the same three columns
     for (const [pl, g] of [...groups.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last))) {
         const nMs = [...g.items.values()].filter((x) => x.ms).length, nLog = [...g.items.values()].reduce((a, x) => a + x.logs.length, 0) + g.loose.length;
         box.append(h("h3", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}`, style: "color:inherit" }, g.title), h("small", {}, `${pl}${T(" · milestones ")}${nMs}${T(" · log entries ")}${nLog}`)));
@@ -298,7 +304,8 @@ export function renderFeed(container, view, state = {}) {
         tb.append(h("tr", { class: park ? `pk ${r.ev}` : null },
             h("td", { class: "t", title: `${T("recorded ")}${m.slice(0, 16).replace("T", " ")}${T(" in the plan time zone")}${late}` }, m.slice(11, 16), late ? h("div", { class: "note" }, late.slice(3)) : null),
             h("td", { class: `au${legacy ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, r)),
-            h("td", { class: "p" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan), h("small", {}, r.title ?? r.planTitle)),
+            // the stage (plan) title first, its id — a link to the Gantt — on the line below it
+            h("td", { class: "p" }, h("div", { class: "ftl" }, r.title ?? r.planTitle), h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan))),
             h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === T("fix") ? "fix" : EVENT[r.ev] ?? r.ev)),
             park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `${T("stage ")}${r.plan}/${r.key}` : `${T("plan ")}${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
             r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : T("cleared")) :
@@ -306,14 +313,17 @@ export function renderFeed(container, view, state = {}) {
             r.src === "fix" ? h("td", {}, T("event fix: "), EVENT[r.fix?.ev] ?? r.fix?.ev ?? T("event"), " — ",
                 r.fix?.op === "annul" ? T("annulled") : r.fix?.op === "restore" ? T("restored") : `${T("time ")}${r.fix?.at_new != null ? pilotNextText(r.fix.at_new) : "?"}`,
                 " · ", mdInline(r.text, view)) :
-            r.src === "pilot" ? h("td", {}, h("a", { href: pilotHref(view, r.id) }, h("code", {}, r.id)), " ", r.text ? mdInline(r.text, view) : null,
+            // a pilot event: its text first, the pilot id (a link to the "Pilots" screen) on the line below it
+            r.src === "pilot" ? h("td", {}, r.text ? mdInline(r.text, view) : null, h("div", { class: "kid" }, h("a", { href: pilotHref(view, r.id) }, h("code", {}, r.id))),
                 r.pilot?.where ? h("div", { class: "note" }, T("where: "), mdInline(r.pilot.where, view)) : null,
                 r.ev === "pilot" || r.ev === "check" ? h("div", { class: "note" }, r.pilot?.next ? `${T("check ")}${pilotNextText(r.pilot.next)}` : T("waits for a decision")) : null,
                 r.pilot?.to ? h("div", { class: "note" }, "→ ", h("a", { href: pilotHref(view, r.pilot.to) }, r.pilot.to)) : null) :
-            h("td", {}, r.id ? h("code", {}, r.id) : null, r.id ? " " : null, r.text ? mdInline(r.text, view) : null, back,
+            // an event: its text first (with the shift, unplanned, cost), the event id (L-n…) on the line below it
+            h("td", {}, r.text ? mdInline(r.text, view) : null, back,
                 r.days ? ` ${r.days > 0 ? "+" : ""}${r.days}${T(" working days")}` : null,
                 r.unplanned ? h("span", { class: "note", title: `${T("unplanned: ")}${r.unplanned.why}` }, T(" ⚡ unplanned")) : null,
                 r.cost != null ? `${T(" · cost ")}${r.cost < 0.05 ? "< 0.1" : String(Math.round(r.cost * 10) / 10)}${T(" working days")}` : null,
+                r.id ? h("div", { class: "kid" }, h("code", {}, r.id)) : null,
                 r.effect ? h("div", { class: "why" }, T("effect: "), mdInline(r.effect, view)) : null,
                 r.mr?.length ? h("div", { class: "note" }, ...r.mr.flatMap((x, n) => (n ? [", ", mrA(x)] : [mrA(x)]))) : null)));
     }
@@ -972,7 +982,7 @@ export function renderGoals(container, view, state = {}) {
             for (const t of u.todo) { const [plan, ...ks] = String(t.item?.id ?? "").split("/"), key = ks.join("/");
                 // the titles first (the unit's, then its stage's), the ids — on the line below: the unit key, the stage link, the status
                 const row = h("div", { class: "qm gu", "data-gu": t.key },
-                    h("span", { class: "gut" }, `${t.title ?? ""}${t.item && !t.item.hidden && !t.item.removed && t.item.title ? ` — ${t.item.title}` : ""}`),
+                    h("span", { class: "gut" }, [t.title, t.item && !t.item.hidden && !t.item.removed ? t.item.title : null].filter(Boolean).join(" — ")),
                     h("span", { class: "guk" }, h("code", {}, t.key), " · ",
                         !t.item ? h("span", { class: "gunone" }, T("no stage"))
                             : t.item.hidden ? h("span", { class: "miss" }, T("stage hidden (the plan is not visible to you)"))

@@ -610,6 +610,10 @@ try {
         const rows = () => evalJs("[...document.querySelectorAll('.feed tr')].map((r) => r.querySelector('.au')?.textContent ?? '')");
         let r = await rows();
         r.length && r.every(Boolean) ? ok(`feed ${path}: ${r.length} rows, each with an author`) : bad(`feed ${path}: rows — ${JSON.stringify(r.slice(0, 5))}`);
+        // title first: the stage column — its title, the id link under it; an event with an id (L-n…) or a pilot event — its text first, the id under it
+        const tf = await evalJs(`[...document.querySelectorAll('.feed tr')].map((r) => { const p = r.querySelector('td.p'), k = p?.querySelector('.kid a'), last = r.lastElementChild, c = last?.querySelector('code');
+            return { p: !!(p && k && p.firstElementChild?.classList.contains('ftl') && p.firstElementChild.textContent && !p.firstElementChild.contains(k)), ev: !c || (!!c.closest('.kid') && !!c.closest('.kid').previousSibling), id: c?.textContent ?? null }; })`);
+        tf.length && tf.every((x) => x.p && x.ev) && tf.some((x) => x.id) ? ok(`feed: title first — the stage title before its id, the event text before its id (${tf.filter((x) => x.id).length} rows with an id)`) : bad(`feed: title/id order — ${JSON.stringify(tf.filter((x) => !x.p || !x.ev).slice(0, 4))}`);
         (await evalJs("!!document.querySelector('.rail .ri[data-sec=feed]')")) ? ok("feed: an icon in the section rail") : bad("feed: no Feed icon");
         const badge = await evalJs("[...new Set([...document.querySelectorAll('.feed .evk.log')].map((x) => x.textContent))]");
         badge.length === 1 && badge[0] === "log entry" ? ok("feed: a log entry is labelled \"log entry\"") : bad(`feed: log entry label — ${JSON.stringify(badge)}`);
@@ -662,6 +666,9 @@ try {
         m = await st();
         const total = m.folds.reduce((a, t) => a + Number(/\d+/.exec(t)[0]), 0);
         m.sub === total && total > 0 ? ok(`done: "log entries unfolded" — all ${total}`) : bad(`done: ${m.sub} of ${total} unfolded`);
+        // one column grid: a log entry row has the same three cells as a milestone or stage row (its id cell is empty)
+        const cells = await evalJs("[...new Set([...document.querySelectorAll('.done tr')].map((r) => r.cells.length))]");
+        cells.length === 1 && cells[0] === 3 ? ok("done: every row has three cells, log entries too") : bad(`done: cells per row — ${JSON.stringify(cells)}`);
         await evalJs("(() => { const s = document.querySelector('select[data-f=via]'); s.value = 'agent'; s.dispatchEvent(new Event('change')); })()");
         const a = await evalJs("({ q: location.search, au: [...document.querySelectorAll('.done tr .au')].map((x) => x.textContent) })");
         a.q.includes("via=agent") && a.au.length && a.au.every((x) => x.startsWith("agent")) ? ok(`done: "via: agents" is in the address, ${a.au.length} records by agents`) : bad(`done: via agents — ${JSON.stringify(a)}`);
@@ -1066,7 +1073,7 @@ try {
             if (errors.length) bad(`mdall: Gantt — page error — ${errors[0].split("\n")[0]}`);
             // Hanging: why is whole; the description is truncated at 220, the full text in title
             await go("/hanging");
-            const row = `[...document.querySelectorAll('.hang tr')].find((t) => t.querySelector('td.p a')?.textContent === '${plan}/KEY')`;
+            const row = `[...document.querySelectorAll('.hang tr')].find((t) => t.querySelector('.kid a')?.textContent === '${plan}/KEY')`;
             await check("Hanging — why", `${row.replace("KEY", "a")}?.querySelector('.why .mdi')`);
             const hn = await evalJs(`(() => { const e = ${row.replace("KEY", "d")}?.querySelector('.note .mdi'); return e && { len: e.textContent.length, end: e.textContent.endsWith('…'), cut2: !!e.querySelector('a[href$="cut2"]'), cut: !!e.querySelector('a[href$="/cut"]'), part: e.textContent.includes('long link'), title: e.title.includes('tail') && !e.title.includes('](') }; })()`);
             hn && hn.len <= 220 && hn.end && hn.cut2 && !hn.cut && !hn.part && hn.title ? ok("mdall: Hanging — the description is truncated by text (220): a link before the border is whole, one at the border is past \"…\"; the full text is in title")
@@ -1398,7 +1405,9 @@ try {
         const [ka, na, kb, nb] = args, P = "hangwho ui:";
         await page("Page.addScriptToEvaluateOnNewDocument", { source: `{ let v = null; Object.defineProperty(window, "__xss", { get: () => v, set: (x) => { v = x; }, configurable: true }); }` });
         const look = () => evalJs(`(() => { const rs = [...document.querySelectorAll('.hang tr')];
-            return { rows: rs.map((r) => ({ who: r.querySelector('td.w')?.dataset.who ?? null, text: r.querySelector('td.w')?.textContent ?? null })),
+            // title first: the row's title (b) comes before its id link (.kid a) in the same cell, not inside it; no separate id column
+            const first = (r) => { const b = r.querySelector('td > b'), k = r.querySelector('td .kid a'); return !!(b && k && b.parentNode === k.closest('td') && !b.contains(k) && (b.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING)) && !r.querySelector('td.p'); };
+            return { rows: rs.map((r) => ({ who: r.querySelector('td.w')?.dataset.who ?? null, text: r.querySelector('td.w')?.textContent ?? null, first: first(r), id: r.querySelector('td .kid a')?.textContent ?? null })),
                 opts: [...document.querySelectorAll('.ctl select[data-f=who] option')].map((o) => [o.value, o.textContent]),
                 sel: document.querySelector('.ctl select[data-f=who]')?.value ?? null, search: location.search,
                 note: document.querySelector('.ctl [data-f=who-dropped]')?.textContent ?? null,
@@ -1407,6 +1416,7 @@ try {
         let v = await look();
         const by = (k) => v.rows.filter((r) => r.who === k);
         v.rows.length && v.rows.every((r) => r.who !== null) ? ok(`${P} every row has the "who" column (${v.rows.length} rows)`) : bad(`${P} rows without the "who" column — ${JSON.stringify(v.rows)}`);
+        v.rows.every((r) => r.first && r.id) ? ok(`${P} title first: every row has its title, the id link under it (${v.rows.map((r) => r.id).slice(0, 3).join(", ")}…)`) : bad(`${P} title/id order — ${JSON.stringify(v.rows)}`);
         by(ka).length && by(ka).every((r) => r.text === na) ? ok(`${P} ${ka} is shown by name "${na}"`) : bad(`${P} ${ka} — ${JSON.stringify(by(ka))}`);
         by(kb).length && by(kb).every((r) => r.text === nb) ? ok(`${P} a harmful name is shown as text`) : bad(`${P} ${kb} — ${JSON.stringify(by(kb))}`);
         by("").length && by("").every((r) => r.text === "—") ? ok(`${P} a row without an assignee shows "—"`) : bad(`${P} a row without an assignee — ${JSON.stringify(by(""))}`);
@@ -1490,7 +1500,7 @@ try {
         // a reload and a link open in the same mode, a malformed value is dropped, the toggle makes no history entry; a folded plan has its milestone diamond and
         // the slip "+N wd" inside the canvas, arrows between plans; the group row shows the plan's dates; hovering a plan's bar shows the rich tooltip with
         // planned (baseline) and forecast dates computed here from the raw view /api/all, and leaving hides it
-        const [pa, pb, pc, slip] = args, P = "rollup ui:";
+        const [pa, pb, pc, slip, slipC, who] = args, P = "rollup ui:";
         const view = await (await fetch(`${base}/api/all`)).json();
         const two = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
         const mine = view.items.filter((i) => i.key.startsWith(`${pa}/`));
@@ -1501,17 +1511,24 @@ try {
             const sl = document.querySelector('g.plan[data-plan=${JSON.stringify(pa)}] text.slip'), W = +document.querySelector('.grid .body svg')?.getAttribute('width');
             return { btn: btn?.dataset.rollup ?? null, btnText: btn?.textContent, collapse: q.get('collapse'), search: location.search, grp, rows: document.querySelectorAll('.labels .lrow[data-key]').length,
                 ms: !!document.querySelector('g.plan[data-plan=${JSON.stringify(pa)}] path.ms'), slip: sl?.textContent ?? null, slipRight: sl ? sl.getBBox().x + sl.getBBox().width : null, W,
-                arrow: document.querySelectorAll('path.dep[data-from=${JSON.stringify(pa)}][data-to=${JSON.stringify(pb)}]').length, hist: history.length }; })()`);
+                arrow: document.querySelectorAll('path.dep[data-from=${JSON.stringify(pa)}][data-to=${JSON.stringify(pb)}]').length, hist: history.length,
+                ad: document.querySelector('path.dep[data-from=${JSON.stringify(pa)}][data-to=${JSON.stringify(pb)}]')?.getAttribute('d') ?? null,
+                slipBox: sl ? { y: sl.getBBox().y, h: sl.getBBox().height } : null }; })()`);
+        // the y of a stage bar's middle (the bar is 16 px high), and the start and end y of an arrow "M x,y H x V y H x"
+        const barMid = (key) => evalJs(`(() => { const r = document.querySelector('g[data-key=' + JSON.stringify(${JSON.stringify(key)}) + '] .body rect'); return r ? +r.getAttribute('y') + 8 : null; })()`);
+        const ends = (d) => { const m = /^M[-\d.]+,([-\d.]+) H[-\d.]+ V([-\d.]+) H[-\d.]+$/.exec(d ?? ""); return m ? { ay: +m[1], by: +m[2] } : null; };
         const hover = (plan) => evalJs(`(() => { const g = document.querySelector('g.plan[data-plan=' + JSON.stringify(${JSON.stringify(plan)}) + ']'), b = g?.querySelector('.pbar')?.getBoundingClientRect(); if (!g) return null;
             g.dispatchEvent(new MouseEvent('mousemove', { clientX: b.x + 4, clientY: b.y + 4, bubbles: true }));
-            const t = document.querySelector('.pg .tip'), r = { shown: getComputedStyle(t).display === 'block', text: t.textContent, b: t.querySelector('b')?.textContent, html: t.innerHTML.includes('<script') || t.querySelectorAll('[onerror],img').length };
+            const t = document.querySelector('.pg .tip'), r = { shown: getComputedStyle(t).display === 'block', text: t.textContent, b: t.querySelector('b')?.textContent, kid: t.querySelector('.kid')?.textContent ?? null,
+                psl: t.querySelector('.psl')?.textContent ?? null, pms: t.querySelector('.pms')?.textContent ?? null, html: t.innerHTML.includes('<script') || t.querySelectorAll('[onerror],img').length };
             g.dispatchEvent(new MouseEvent('mouseleave')); r.hidden = getComputedStyle(t).display === 'none'; return r; })()`);
         await go("/all"); await evalJs("localStorage.clear()"); await go("/all");
         let s = await look();
         s.btn === "collapse" && s.btnText === "plans only" && s.rows > 0 && !s.collapse && [pa, pb, pc].every((p) => s.grp[p]?.tw === "▾") ? ok(`${P} expanded by default — "plans only", ${s.rows} stage rows, no ?collapse`) : bad(`${P} default — ${JSON.stringify(s)}`);
         new RegExp(`^${pa} · \\d\\d\\.\\d\\d – \\d\\d\\.\\d\\d · \\+${slip} wd$`).test(s.grp[pa]?.gd ?? "") ? ok(`${P} the group row shows the plan's key and dates — "${s.grp[pa].gd}"`) : bad(`${P} group row dates — ${JSON.stringify(s.grp[pa])}`);
         // title first, id second: in a stage row and in a plan group row the title element comes before the key element
-        const ord = await evalJs(`(() => { const before = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+        // strictly: the key is after the title and not inside it (inside — CONTAINED_BY|FOLLOWING would pass a plain FOLLOWING test)
+        const ord = await evalJs(`(() => { const before = (a, b) => !!(a && b && !a.contains(b) && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
             const row = document.querySelector('.labels .lrow[data-key] .t'), grp = document.querySelector('.labels .lgroup .t');
             return { row: before(row?.querySelector('.tx'), row?.querySelector('.k')), rowKey: row?.querySelector('.k')?.textContent ?? null,
                 grp: before(grp?.querySelector('.tt'), grp?.querySelector('.k')), grpKey: grp?.querySelector('.k')?.textContent ?? null }; })()`);
@@ -1519,7 +1536,7 @@ try {
         ord.grp ? ok(`${P} title first, id second — a plan group row (key "${ord.grpKey}" under the title, with the dates)`) : bad(`${P} group row title/key order — ${JSON.stringify(ord)}`);
         let t = await hover(pa);
         const title = view.groups.find((g) => g.key === pa)?.title;
-        t && t.shown && t.b === title && t.text.includes(pa) && t.text.includes(want.planned) && t.text.includes(want.forecast) ? ok(`${P} expanded: hovering the plan's bar — the tooltip with "${want.planned}" and "${want.forecast}"`) : bad(`${P} expanded tooltip — ${JSON.stringify({ t, want })}`);
+        t && t.shown && t.b === title && t.kid === pa && t.text.includes(want.planned) && t.text.includes(want.forecast) ? ok(`${P} expanded: hovering the plan's bar — the tooltip with "${want.planned}" and "${want.forecast}"`) : bad(`${P} expanded tooltip — ${JSON.stringify({ t, want })}`);
         const h0 = s.hist;
         await evalJs("document.querySelector('.ctl [data-rollup]').click()"); await sleep(200);
         s = await look();
@@ -1533,7 +1550,25 @@ try {
             e.slip === `+${slip} wd` && e.slipRight != null && e.slipRight <= e.W ? ok(`${P} ${z}: the slip label "${e.slip}" fits the canvas (${Math.round(e.slipRight)} ≤ ${e.W})`) : bad(`${P} ${z}: slip label — ${JSON.stringify(e)}`);
         }
         await go("/all?collapse=*");
+        s = await look();
         s.arrow > 0 ? ok(`${P} an arrow between folded plans ${pa} → ${pb}`) : bad(`${P} no arrow ${pa} → ${pb} — ${JSON.stringify(s)}`);
+        // the arrow leaves the folded plan under its bar: its first segment does not cross the "+N wd" label after the bar
+        let e = ends(s.ad);
+        e && s.slipBox && (e.ay > s.slipBox.y + s.slipBox.h || e.ay < s.slipBox.y) ? ok(`${P} the arrow ${pa} → ${pb} leaves past the slip label (y ${e.ay}, label ${Math.round(s.slipBox.y)}–${Math.round(s.slipBox.y + s.slipBox.h)})`) : bad(`${P} the arrow crosses the slip label — ${JSON.stringify({ e, box: s.slipBox })}`);
+        // the filters choose rows, not the plan's dates: ?who= keeps the plan's dates and slip in its row and tooltip, folded and expanded
+        const gdAll = s.grp[pa]?.gd, tAll = await hover(pa);
+        for (const q of [`collapse=*&who=${who}`, `who=${who}`]) {
+            await go(`/all?${q}`);
+            const f = await look(), tf = await hover(pa);
+            f.grp[pa]?.gd === gdAll && tf && tf.text.includes(want.planned) && tf.text.includes(want.forecast) && tf.psl === tAll?.psl && tf.pms === tAll?.pms && new URLSearchParams(f.search).get("who") === who
+                ? ok(`${P} /all?${q} — ${pa} keeps its dates and slip "${f.grp[pa]?.gd}" and the same tooltip`) : bad(`${P} /all?${q} changes ${pa}'s dates — ${JSON.stringify({ gd: f.grp[pa]?.gd, gdAll, tf, tAll })}`);
+        }
+        // a milestone added after the baseline (no baseline of its own): the slip is the plan's last end against its latest baseline end, not "on baseline"
+        await go("/all?collapse=*");
+        s = await look();
+        const tc = await hover(pc);
+        new RegExp(`^${pc} · \\d\\d\\.\\d\\d – \\d\\d\\.\\d\\d · \\+${slipC} wd$`).test(s.grp[pc]?.gd ?? "") && tc?.psl === `slip against the baseline: +${slipC} working days` && tc.pms && !tc.pms.includes("baseline") && !tc.text.includes("on baseline")
+            ? ok(`${P} a milestone without a baseline — ${pc} "${s.grp[pc].gd}", tooltip "${tc.psl}", the milestone line without a baseline`) : bad(`${P} a milestone without a baseline — ${JSON.stringify({ gd: s.grp[pc], tc })}`);
         t = await hover(pa);
         t && t.shown && t.hidden && !t.html && t.b === title && t.text.includes(want.planned) && t.text.includes(want.forecast) && t.text.includes(`slip against the baseline: +${slip} working days`) && t.text.includes("milestone: ") && t.text.includes(`${mine.length} stages · `)
             ? ok(`${P} folded: the plan tooltip — planned, forecast, slip +${slip}, milestone, stages; leaving hides it`) : bad(`${P} folded tooltip — ${JSON.stringify({ t, want })}`);
@@ -1544,6 +1579,14 @@ try {
         await go(`/all?collapse=${pa}`);
         s = await look();
         s.grp[pa]?.tw === "▸" && s.grp[pb]?.tw === "▾" && s.collapse === pa && s.arrow > 0 ? ok(`${P} /all?collapse=${pa} — only ${pa} folded, the arrow to ${pb} stays (one of the two is folded)`) : bad(`${P} one plan — ${JSON.stringify(s)}`);
+        // one side folded: the expanded side's end is on its stage's row (the middle of the bar), not on its plan's row
+        const pbStage = view.items.find((i) => i.key.startsWith(`${pb}/`) && i.waits?.some((k) => k.startsWith(`${pa}/`)));
+        const paStage = pbStage?.waits.find((k) => k.startsWith(`${pa}/`));
+        e = ends(s.ad); let mid = await barMid(pbStage?.key);
+        e && mid != null && e.by === mid ? ok(`${P} /all?collapse=${pa} — the arrow ends on the row of ${pbStage.key} (y ${mid})`) : bad(`${P} /all?collapse=${pa} — the arrow end ${JSON.stringify(e)}, the stage ${pbStage?.key} at ${mid}`);
+        await go(`/all?collapse=${pb}`);
+        s = await look(); e = ends(s.ad); mid = await barMid(paStage);
+        s.arrow > 0 && e && mid != null && e.ay === mid ? ok(`${P} /all?collapse=${pb} — the arrow starts on the row of ${paStage} (y ${mid})`) : bad(`${P} /all?collapse=${pb} — the arrow start ${JSON.stringify(e)}, the stage ${paStage} at ${mid}`);
         await go(`/all?collapse=${encodeURIComponent(`${pb},nope,<img src=x onerror=alert(1)>`)}`);
         s = await look();
         s.grp[pb]?.tw === "▸" && s.grp[pa]?.tw === "▾" && s.collapse === pb ? ok(`${P} unknown and malformed names are dropped from the address (collapse=${s.collapse})`) : bad(`${P} malformed — ${JSON.stringify(s)}`);
@@ -1627,10 +1670,11 @@ try {
         const nx = c?.to?.[0];
         (await until(`document.activeElement !== null && !!${card(nx)} && Math.abs(${card(nx)}.getBoundingClientRect().top) < innerHeight`, 3000)) ? ok(`pilots: the link to the next one shows its card ${nx}`) : bad(`pilots: moving to the next ${nx} did not show the card`);
         await go("/hanging");
-        const hv = await evalJs("[...document.querySelectorAll('.hang tr.pl')].map((r) => ({ p: r.dataset.p, late: r.classList.contains('late'), href: r.querySelector('td.p a')?.getAttribute('href') ?? '', cov: r.querySelector('.pcov')?.textContent ?? '', th: r.querySelector('.th')?.textContent ?? '' }))");
+        const hv = await evalJs("[...document.querySelectorAll('.hang tr.pl')].map((r) => { const b = r.querySelector('td > b'), k = r.querySelector('td .kid a'); return { p: r.dataset.p, late: r.classList.contains('late'), href: k?.getAttribute('href') ?? '', id: k?.textContent ?? '', cov: r.querySelector('.pcov')?.textContent ?? '', th: r.querySelector('.th')?.textContent ?? '', cps: r.querySelectorAll('td .kid button.cp').length, first: !!(b && k && !b.contains(k) && (b.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING)) && !r.querySelector('td.p') }; })");
         const iO = hv.findIndex((r) => r.p === pOpen), iL = hv.findIndex((r) => r.p === pLate);
         iO >= 0 && iL >= 0 && iL < iO && hv[iL].late && !hv[iO].late && hv[iO].href.endsWith(`/pilots?state=open#p-${pOpen.replace("/P-", "-")}`) && hv[iO].cov.includes("537 of 538 hosts") ? ok("pilots: Hanging — pilot rows with coverage, the nearest on top, the overdue one highlighted, a link into the window") : bad(`pilots: Hanging — ${JSON.stringify(hv)}`);
         iO >= 0 && hv[iO].th.includes("thresholds 1 of 2 ✓") ? ok("pilots: Hanging — a pilot row with \"thresholds 1 of 2 ✓\"") : bad(`pilots: Hanging — thresholds: ${JSON.stringify(hv[iO] ?? null)}`);
+        hv.length && hv.every((r) => r.first && r.id === r.p && r.cps === 2) ? ok("pilots: Hanging — title first, the pilot id (a link) with both copy buttons on the line under it") : bad(`pilots: Hanging — title/id order — ${JSON.stringify(hv)}`);
         await go(stagePath);
         const key = stagePath.split("#")[1];
         const pn = await evalJs(`(() => { const a = document.querySelector('.side.open .pflow a.fr[data-p="${pOpen}"]'); return { href: a?.getAttribute('href') ?? null, badge: document.querySelector('.lrow[data-key="${key}"] .bd .pst')?.textContent.trim() ?? '',

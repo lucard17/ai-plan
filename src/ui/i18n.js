@@ -332,7 +332,7 @@ const PLAN_RU = {
     "closed ": "закрыт ",
     "collapsed plan": "свёрнутый план",
     "show the stages of every plan": "показать этапы всех планов",
-    "one bar per plan: from its first stage to its milestone": "одна полоса на план: от первого этапа до вехи",
+    "one bar per plan: from its first start to its last end": "одна полоса на план: от первого начала до последнего окончания",
     "expand all": "развернуть все",
     "plans only": "только планы",
     " wd": " р.д.",

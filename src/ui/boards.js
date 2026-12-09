@@ -265,9 +265,10 @@ function renderBoard(container, view, state = {}) {
                 h("div", { class: "kt" }, k.title),
                 // the card id on its own line under the title (title first, id second), the meta — under it
                 h("div", { class: "kid" }, h("code", {}, k.card)),
-                h("div", { class: "km" }, k.assignee ? h("span", { title: T("assignee") }, `@${k.assignee}`) : null,
+                // the meta line only when there is something on it: a card without an assignee, due, comments and stage has no empty .km
+                k.assignee || k.due || k.comments || k.stage ? h("div", { class: "km" }, k.assignee ? h("span", { title: T("assignee") }, `@${k.assignee}`) : null,
                     k.due ? h("span", { class: k.overdue ? "late" : null, title: `${k.overdue ? T("overdue: due ") : T("due ")}${k.due}` }, `${k.overdue ? "⏰ " : ""}${fmtS(k.due)}`) : null,
-                    k.comments ? h("span", { title: T("comments") }, `💬 ${k.comments}`) : null, k.stage ? h("span", { title: T("linked to a plan stage") }, "⛓") : null),
+                    k.comments ? h("span", { title: T("comments") }, `💬 ${k.comments}`) : null, k.stage ? h("span", { title: T("linked to a plan stage") }, "⛓") : null) : null,
                 k.labels?.length ? h("div", { class: "kls" }, k.labels.map((l) => h("span", { class: "klb" }, l))) : null);
             if (can) {
                 el.ondragstart = (ev) => { state.kdrag = k.card; ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", k.card); el.classList.add("drag"); };

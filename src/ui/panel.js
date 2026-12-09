@@ -620,7 +620,7 @@ function fillPanel(side, i, c) {
         const progress = multi ? `${T(" · answered ")}${q.answered}${T(" of ")}${q.total}` : "";
         return h("a", { class: "fr", href: `${B(view)}/questions?state=${q.state === "open" ? "open" : "done"}#q-${q.id.replace("/Q-", "-")}`, title: multi ? [q.text, titles].join("\n") : q.text },
             h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"),
-            h("span", { class: "ft" }, titles), h("code", {}, `Q-${q.n}`), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
+            h("span", { class: "ft" }, titles), h("code", {}, `Q-${q.n}`), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === "answered" ? T("answered") : T("dropped")}`));
     })));
     // the stage's pilots: a row — a link to the card in the "Pilots" screen; the state badge (pilotBadge, pause/overdue — in its tooltip),
     // an open one with a check — the date in fd

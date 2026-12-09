@@ -1164,8 +1164,9 @@ Structure and "remaining" go through the CLI and REST; events of one's own stage
 address ("Show together" in the "Plans" section); `allView` silently drops invisible and nonexistent names of the set. The same `renderGantt`,
 with these differences:
 
-- a plan is a group: its heading — the key, the title and under it the plan's dates compactly, "09.12 – 25.12 · +1 wd" (first start – last
-  end, the slip against the baseline in working days, a later one in red), ↗ — its Gantt, "waits N", "N st. · %"; a click on the heading folds
+- a plan is a group: its heading — the title, and under it the key and the plan's dates compactly, "web · 09.12 – 25.12 · +1 wd" (first
+  start – last end, the slip against the baseline in working days, a later one in red; counted over all the plan's stages — "who" and "show"
+  choose the rows, not the plan's dates), ↗ — its Gantt, "waits N", "N st. · %"; a click on the heading folds
   the plan, "plans only" in the controls folds every plan, "expand all" unfolds them. The folded plans are in the address — `?collapse=*`
   (every plan) or `?collapse=a,b` (these), like the other filters: without a history entry, a link and "Views" open in the same mode; malformed
   names and plans not on the canvas are dropped from it. In a set ↑ ↓ move a plan and replace the address (without a history entry; a set with
@@ -1173,10 +1174,11 @@ with these differences:
 - a plan's bar — from its first start to its last end, the fill — the share done; a folded plan also shows its baseline as a shadow (the
   earliest baseline start – the latest baseline end of its stages), the milestone as a diamond at its forecast end (red when it is later than
   its baseline) and the slip "+N wd" after the bar (the canvas is widened so that it is not cut off at the right edge); links between plans,
-  when at least one of the two is folded, are arrows from the end of the input stage to the start of the stage that waits for it, on the rows
-  of the plans. Hover over a plan's bar — a tooltip like a stage's: title and key, planned (baseline) dates (no stage baselines — up to the
-  milestone's baseline end), forecast dates (actual — for a started start and a closed plan), the slip in working days (of the milestone, or
-  of the last end without a milestone), the milestone with its date, stages and % done, how many wait for a decision;
+  when at least one of the two is folded, are arrows from the end of the input stage to the start of the stage that waits for it: a folded
+  side on its plan's row (leaving under the bar, past the "+N wd" label), an expanded side on the stage's own row. Hover over a plan's bar — a tooltip like a stage's: title and key, planned (baseline) dates (no stage baselines — up to the
+  milestone's baseline end), forecast dates (actual — for a started start and a closed plan), the slip in working days (of the milestone against its
+  baseline; without a milestone, or for a milestone added after the baseline — of the last end against the latest baseline end; no baseline
+  at all — no slip; a weekend edge is no shift: a Sunday against a Saturday is 0, a Monday against a Saturday is +1), the milestone with its date, stages and % done, how many wait for a decision;
 - stages have the id `<plan>/<key>`, there is no critical path; cross-plan targets on the canvas are arrows, ghosts only for plans outside the
   canvas;
 - "who", "show" and "scale" — as in a plan (`?who=` — from the "People" section), no "tracks"; instead of "about the plan" — "summary";

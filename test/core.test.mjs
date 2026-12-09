@@ -521,7 +521,7 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
 // "Boards" shell routes (ui/route.mjs): /boards, /b/<board address> — the address strictly by segments, filters only well-formed
 {
-    const { shellRoute, hangingWhoOf, zoomOf, collapseOf, collapseParam, COLLAPSE_MAX } = await import("../src/ui/route.mjs");
+    const { shellRoute, hangingWhoOf, zoomOf, collapseOf, collapseParam, COLLAPSE_MAX, slipWorkDays } = await import("../src/ui/route.mjs");
     const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
     assert.deepEqual(r("/boards"), { title: "Boards", live: "/api/boards" }, "boards: the list");
     assert.deepEqual(r("/boards/"), { title: "Boards", live: "/api/boards" }, "boards: a trailing slash");
@@ -561,6 +561,22 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
     assert.equal(collapseParam(new Set(), ["a", "b"]), null, "collapseParam: nothing collapsed — no parameter");
     assert.equal(collapseParam(new Set(["b", "a"]), ["a", "b"]), "*", "collapseParam: every plan — *");
     assert.equal(collapseParam(new Set(["c", "a", "gone"]), ["a", "b", "c"]), "a,c", "collapseParam: in canvas order, plans not on the canvas dropped");
+    // slipWorkDays: a forecast end against a baseline end in working days (2026-12-12 is a Saturday, 2026-12-25 — an extra day off)
+    {
+        const d = (s) => new Date(`${s}T00:00:00Z`), off = (x) => [0, 6].includes(x.getUTCDay()) || x.toISOString().slice(0, 10) === "2026-12-25";
+        const sl = (e, be) => slipWorkDays(e && d(e), be && d(be), off);
+        assert.equal(sl("2026-12-13", "2026-12-12"), 0, "slipWorkDays: Sun against Sat — no shift");
+        assert.equal(sl("2026-12-14", "2026-12-12"), 1, "slipWorkDays: Mon against Sat — +1");
+        assert.equal(sl("2026-12-12", "2026-12-14"), -1, "slipWorkDays: Sat against Mon — −1");
+        assert.equal(sl("2026-12-12", "2026-12-13"), 0, "slipWorkDays: Sat against Sun — no shift");
+        assert.equal(sl("2026-12-14", "2026-12-11"), 1, "slipWorkDays: Mon against Fri — +1");
+        assert.equal(sl("2026-12-11", "2026-12-14"), -1, "slipWorkDays: Fri against Mon — −1");
+        assert.equal(sl("2026-12-18", "2026-12-14"), 4, "slipWorkDays: Fri against Mon of the same week — +4");
+        assert.equal(sl("2026-12-28", "2026-12-24"), 1, "slipWorkDays: over a weekend and an extra day off — +1");
+        assert.equal(sl("2026-12-14", "2026-12-14"), 0, "slipWorkDays: on the baseline");
+        assert.equal(sl("2026-12-14", null), 0, "slipWorkDays: no baseline — 0");
+        assert.equal(sl(null, "2026-12-14"), 0, "slipWorkDays: no forecast — 0");
+    }
 }
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──
