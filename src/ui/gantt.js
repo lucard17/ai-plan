@@ -24,7 +24,9 @@ const GANTT_CSS = `
 .pg .lrow .bd .own{margin-left:0}
 .pg .ltrack .t{flex:1 1 auto;min-width:0;font-size:13.5px} .pg .ltrack .pct{flex:0 0 auto;white-space:nowrap}
 .pg .lgroup{height:${L.track}px;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;color:var(--hi);background:var(--sel);border-top:1px solid var(--line2);cursor:pointer;white-space:nowrap;overflow:hidden}
-.pg .lgroup .t{flex:1 1 auto;min-width:0;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13.5px}
+.pg .lgroup .t{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;white-space:normal}
+.pg .lgroup .tt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.15;font-size:13.5px} .pg .lgroup .tt.one{-webkit-line-clamp:1}
+.pg .lgroup .gd{font-size:11px;font-weight:500;color:var(--muted);line-height:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pg .lgroup .gd .late{color:color-mix(in oklab, #f87171 70%, var(--text))}
 .pg .lgroup .pct,.pg .lgroup .own{flex:0 0 auto;white-space:nowrap} .pg .lgroup{padding-right:10px;gap:6px} .pg .lgroup .tw{color:var(--muted);width:12px}
 .pg .lgroup .mv{flex:0 0 auto;display:flex;gap:2px} .pg .lgroup .mvb{background:none;border:1px solid var(--line2);border-radius:4px;color:var(--muted);cursor:pointer;font-size:11px;line-height:1;padding:2px 5px}
 .pg .lgroup .mvb:hover:not(:disabled){color:var(--hi);border-color:var(--faint)} .pg .lgroup .mvb:disabled{opacity:.3;cursor:default}
@@ -133,13 +135,24 @@ export function renderGantt(container, view, state = {}) {
     const hidden = state.hidden, filter = state.filter;
     const collapsed = (state.collapsed ??= new Set());
     const rerender = () => { writeFilters(state); renderGantt(container, view, state); };
+    // "All plans": the plans of the canvas (writeFilters writes ?collapse= against them); the collapsed ones — once per page life from the address
+    // (route.mjs collapseOf: * — every plan); a malformed value or plans not on the canvas are dropped from it, like the other filters
+    let fixAddr = false;
+    state.groupKeys = view.groups ? view.groups.map((g) => g.key) : null;
+    if (!state.collapseRead && typeof location !== "undefined") {
+        state.collapseRead = true;
+        const q = new URLSearchParams(location.search), c = collapseOf(q);
+        if (view.groups && c) for (const k of c === "*" ? state.groupKeys : c) if (state.groupKeys.includes(k)) collapsed.add(k);
+        if (q.has("collapse") && (!view.groups || q.get("collapse") !== collapseParam(collapsed, state.groupKeys))) fixAddr = true;
+    }
     // zoom — once per page life: the address (route.mjs zoomOf) wins, then the browser's last choice, then day; an unknown one in the address is dropped from it
     if (state.zoom == null) {
         const q = new URLSearchParams(typeof location !== "undefined" ? location.search : ""), lz = LS.get("plan.zoom", null);
         state.zoom = zoomOf(q) ?? (GANTT_ZOOMS.includes(lz) ? lz : "day");
         state.zoomSet = !!zoomOf(q);
-        if (q.has("zoom") && !state.zoomSet) writeFilters(state);
+        if (q.has("zoom") && !state.zoomSet) fixAddr = true;
     }
+    if (fixAddr) writeFilters(state);
     // the width of a day at this zoom — this render's own value (L.day is shared and is not changed); narrow — no day numbers and day cells,
     // tiny — no off-day shading, month lines instead of Monday lines; pd — a bar's inset from the day's edge, span — a bar's width, at least 4 px
     const dayW = ZOOM[state.zoom] ?? L.day, narrow = dayW < 20, tiny = dayW < 8, LEAD = 6 * L.day;
@@ -156,6 +169,8 @@ export function renderGantt(container, view, state = {}) {
         return { ...i, s: s0, e: new Date(+s0 + (p.len - 1) * DAY), bs: null, be: null };
     });
     const off = noAxis ? () => false : isOff;
+    // a shift against the baseline in working days: + later, − earlier, 0 — on it or no baseline
+    const slipWd = (e, be) => (!e || !be || +be === +e ? 0 : e > be ? workDays(be, e) - 1 : -(workDays(e, be) - 1));
     const when = (i) => (i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : i.parked ? parkText(i) : "—");
     const todayD = toDate(view.today);
     const wk0 = new Date(+todayD - ((todayD.getUTCDay() + 6) % 7) * DAY), wk1 = new Date(+wk0 + 6 * DAY);
@@ -183,7 +198,9 @@ export function renderGantt(container, view, state = {}) {
     const all = [...allItems, ...ghosts].flatMap((i) => [i.s, i.e, i.bs, i.be].filter(Boolean));
     // the horizon is at least four weeks from today: in a short plan the "waits…" labels are not cut off by the edge
     const t0 = noAxis ? new Date(+E0 - DAY) : new Date(Math.min(...all, +toDate(view.today) - 3 * DAY) - 2 * DAY);
-    const t1 = noAxis ? new Date(Math.max(...all, +E0 + 14 * DAY) + 3 * DAY) : new Date(Math.max(...all, +toDate(view.today) + 28 * DAY) + 3 * DAY);
+    // "All plans": a collapsed plan's slip label ("+N wd") stands after its bar — room for it at the right edge (≈ 80 px), not cut off by the canvas
+    const tail = view.groups && collapsed.size && !tiny ? Math.ceil(80 / dayW) : 0;
+    const t1 = noAxis ? new Date(Math.max(...all, +E0 + 14 * DAY) + 3 * DAY) : new Date(Math.max(...all, +toDate(view.today) + 28 * DAY) + (3 + tail) * DAY);
     const days = Math.round((t1 - t0) / DAY) + 1;
     const x = (d) => Math.round((d - t0) / DAY) * dayW;
     const W = days * dayW;
@@ -239,7 +256,8 @@ export function renderGantt(container, view, state = {}) {
             h("span", { style: "color:color-mix(in oklab, #f87171 70%, var(--text))" }, "┆"), h("span", {}, T("started before an input: the stage has started, but what it depends on is not deployed yet")),
             h("span", { class: "nonote" }, T("Stage")), h("span", {}, T("dashed underline under the title — the stage has no description"))),
         h("ul", { class: "helpl" }, h("li", {}, T("click on a stage — details in the panel on the right; ✕ or Esc — close")),
-            h("li", {}, T("hover — the stage's chain: what it waits for and what waits for it")), h("li", {}, T("filters are in the page address: a link and «Views» open with them too"))));
+            h("li", {}, T("hover — the stage's chain: what it waits for and what waits for it")), h("li", {}, T("filters are in the page address: a link and «Views» open with them too")),
+            view.groups ? h("li", {}, T("a plan's bar: hover — its dates against the baseline; collapsed plans are in the page address too")) : null));
     put(work, h("div", { class: "top" },
             h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
             view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),
@@ -274,6 +292,11 @@ export function renderGantt(container, view, state = {}) {
     work.append(h("div", { class: "ctl" },
         h("label", {}, T("who"), select(filter.who, [[null, T("all")], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
         h("label", {}, T("show"), select(filter.show, [[null, T("everything")], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
+        // "All plans": one plan — one bar (collapse all), or every stage (expand all)
+        view.groups ? h("button", { class: "tb", type: "button", "data-rollup": collapsed.size ? "expand" : "collapse",
+            title: collapsed.size ? T("show the stages of every plan") : T("one bar per plan: from its first stage to its milestone"),
+            onclick: () => { if (collapsed.size) collapsed.clear(); else for (const g of view.groups) collapsed.add(g.key); rerender(); } },
+            collapsed.size ? T("expand all") : T("plans only")) : null,
         view.groups ? null : h("span", { class: "lbl" }, T("tracks"), popBtn(state, "tracks", `${hidden.size ? `${shownTracks}${T(" of ")}${view.tracks.length}` : T("all")} ▾`, trackList, T("which tracks to show"))),
         h("label", { title: T("Gantt scale: kept in the page address, the last choice — in the browser") }, T("scale"), zoomSel),
         h("span", { class: "fill" }),
@@ -403,9 +426,27 @@ export function renderGantt(container, view, state = {}) {
             i.rollout && rolloutText(i.rollout) ? h("div", { class: "m ro" }, rolloutText(i.rollout)) : null,
             i.note ? h("div", { class: "d" }, mdInline(i.note, view, null, 160)) : null,
             i.effect ? h("div", {}, T("effect: "), mdInline(i.effect, view)) : null);
+        place(ev);
+    };
+    const place = (ev) => {
         tip.style.display = "block";
         tip.style.left = `${Math.min(ev.clientX + 14, window.innerWidth - 400)}px`;
         tip.style.top = `${ev.clientY + 14}px`;
+    };
+    // a plan's bar on "All plans" (collapsed or the group row's): the same tooltip as a stage's — planned (baseline) and forecast/actual dates, the slip,
+    // the milestone, stages and done, how many wait for a decision. Text only (h puts strings as text nodes)
+    const showPlan = (p, ev) => {
+        const { g, own, ms } = p, d2 = (d) => (d ? fmt(d) : "—");
+        tip.replaceChildren();
+        put(tip, h("b", {}, g.title), h("span", { class: "m" }, `  ${g.key}`),
+            h("div", { class: "m pp" }, p.ba || p.bb ? `${T("planned (baseline): ")}${d2(p.ba)} – ${d2(p.bb)}` : T("no baseline")),
+            p.a ? h("div", { class: "m pf" }, `${p.endActual ? T("actual: ") : T("forecast: ")}${fmt(p.a)}${p.startActual && !p.endActual ? T(" (actual)") : ""} – ${fmt(p.b)}`) : null,
+            p.a && (p.ba || p.bb) ? h("div", { class: "psl", style: p.slip > 0 ? "color:color-mix(in oklab, #f87171 70%, var(--text))" : null },
+                p.slip ? `${T("slip against the baseline: ")}${p.slip > 0 ? "+" : ""}${p.slip}${T(" working days")}` : T("on baseline")) : null,
+            ms ? h("div", { class: "m pms" }, `${T("milestone: ")}${ms.title} — ${fmtS(ms.end)}${ms.be ? (slipWd(ms.e, ms.be) ? `${T(" (baseline ")}${fmtS(ms.baseEnd)})` : T(" (on baseline)")) : ""}`) : null,
+            h("div", { class: "m" }, `${own.length}${T(" stages · ")}${p.pct}${T(" % done")}`),
+            p.wait ? h("div", { class: "w", style: "color:#fbbf24" }, `${T("stages waiting for a decision: ")}${p.wait}`) : null);
+        place(ev);
     };
     const open = (i) => {
         state.pinned = i.key;
@@ -505,14 +546,30 @@ export function renderGantt(container, view, state = {}) {
     const labAt = (yy, el) => { el.style.position = "absolute"; el.style.top = `${yy - L.head}px`; el.style.left = "0"; el.style.right = "0"; labels.append(el); };
     labels2.style.height = `${Math.max(1, LH - L.head)}px`;
     const labAt2 = (yy, el) => { el.style.position = "absolute"; el.style.top = `${yy - L.head}px`; el.style.left = "0"; el.style.right = "0"; labels2.append(el); };
+    const groupBar = new Map(); // plan → its bar on the canvas (y, start, end, collapsed): arrows between collapsed plans
+    const planInfo = new Map(); // plan → what its tooltip shows (showPlan): a redraw puts the tooltip back
     for (const r of [...rows, ...lrows]) {
         if (r.kind === "group") {
             const { g, own } = r, shut = collapsed.has(g.key), dated = own.filter((i) => i.s);
             const a = new Date(Math.min(...dated.map((i) => i.s))), b = new Date(Math.max(...dated.map((i) => i.e)));
             const pct = Math.round((100 * own.reduce((acc, i) => acc + (STATUS[i.status]?.fill ?? 0), 0)) / own.length);
             const wait = own.filter((i) => i.waitingOwner).length;
-            labAt(r.y, h("div", { class: "lgroup", title: g.title, onclick: () => { shut ? collapsed.delete(g.key) : collapsed.add(g.key); rerender(); } },
-                h("span", { class: "tw" }, shut ? "▸" : "▾"), h("span", { class: "k" }, g.key), h("span", { class: "t" }, g.title),
+            // the plan's baseline: from the earliest baseline start to the latest baseline end of its stages (no stage baselines — the milestone's baseline end);
+            // the slip — of the milestone against its baseline, without a milestone — of the plan's last end against the latest baseline end
+            const based = own.filter((i) => i.bs && i.be);
+            const ba = based.length ? new Date(Math.min(...based.map((i) => i.bs))) : null;
+            const mk = g.milestone?.key ?? g.milestone, ms = mk ? own.find((i) => i.key === `${g.key}/${mk}`) : null;
+            const bb = based.length ? new Date(Math.max(...based.map((i) => i.be))) : ms?.be ?? null;
+            const slip = !dated.length ? 0 : ms?.e ? slipWd(ms.e, ms.be) : slipWd(b, bb);
+            const slipTxt = slip ? `${slip > 0 ? "+" : ""}${slip}${T(" wd")}` : "";
+            const info = { g, own, a: dated.length ? a : null, b: dated.length ? b : null, ba, bb, ms, slip, pct, wait,
+                startActual: dated.some((i) => +i.s === +a && i.status !== "plan"), endActual: own.every((i) => i.status === "done" || i.dropped) };
+            planInfo.set(g.key, info);
+            labAt(r.y, h("div", { class: "lgroup", "data-plan": g.key, title: g.title, onclick: () => { shut ? collapsed.delete(g.key) : collapsed.add(g.key); rerender(); } },
+                h("span", { class: "tw" }, shut ? "▸" : "▾"), h("span", { class: "k" }, g.key),
+                // the title and, under it, the plan's dates compactly: first start – last end · slip against the baseline (like a stage row's duration)
+                h("span", { class: "t" }, h("span", { class: dated.length ? "tt one" : "tt" }, g.title),
+                    dated.length ? h("span", { class: "gd" }, `${fmt(a)} – ${fmt(b)}`, slip ? h("span", { class: slip > 0 ? "sl late" : "sl" }, ` · ${slipTxt}`) : null) : null),
                 h("a", { class: "go", href: `${B(view)}/p/${encodeURIComponent(g.key)}`, title: T("open the plan"), onclick: (ev) => ev.stopPropagation() }, "↗"),
                 // a set (/all?plans=…): the group order — as in the address, ↑ ↓ move the plan and replace the address
                 view.subset ? h("span", { class: "mv" }, ...[[-1, "↑", T("up")], [1, "↓", T("down")]].map(([d, t, ti]) => { const i = view.subset.indexOf(g.key), j = i + d;
@@ -522,8 +579,21 @@ export function renderGantt(container, view, state = {}) {
             svg.insertBefore(s("rect", { x: 0, y: r.y, width: W, height: L.track, fill: "var(--hi)", opacity: 0.04 }), arrows);
             if (!dated.length) continue; // all stages of the group are parked — no bar
             const bw = span(a, b, 2);
-            bars.append(s("rect", { x: x(a) + pd(2), y: r.y + 11, width: bw, height: 14, rx: 4, fill: "var(--faint)", opacity: 0.45 }));
-            bars.append(s("rect", { x: x(a) + pd(2), y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "var(--soft)", opacity: 0.8 }));
+            // the plan's bar with everything on it — one hover target: the tooltip (showPlan) as for a stage
+            const pg = s("g", { class: "plan", "data-plan": g.key });
+            if (shut && ba && bb && (+ba !== +a || +bb !== +b)) pg.append(s("rect", { x: x(ba) + pd(2), y: r.y + 7, width: span(ba, bb, 2), height: 22, rx: 5, fill: "var(--soft)", opacity: 0.18 }));
+            pg.append(s("rect", { class: "pbar", x: x(a) + pd(2), y: r.y + 11, width: bw, height: 14, rx: 4, fill: "var(--faint)", opacity: 0.45 }));
+            pg.append(s("rect", { x: x(a) + pd(2), y: r.y + 11, width: Math.max(3, Math.round((bw * pct) / 100)), height: 14, rx: 4, fill: "var(--soft)", opacity: 0.8 }));
+            groupBar.set(g.key, { y: r.y, a, b, shut });
+            // the milestone: a diamond at its forecast end; its shift against the baseline in working days after the bar
+            if (shut && ms?.e) {
+                const mx = x(ms.e) + dayW - pd(2);
+                pg.append(s("path", { class: "ms", d: `M${mx},${r.y + 9} l6,9 l-6,9 l-6,-9 z`, fill: slip > 0 ? "#f87171" : "#fde68a" }));
+                if (slip && !tiny) pg.append(s("text", { class: "slip", x: Math.max(mx, x(b) + dayW) + 10, y: r.y + 22, fill: slip > 0 ? "#f87171" : "var(--soft)", "font-size": 11, "font-weight": 600 }, slipTxt));
+            }
+            pg.addEventListener("mousemove", (ev) => { state.tip = { plan: g.key, x: ev.clientX, y: ev.clientY }; showPlan(info, ev); });
+            pg.addEventListener("mouseleave", () => { tip.style.display = "none"; state.tip = null; });
+            bars.append(pg);
             continue;
         }
         if (r.kind === "loadhead") {
@@ -674,6 +744,20 @@ export function renderGantt(container, view, state = {}) {
         a.append(s("title", {}, bad ? `${i.title}${T(" started, but «")}${src.title}${T("» is not closed yet")}` : `${i.title}${T(" — after «")}${src.title}»`));
         arrows.append(a);
     }
+    if (view.groups && collapsed.size) {
+        const planOf = (k) => k.slice(0, k.indexOf("/")), seen = new Set();
+        for (const i of items) for (const k of i.waits ?? []) {
+            const to = planOf(i.key), from = planOf(k), A = groupBar.get(from), Bb = groupBar.get(to);
+            if (from === to || !A || !Bb || !(A.shut || Bb.shut) || seen.has(`${k}>${i.key}`)) continue;
+            seen.add(`${k}>${i.key}`);
+            // from the end of the input stage to the start of the stage that waits for it: the dates of the stages, on the rows of the plans
+            const src = byKey.get(k); if (!src?.e || !i.s) continue;
+            const ex = x(src.e) + dayW - pd(2), sx = x(i.s) + pd(2), vx = Math.max(ex + 6, sx - 8), ay = A.y + 18, by = Bb.y + 18;
+            const a = s("path", { class: "dep", "data-from": from, "data-to": to, d: `M${ex},${ay} H${vx} V${by} H${sx}`, fill: "none" });
+            a.append(s("title", {}, `${i.title} (${to})${T(" — after «")}${src.title}» (${from})`));
+            arrows.append(a);
+        }
+    }
     if (!noAxis && today >= t0 && today <= t1) {
         const tx = x(today) + dayW / 2;
         svg.append(s("line", { x1: tx, y1: L.head, x2: tx, y2: H, stroke: "#fbbf24", "stroke-width": 2, "stroke-dasharray": "4 3" }));
@@ -720,6 +804,7 @@ export function renderGantt(container, view, state = {}) {
     ctl.layout();
     if (state.hover && byKey.has(state.hover)) paint(state.hover);
     if (state.tip && byKey.has(state.tip.key)) show(byKey.get(state.tip.key), { clientX: state.tip.x, clientY: state.tip.y });
+    else if (state.tip?.plan && planInfo.has(state.tip.plan)) showPlan(planInfo.get(state.tip.plan), { clientX: state.tip.x, clientY: state.tip.y });
     if (!state.opened && typeof location !== "undefined" && location.hash.length > 1) {
         state.opened = true;
         const want = decodeURIComponent(location.hash.slice(1));

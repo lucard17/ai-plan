@@ -1011,7 +1011,7 @@ core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, `boa
 | [For me](#for-me) | `/` | `meView` · `GET /api/for-me` |
 | [Hanging](#hanging) | `/hanging` | `hangingView` · `GET /api/hanging` |
 | [Plan Gantt](#plan-gantt) | `/p/<plan>[?who&show&hide][#<key>]` | `planView` · `GET /api/plans/<plan>` (locally `/api/p/<plan>`) |
-| [All plans](#all-plans-and-selected-ones) | `/all[?who&show]` | `allView` · `GET /api/all` |
+| [All plans](#all-plans-and-selected-ones) | `/all[?who&show&zoom&collapse]` | `allView` · `GET /api/all` |
 | [Selected plans](#all-plans-and-selected-ones) | `/all?plans=a,b,c` (up to 50 names) | `allView` · `GET /api/all?plans=…` |
 | [Done](#done-for-a-period) | `/done[?since&plan&who&via]` | `doneView` · `GET /api/done[?since=D]` |
 | [Feed](#feed) | `/feed[?plan&who&via&ev&kind&before]` | `feedView` · `GET /api/feed?…` (`who` → `actor`) |
@@ -1164,8 +1164,19 @@ Structure and "remaining" go through the CLI and REST; events of one's own stage
 address ("Show together" in the "Plans" section); `allView` silently drops invisible and nonexistent names of the set. The same `renderGantt`,
 with these differences:
 
-- a plan is a group: a click on its heading folds it (until leaving the page), ↗ — its Gantt, "waits N", "N st. · %"; in a set ↑ ↓ move a plan
-  and replace the address (without a history entry; a set with its order is saved in "Views" and goes out as a link);
+- a plan is a group: its heading — the key, the title and under it the plan's dates compactly, "09.12 – 25.12 · +1 wd" (first start – last
+  end, the slip against the baseline in working days, a later one in red), ↗ — its Gantt, "waits N", "N st. · %"; a click on the heading folds
+  the plan, "plans only" in the controls folds every plan, "expand all" unfolds them. The folded plans are in the address — `?collapse=*`
+  (every plan) or `?collapse=a,b` (these), like the other filters: without a history entry, a link and "Views" open in the same mode; malformed
+  names and plans not on the canvas are dropped from it. In a set ↑ ↓ move a plan and replace the address (without a history entry; a set with
+  its order is saved in "Views" and goes out as a link);
+- a plan's bar — from its first start to its last end, the fill — the share done; a folded plan also shows its baseline as a shadow (the
+  earliest baseline start – the latest baseline end of its stages), the milestone as a diamond at its forecast end (red when it is later than
+  its baseline) and the slip "+N wd" after the bar (the canvas is widened so that it is not cut off at the right edge); links between plans,
+  when at least one of the two is folded, are arrows from the end of the input stage to the start of the stage that waits for it, on the rows
+  of the plans. Hover over a plan's bar — a tooltip like a stage's: title and key, planned (baseline) dates (no stage baselines — up to the
+  milestone's baseline end), forecast dates (actual — for a started start and a closed plan), the slip in working days (of the milestone, or
+  of the last end without a milestone), the milestone with its date, stages and % done, how many wait for a decision;
 - stages have the id `<plan>/<key>`, there is no critical path; cross-plan targets on the canvas are arrows, ghosts only for plans outside the
   canvas;
 - "who", "show" and "scale" — as in a plan (`?who=` — from the "People" section), no "tracks"; instead of "about the plan" — "summary";

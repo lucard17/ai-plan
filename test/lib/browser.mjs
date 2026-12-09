@@ -1485,6 +1485,67 @@ try {
             a.zoom === z && a.groups > 0 && a.bars > 0 && !errors.length ? ok(`${P} "All plans" at ${z}: ${a.groups} plans, ${a.bars} bars, no page errors`) : bad(`${P} "All plans" at ${z} — ${JSON.stringify(a)} ${errors[0] ?? ""}`);
         }
         await evalJs("localStorage.clear()");
+    } else if (mode === "rollup") {
+        // "All plans" rollup: "plans only" folds every plan to one bar and "expand all" unfolds them; the folded plans are in the address (?collapse=*|a,b),
+        // a reload and a link open in the same mode, a malformed value is dropped, the toggle makes no history entry; a folded plan has its milestone diamond and
+        // the slip "+N wd" inside the canvas, arrows between plans; the group row shows the plan's dates; hovering a plan's bar shows the rich tooltip with
+        // planned (baseline) and forecast dates computed here from the raw view /api/all, and leaving hides it
+        const [pa, pb, pc, slip] = args, P = "rollup ui:";
+        const view = await (await fetch(`${base}/api/all`)).json();
+        const two = (s) => `${s.slice(8, 10)}.${s.slice(5, 7)}`;
+        const mine = view.items.filter((i) => i.key.startsWith(`${pa}/`));
+        const want = { planned: `planned (baseline): ${two(mine.map((i) => i.baseStart).sort()[0])} – ${two(mine.map((i) => i.baseEnd).sort().at(-1))}`,
+            forecast: `forecast: ${two(mine.map((i) => i.start).sort()[0])} – ${two(mine.map((i) => i.end).sort().at(-1))}` };
+        const look = () => evalJs(`(() => { const btn = document.querySelector('.ctl [data-rollup]'), q = new URLSearchParams(location.search);
+            const grp = Object.fromEntries([...document.querySelectorAll('.labels .lgroup')].map((r) => [r.dataset.plan, { tw: r.querySelector('.tw')?.textContent, gd: r.querySelector('.gd')?.textContent ?? null }]));
+            const sl = document.querySelector('g.plan[data-plan=${JSON.stringify(pa)}] text.slip'), W = +document.querySelector('.grid .body svg')?.getAttribute('width');
+            return { btn: btn?.dataset.rollup ?? null, btnText: btn?.textContent, collapse: q.get('collapse'), search: location.search, grp, rows: document.querySelectorAll('.labels .lrow[data-key]').length,
+                ms: !!document.querySelector('g.plan[data-plan=${JSON.stringify(pa)}] path.ms'), slip: sl?.textContent ?? null, slipRight: sl ? sl.getBBox().x + sl.getBBox().width : null, W,
+                arrow: document.querySelectorAll('path.dep[data-from=${JSON.stringify(pa)}][data-to=${JSON.stringify(pb)}]').length, hist: history.length }; })()`);
+        const hover = (plan) => evalJs(`(() => { const g = document.querySelector('g.plan[data-plan=' + JSON.stringify(${JSON.stringify(plan)}) + ']'), b = g?.querySelector('.pbar')?.getBoundingClientRect(); if (!g) return null;
+            g.dispatchEvent(new MouseEvent('mousemove', { clientX: b.x + 4, clientY: b.y + 4, bubbles: true }));
+            const t = document.querySelector('.pg .tip'), r = { shown: getComputedStyle(t).display === 'block', text: t.textContent, b: t.querySelector('b')?.textContent, html: t.innerHTML.includes('<script') || t.querySelectorAll('[onerror],img').length };
+            g.dispatchEvent(new MouseEvent('mouseleave')); r.hidden = getComputedStyle(t).display === 'none'; return r; })()`);
+        await go("/all"); await evalJs("localStorage.clear()"); await go("/all");
+        let s = await look();
+        s.btn === "collapse" && s.btnText === "plans only" && s.rows > 0 && !s.collapse && [pa, pb, pc].every((p) => s.grp[p]?.tw === "▾") ? ok(`${P} expanded by default — "plans only", ${s.rows} stage rows, no ?collapse`) : bad(`${P} default — ${JSON.stringify(s)}`);
+        new RegExp(`^\\d\\d\\.\\d\\d – \\d\\d\\.\\d\\d · \\+${slip} wd$`).test(s.grp[pa]?.gd ?? "") ? ok(`${P} the group row shows the plan's dates — "${s.grp[pa].gd}"`) : bad(`${P} group row dates — ${JSON.stringify(s.grp[pa])}`);
+        let t = await hover(pa);
+        const title = view.groups.find((g) => g.key === pa)?.title;
+        t && t.shown && t.b === title && t.text.includes(pa) && t.text.includes(want.planned) && t.text.includes(want.forecast) ? ok(`${P} expanded: hovering the plan's bar — the tooltip with "${want.planned}" and "${want.forecast}"`) : bad(`${P} expanded tooltip — ${JSON.stringify({ t, want })}`);
+        const h0 = s.hist;
+        await evalJs("document.querySelector('.ctl [data-rollup]').click()"); await sleep(200);
+        s = await look();
+        s.btn === "expand" && s.btnText === "expand all" && s.collapse === "*" && s.rows === 0 && [pa, pb, pc].every((p) => s.grp[p]?.tw === "▸") ? ok(`${P} "plans only" folds every plan, the address has collapse=*`) : bad(`${P} collapse all — ${JSON.stringify(s)}`);
+        s.hist === h0 ? ok(`${P} the toggle makes no history entry (like the other filters)`) : bad(`${P} history grew ${h0} → ${s.hist}`);
+        s.ms && s.slip === `+${slip} wd` && s.slipRight != null && s.slipRight <= s.W ? ok(`${P} a folded plan — milestone diamond and "${s.slip}" inside the canvas (${Math.round(s.slipRight)} ≤ ${s.W})`) : bad(`${P} milestone and slip — ${JSON.stringify(s)}`);
+        // the slip label of the rightmost plan at every zoom with labels: inside the canvas, not cut off at its right edge
+        for (const z of ["week", "day"]) {
+            await go(`/all?collapse=*&zoom=${z}`);
+            const e = await look();
+            e.slip === `+${slip} wd` && e.slipRight != null && e.slipRight <= e.W ? ok(`${P} ${z}: the slip label "${e.slip}" fits the canvas (${Math.round(e.slipRight)} ≤ ${e.W})`) : bad(`${P} ${z}: slip label — ${JSON.stringify(e)}`);
+        }
+        await go("/all?collapse=*");
+        s.arrow > 0 ? ok(`${P} an arrow between folded plans ${pa} → ${pb}`) : bad(`${P} no arrow ${pa} → ${pb} — ${JSON.stringify(s)}`);
+        t = await hover(pa);
+        t && t.shown && t.hidden && !t.html && t.b === title && t.text.includes(want.planned) && t.text.includes(want.forecast) && t.text.includes(`slip against the baseline: +${slip} working days`) && t.text.includes("milestone: ") && t.text.includes(`${mine.length} stages · `)
+            ? ok(`${P} folded: the plan tooltip — planned, forecast, slip +${slip}, milestone, stages; leaving hides it`) : bad(`${P} folded tooltip — ${JSON.stringify({ t, want })}`);
+        // the address survives a reload: the same page opens folded
+        await go("/all?collapse=*");
+        s = await look();
+        s.btn === "expand" && s.rows === 0 && s.collapse === "*" ? ok(`${P} /all?collapse=* opens with every plan folded`) : bad(`${P} reload — ${JSON.stringify(s)}`);
+        await go(`/all?collapse=${pa}`);
+        s = await look();
+        s.grp[pa]?.tw === "▸" && s.grp[pb]?.tw === "▾" && s.collapse === pa && s.arrow > 0 ? ok(`${P} /all?collapse=${pa} — only ${pa} folded, the arrow to ${pb} stays (one of the two is folded)`) : bad(`${P} one plan — ${JSON.stringify(s)}`);
+        await go(`/all?collapse=${encodeURIComponent(`${pb},nope,<img src=x onerror=alert(1)>`)}`);
+        s = await look();
+        s.grp[pb]?.tw === "▸" && s.grp[pa]?.tw === "▾" && s.collapse === pb ? ok(`${P} unknown and malformed names are dropped from the address (collapse=${s.collapse})`) : bad(`${P} malformed — ${JSON.stringify(s)}`);
+        await go("/all?collapse=*&zoom=week");
+        await evalJs("document.querySelector('.ctl [data-rollup]').click()"); await sleep(200);
+        s = await look();
+        s.btn === "collapse" && !s.collapse && s.rows > 0 && s.search.includes("zoom=week") ? ok(`${P} "expand all" unfolds and drops collapse, the other parameters stay (${s.search})`) : bad(`${P} expand all — ${JSON.stringify(s)}`);
+        await evalJs("localStorage.clear()");
+        if (errors.length) bad(`${P} page error — ${errors[0].split("\n")[0]}`); else ok(`${P} no page errors and no CSP violations`);
     } else if (mode === "agent") {
         // the stage's agent: an "agent" line in the panel (name, where the assignment came from) and in the Gantt tooltip; a stage without an agent has no line (selector control)
         const [path, want, other] = args;

@@ -3060,6 +3060,21 @@ if [ "$have_browser" = 1 ]; then
     ready "$zmport" "$zmpid" "serve zoom" && browser "http://127.0.0.1:$zmport" zoom zm a b
     kill "$zmpid" 2>/dev/null; wait "$zmpid" 2>/dev/null
 fi
+# page: "All plans" rollup — "plans only" / "expand all", ?collapse= in the address, the plan's dates in its row, the milestone and its slip,
+# arrows between folded plans, the plan tooltip with planned and forecast dates. ru/a grows 2 → 40 days after the baseline: the milestone ru/m
+# slips by +38 working days whatever the weekday, and ru is the rightmost bar of the canvas (its slip label must fit). Checks "rollup ui: …"
+if [ "$have_browser" = 1 ]; then
+    RUD="$(newdb rollup)"; ruq() { PLAN_DB="$RUD" "$P" "$@"; }
+    ruq init ru "Rollup A" >/dev/null; ruq track A "Track" --plan ru >/dev/null
+    ruq add a A "first of A" 2 --plan ru >/dev/null; ruq add m A "milestone of A" 1 --plan ru --waits a >/dev/null; ruq milestone m --plan ru >/dev/null
+    ruq init rv "Rollup B" >/dev/null; ruq track B "Track" --plan rv >/dev/null; ruq add b B "waits for A" 2 --plan rv --waits ru/m >/dev/null
+    ruq init rw "Rollup C" >/dev/null; ruq track C "Track" --plan rw >/dev/null; ruq add c C "on its own" 1 --plan rw >/dev/null
+    for p in ru rv rw; do ruq rebaseline --plan "$p" --why "baseline" >/dev/null; done
+    ruq set ru/a --dur 40 >/dev/null
+    ruport=$(freeport); PLAN_DB="$RUD" "$P" serve --port "$ruport" >/dev/null 2>"$T/ruserve.err" & rupid=$!
+    ready "$ruport" "$rupid" "serve rollup" && browser "http://127.0.0.1:$ruport" rollup ru rv rw 38
+    kill "$rupid" 2>/dev/null; wait "$rupid" 2>/dev/null
+fi
 # ── pilots inside a stage (10.11): aiplan pilot / check / pilot-close / pilots / show — locally and on the shared service (REST, close rights),
 # stage under observation, Hanging (nearest check on top, overdue), feed (--kind pilot), permanent link, transfer; the Pilots window
 PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }

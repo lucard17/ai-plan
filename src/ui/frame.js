@@ -253,7 +253,8 @@ const LS = {
 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// ── view filters in the address: ?who=<person>&show=<owner|active|week>&hide=<track,…>; "Done" — also plan and via ──
+// ── view filters in the address: ?who=<person>&show=<owner|active|week>&hide=<track,…>; "Done" — also plan and via;
+// the Gantt — zoom, "All plans" — collapse (route.mjs zoomOf, collapseOf) ──
 // a link and a saved view open with the same filters; they are read once per page life, then they live in state
 const URL_FILTERS = ["who", "show", "plan", "via"];
 function readFilters(state) {
@@ -272,6 +273,8 @@ function writeFilters(state) {
     set("hide", [...(state.hidden ?? [])].join(","));
     // Gantt zoom: written when it is not the default or was set explicitly (the address or a click); pages without a zoom drop the parameter
     set("zoom", state.zoom && (state.zoomSet || state.zoom !== "day") ? state.zoom : null);
+    // collapsed plans ("All plans" only: groupKeys — the plans of its canvas; other pages drop the parameter)
+    set("collapse", state.groupKeys && state.collapsed ? collapseParam(state.collapsed, state.groupKeys) : null);
     const qs = q.toString();
     history.replaceState(history.state, "", location.pathname + (qs ? `?${qs}` : "") + location.hash);
 }

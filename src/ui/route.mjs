@@ -64,6 +64,22 @@ export function zoomOf(query) {
     const v = query.get("zoom");
     return v != null && GANTT_ZOOMS.includes(v) ? v : null;
 }
+// collapsed plans on "All plans" (?collapse=* — every plan, or ?collapse=a,b — these): the page's own setting (the view address does not change).
+// → "*" | array of well-formed plan names (no repeats, at most COLLAPSE_MAX) | null; malformed names are dropped, names not on the canvas —
+// by the page. collapseParam — the reverse: the set of collapsed plans and the plans on the canvas → the parameter value or null (nothing collapsed)
+export const COLLAPSE_MAX = 500;
+export function collapseOf(query) {
+    const v = query.get("collapse");
+    if (v == null || v === "") return null;
+    if (v === "*") return "*";
+    const names = [...new Set(v.split(",").map((x) => x.trim()).filter((n) => PLAN_NAME_RE.test(n)))].slice(0, COLLAPSE_MAX);
+    return names.length ? names : null;
+}
+export function collapseParam(collapsed, keys) {
+    const on = keys.filter((k) => collapsed.has(k));
+    if (!on.length) return null;
+    return on.length === keys.length ? "*" : on.join(",");
+}
 // a board address in a page path (/b/<space…>/<key>): 1…8 segments of lowercase Latin letters, digits and dashes, each up to 40 characters
 // (the core's space and board keys); taken raw, without decoding: nothing else (a dot, a percent sign, an empty segment) gets into the view address
 export const BOARD_ADDR_RE = /^[a-z0-9-]{1,40}(?:\/[a-z0-9-]{1,40}){0,7}$/;

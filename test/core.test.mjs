@@ -521,7 +521,7 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
 assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06" }, { lang: "<script>" }), /<html lang="en">[\s\S]*PLAN_LANG = "en"/, "an unknown locale is English, never echoed");
 // "Boards" shell routes (ui/route.mjs): /boards, /b/<board address> — the address strictly by segments, filters only well-formed
 {
-    const { shellRoute, hangingWhoOf, zoomOf } = await import("../src/ui/route.mjs");
+    const { shellRoute, hangingWhoOf, zoomOf, collapseOf, collapseParam, COLLAPSE_MAX } = await import("../src/ui/route.mjs");
     const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
     assert.deepEqual(r("/boards"), { title: "Boards", live: "/api/boards" }, "boards: the list");
     assert.deepEqual(r("/boards/"), { title: "Boards", live: "/api/boards" }, "boards: a trailing slash");
@@ -548,6 +548,19 @@ assert.match(renderPage({ title: "t", tracks: [], items: [], today: "2026-11-06"
     assert.deepEqual(["day", "week", "month"].map((z) => zoomOf(new URLSearchParams({ zoom: z }))), ["day", "week", "month"], "zoomOf: known levels");
     for (const z of ["", "bogus", "Day", "week ", "year", "<img src=x onerror=alert(1)>", "toString", "__proto__"]) assert.equal(zoomOf(new URLSearchParams({ zoom: z })), null, `zoomOf: ${JSON.stringify(z)} is dropped`);
     assert.equal(zoomOf(new URLSearchParams("")), null, "zoomOf: no parameter");
+    // "All plans" ?collapse=*|a,b: the page's own setting — the view address does not change; collapseOf takes * or well-formed plan names
+    assert.deepEqual(r("/all", "collapse=*"), { title: "All plans", live: "/api/all" }, "all ?collapse= does not go to the server");
+    const co = (v) => collapseOf(new URLSearchParams({ collapse: v }));
+    assert.equal(co("*"), "*", "collapseOf: * — every plan");
+    assert.deepEqual(co("core,web"), ["core", "web"], "collapseOf: names");
+    assert.deepEqual(co(" core , core,web.2,"), ["core", "web.2"], "collapseOf: spaces, repeats and empty names are dropped");
+    assert.deepEqual(co("core,<img src=x onerror=alert(1)>,a/b,.x"), ["core"], "collapseOf: malformed names are dropped");
+    for (const v of ["", ",", "**", "<img src=x onerror=alert(1)>", "a b"]) assert.equal(co(v), null, `collapseOf: ${JSON.stringify(v)} — nothing`);
+    assert.equal(collapseOf(new URLSearchParams("")), null, "collapseOf: no parameter");
+    assert.equal(co(Array.from({ length: COLLAPSE_MAX + 5 }, (_, i) => `p${i}`).join(",")).length, COLLAPSE_MAX, "collapseOf: at most COLLAPSE_MAX names");
+    assert.equal(collapseParam(new Set(), ["a", "b"]), null, "collapseParam: nothing collapsed — no parameter");
+    assert.equal(collapseParam(new Set(["b", "a"]), ["a", "b"]), "*", "collapseParam: every plan — *");
+    assert.equal(collapseParam(new Set(["c", "a", "gone"]), ["a", "b", "c"]), "a,c", "collapseParam: in canvas order, plans not on the canvas dropped");
 }
 assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
 // ── identity: entity uids, rename, removal as a mark, transfer with uids ──
