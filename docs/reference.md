@@ -457,7 +457,8 @@ plans live: on the server with `PLAN_URL`, otherwise in the local base (`--local
 - **Percentage** — `(now − base)/(target − base)` by the form's fractions, to a tenth, without clamping; `reached` — the first point that got to the target
   (the owner closes it). The due date — a line from the base to the target: `onTrack`/`late`. `stale` — days without a measurement beyond `every`.
 - **Rights:** create and measure — anyone signed in; correcting the measure, closing, reopening — the owner (the author of `goal add`). A stage of an invisible plan
-  in a goal's view is `{ hidden: true }`.
+  in a goal's view is `{ hidden: true }`. Linking needs a plan visible to you (the goal owner too): otherwise — "no plan", the same as for a missing one;
+  a stage linked earlier whose plan is now hidden from you can still be unlinked by the goal owner.
 - **The collector** belongs to whoever owns the subject: a script plus a systemd timer that calls `aiplan measure … --source "<script> <version>"`; the
   aiplan server measures nothing by itself.
 - **REST:** `GET /api/outcomes[?state=all]`, `GET /api/outcomes/G-<n>`, `POST /api/outcomes`, `POST /api/outcomes/G-<n>/amend|close|reopen|link|unlink|points`.

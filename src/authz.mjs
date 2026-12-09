@@ -27,6 +27,7 @@ export const PILOT_CMDS = new Set(["pilot", "pilot-check", "pilot-close", "pilot
 // goals above plans: add (outcome-add) and measure (measure) are for anyone logged in (a goal is visible to all, like a shared plan);
 // amend, close, reopen are for the goal owner (the author of add, ctx.outcomeOwner); link/unlink a stage (outcome-link, outcome-unlink) is for
 // the goal owner or whoever may write events of the stage's plan (ctx.stageVisible: the core checks the plan's visibility, its closing and the mirror).
+// The core never links a stage of a plan invisible to the actor, the goal owner included; the owner may only unlink an already linked one.
 // Owner null (created without an account) is like a plan without an owner: allowed to all
 // skipping a unit of a list goal (goal skip / unskip) is only for the goal owner, like an amend
 // goal states: reached/cancelled/paused/resumed (outcome-reach/-cancel/-pause/-resume) are also for the goal owner

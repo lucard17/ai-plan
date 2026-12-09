@@ -2537,6 +2537,22 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(C.outcomeView(ps, W1, g8.id).items[0].id, "gpriv/x", "the owner gets the full stage");
     assert.throws(() => C.outcomeLink(ps, W2, g8.id, { item: "gpriv/x" }), (e) => code("not_found")(e) && /no plan gpriv/.test(e.message));
     assert.throws(() => C.outcomeUnlink(ps, W2, g8.id, { item: "gpriv/x" }), (e) => code("not_found")(e) && /no plan gpriv/.test(e.message), "unlinking an invisible one: also \"no plan\"");
+    // the goal's own owner does not link a stage of a plan invisible to them either: an existing and a missing stage answer the same "no plan"
+    const g9 = C.outcomeAdd(ps, W2, { title: "W2 probes the private one", metric: "m9", base: 1, target: 2, better: "more" });
+    const marks9 = cnt("outcome_marks");
+    for (const it of ["gpriv/x", "gpriv/nope"]) {
+        assert.throws(() => C.outcomeLink(ps, W2, g9.id, { item: it }), (e) => code("not_found")(e) && /no plan gpriv/.test(e.message), `own goal, invisible plan: ${it} — "no plan", no oracle`);
+        assert.throws(() => C.outcomeUnlink(ps, W2, g9.id, { item: it }), (e) => code("not_found")(e) && /no plan gpriv/.test(e.message), `own goal, invisible plan, not linked: unlink ${it} — "no plan"`);
+    }
+    assert.equal(cnt("outcome_marks"), marks9, "own goal, invisible plan: refusals write nothing");
+    assert.deepEqual(C.outcomeView(ps, W2, g9.id).items, [], "own goal, invisible plan: nothing linked");
+    // linked while visible, the plan then closed to the owner: the owner can still unlink it (only a linked stage)
+    ps.db.prepare("update plans set visibility = 'shared' where name = 'gpriv'").run();
+    C.outcomeLink(ps, W2, g9.id, { item: "gpriv/x" });
+    ps.db.prepare("update plans set visibility = 'private' where name = 'gpriv'").run();
+    assert.deepEqual(C.outcomeView(ps, W2, g9.id).items, [{ hidden: true }], "linked, then hidden: the owner sees hidden");
+    C.outcomeUnlink(ps, W2, g9.id, { item: "gpriv/x", why: "the plan is closed to me now" });
+    assert.deepEqual(C.outcomeView(ps, W2, g9.id).items, [], "the owner unlinked a stage of a plan now hidden from them");
     // goal states: there is no close any more; reach only by an actual measurement, cancel/pause/resume/reopen
     assert.throws(() => C.outcomeClose(ps, W1, g3.id, { why: "done" }), (e) => code("invalid")(e) && /there is no goal close any more/.test(e.message) && /reach/.test(e.message) && /cancel/.test(e.message), "goal states: close is refused with a reach/cancel hint");
     assert.equal(cnt("outcome_state_marks"), 0, "goal states: a refusal writes nothing");

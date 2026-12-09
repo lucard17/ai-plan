@@ -6332,15 +6332,21 @@ function outcomeReopenTx(s, ctx, ref, { why } = {}) {
     return { ...outWriteResult(s, ctx, o), uid, at, state: "set" };
 }
 // a goal's stage is <plan>/<key>: the right is the goal's owner or writing events of the stage's plan (stageVisible: the plan is visible, not a mirror, not closed).
-// A plan invisible to the actor is "no plan" (no leak); for the goal's owner the stage is linked anyway (hidden readers see it as hidden)
-function outStage(s, ctx, o, item, { forLink = true } = {}) {
+// A plan invisible to the actor is "no plan" (no leak), for the goal's owner too: linking needs a visible plan, otherwise the answer
+// ("linked" / "no stage") would tell whether a stage exists in someone else's closed plan. Unlinking a stage whose plan became invisible
+// after linking stays with the goal's owner, but only among the goal's linked stages (links), so it reveals nothing new either
+function outStage(s, ctx, o, item, { forLink = true, links = null } = {}) {
     const str = String(item ?? ""), i = str.indexOf("/");
     if (i < 1 || i === str.length - 1) fail("invalid", "the stage is <plan>/<key> (aiplan outcome link G-<n> <plan>/<key>)");
     const pname = str.slice(0, i), k = str.slice(i + 1);
     const isOwner = !o.owner_user_id || !ctx.actor || String(o.owner_user_id) === ctx.actor.id;
     const row = planRow(s, pname);
     if (!row || !vis(s, ctx, row)) {
-        if (!isOwner) fail("not_found", `no plan ${pname}`);
+        if (forLink || !isOwner || !row) fail("not_found", `no plan ${pname}`);
+        const linked = s.db.prepare("select uid from items where plan = ? and (key = ? or removed_key = ?)").all(pname, k, k).find((r) => links?.has(r.uid));
+        if (!linked) fail("not_found", `no plan ${pname}`);
+        allow(s, ctx, "outcome-unlink", null, { outcomeOwner: o.owner_user_id, stageVisible: false });
+        return { pname, k, uid: linked.uid };
     } else if (forLink) {
         if (row.mirror_of) fail("conflict", `plan ${pname} is a mirror — a goal is linked to a stage of a plan in this base`);
         if (closedOf(s, pname)) fail("conflict", CLOSED_HINT(s, pname));
@@ -6365,7 +6371,7 @@ function outcomeLinkTx(s, ctx, ref, { item } = {}) {
 function outcomeUnlinkTx(s, ctx, ref, { item, why = null } = {}) {
     const o = needOutcome(s, ref);
     const f = outWritable(s, o);
-    const st = outStage(s, ctx, o, item, { forLink: false });
+    const st = outStage(s, ctx, o, item, { forLink: false, links: f.links });
     if (!f.links.has(st.uid)) fail("conflict", `G-${o.n}: stage ${st.pname}/${st.k} is not linked`);
     npText("outcome unlink --why", why, { need: false });
     const at = nowTzMinute(), uid = randomUUID();
