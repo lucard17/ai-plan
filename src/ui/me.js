@@ -40,8 +40,9 @@ export function renderMe(container, view, state = {}) {
             for (const r of rows) {
                 const id = `${r.plan}/${r.key}`;
                 tb.append(h("tr", { "data-k": r.kind, "data-id": id },
-                    h("td", { class: "p" }, h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}`, title: r.planTitle, onclick: panel ? panelClick(panel, r.plan, r.key) : null }, id)),
                     h("td", {}, h("b", {}, r.title), h("small", { class: "note" }, ` · ${r.planTitle}`),
+                        // the stage id on its own line under the title (title first, id second), the link as before
+                        h("div", { class: "kid" }, h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}`, title: r.planTitle, onclick: panel ? panelClick(panel, r.plan, r.key) : null }, id)),
                         r.kind === "external" ? h("div", { class: "note" }, T("waits for something external")) : null,
                         r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
                         r.to?.length ? h("div", { class: "note" }, `${T("waits for: ")}${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: meQHref(view, q) }, q)])) : null,
@@ -57,8 +58,10 @@ export function renderMe(container, view, state = {}) {
         if (asked.length) {
             const tb = h("table", { "data-sec": "asked" });
             for (const r of asked) tb.append(h("tr", { "data-id": r.id },
-                h("td", { class: "p" }, h("a", { href: meQHref(view, r.id), title: r.planTitle }, r.id)),
-                h("td", {}, h("b", {}, String(r.text ?? "").split("\n")[0].slice(0, 200)), h("div", { class: "note" }, `→ ${toLabel(r.to)} · ${r.planTitle}`)),
+                h("td", {}, h("b", {}, String(r.text ?? "").split("\n")[0].slice(0, 200)),
+                    // the question id on its own line under the title (title first, id second), the link as before
+                    h("div", { class: "kid" }, h("a", { href: meQHref(view, r.id), title: r.planTitle }, r.id)),
+                    h("div", { class: "note" }, `→ ${toLabel(r.to)} · ${r.planTitle}`)),
                 h("td", { class: "d" }, `${T("hanging ")}${age(r.at)}${T(" d · since ")}${fmtS(r.at)}`)));
             box.append(tb);
         } else box.append(h("div", { class: "sub" }, T("all your questions are answered")));

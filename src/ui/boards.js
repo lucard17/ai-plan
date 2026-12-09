@@ -30,6 +30,7 @@ const BOARDS_CSS = `
 .pg .kc.late{border-left:3px solid #f87171} .pg .kc.drag{opacity:.45}
 .pg .kc.dropb{box-shadow:0 -3px 0 #60a5fa} .pg .kl.dropz{box-shadow:inset 0 -3px 0 #60a5fa}
 .pg .kc .kt{overflow-wrap:anywhere}
+.pg .kc .kid{margin-top:3px} .pg .kc .kid code{font-size:11px;padding:0 4px;color:var(--muted)}
 .pg .kc .km{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;margin-top:5px;color:var(--muted);font-size:12px} .pg .kc .km code{font-size:11px;padding:0 4px}
 .pg .kc .late,.pg .side .kp .late{color:color-mix(in oklab, #f87171 70%, var(--text));font-weight:600}
 .pg .kls{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px} .pg .klb{font-size:11px;border-radius:4px;padding:0 6px;background:var(--sel3);color:var(--soft);overflow-wrap:anywhere}
@@ -262,7 +263,9 @@ function renderBoard(container, view, state = {}) {
                     else { const nc = cols[ci + (ev.key === "ArrowLeft" ? -1 : 1)]; if (nc) moveTo(k.card, nc.key, Math.min(i, nc.cards.length)); }
                 } },
                 h("div", { class: "kt" }, k.title),
-                h("div", { class: "km" }, h("code", {}, k.card), k.assignee ? h("span", { title: T("assignee") }, `@${k.assignee}`) : null,
+                // the card id on its own line under the title (title first, id second), the meta — under it
+                h("div", { class: "kid" }, h("code", {}, k.card)),
+                h("div", { class: "km" }, k.assignee ? h("span", { title: T("assignee") }, `@${k.assignee}`) : null,
                     k.due ? h("span", { class: k.overdue ? "late" : null, title: `${k.overdue ? T("overdue: due ") : T("due ")}${k.due}` }, `${k.overdue ? "⏰ " : ""}${fmtS(k.due)}`) : null,
                     k.comments ? h("span", { title: T("comments") }, `💬 ${k.comments}`) : null, k.stage ? h("span", { title: T("linked to a plan stage") }, "⛓") : null),
                 k.labels?.length ? h("div", { class: "kls" }, k.labels.map((l) => h("span", { class: "klb" }, l))) : null);

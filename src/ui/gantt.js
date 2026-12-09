@@ -35,6 +35,9 @@ const GANTT_CSS = `
 .pg .lrow .who{flex:0 0 18px;height:18px;border-radius:50%;color:#0b1220;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-left:6px}
 .pg .lrow .own.ext{background:#93c5fd} .pg .lrow .own.bad{background:#f87171} .pg .lrow .own.bad + .own{margin-left:6px}
 .pg .lrow .k,.pg .lgroup .k{color:var(--faint);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;flex:0 0 auto}
+/* the id under the title: a second line of the label (the row height is fixed), ellipsis when long; with badges — it shares the second line */
+.pg .lrow .t>.k{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg .lrow .bd .k{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pg .lgroup .go{color:var(--muted);text-decoration:none;font-weight:400} .pg .lgroup .go:hover{color:var(--hi)}
 .pg .lrow .dn{margin-left:auto;color:var(--muted);font-size:11.5px;flex:0 0 auto;min-width:26px;text-align:right}
 .pg .lrow .own + .dn,.pg .lrow .who + .dn{margin-left:6px} .pg .lrow .own + .who{margin-left:6px}
@@ -45,7 +48,7 @@ const GANTT_CSS = `
 .pg .lhead{height:${L.head}px;border-bottom:1px solid var(--line);display:flex;align-items:flex-end;padding:0 12px 8px;color:var(--muted);font-size:12px}
 .pg .tip{position:fixed;pointer-events:none;background:var(--rail);border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:12.5px;
   color:var(--text);max-width:380px;box-shadow:0 8px 24px #0008;z-index:10;display:none}
-.pg .tip b{color:var(--hi)} .pg .tip .m{color:var(--muted)} .pg .tip .d{margin-top:4px;color:var(--soft)} .pg .tip .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text))} .pg .tip .pl{color:color-mix(in oklab, #c7d2fe 70%, var(--text))} .pg .tip .pl .paused{color:color-mix(in oklab, #93c5fd 70%, var(--text));font-weight:600}
+.pg .tip b{color:var(--hi)} .pg .tip .m{color:var(--muted)} .pg .tip .kid{display:block;margin-top:1px} .pg .tip .d{margin-top:4px;color:var(--soft)} .pg .tip .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text))} .pg .tip .pl{color:color-mix(in oklab, #c7d2fe 70%, var(--text))} .pg .tip .pl .paused{color:color-mix(in oklab, #93c5fd 70%, var(--text));font-weight:600}
 .pg svg text{font-family:inherit}
 .pg .glow .body rect:first-child{stroke:var(--soft);stroke-width:1.2;opacity:.55}
 .pg .glow.self .body rect:first-child{stroke:var(--hi);stroke-width:1.8;opacity:.7}
@@ -117,11 +120,11 @@ function programState(view, c) {
         h("div", { class: "nwc" }, T("remaining: "), mdInline(i.now.text, view, c, 200))));
     const pilots0 = view.items.flatMap((i) => (i.pilots ?? []).filter((p) => p.state === "open").map((p) => ({ p, i })))
         .sort((a, b) => String(a.p.next ?? "9999").localeCompare(String(b.p.next ?? "9999")));
-    const pilots = lazy(pilots0, ({ p, i }) => h("div", { class: "psr" }, pilotDot(p), h("a", { href: pilotHref(view, p.id, p.state), title: p.title, "data-p": p.id }, h("code", {}, `P-${p.n}`), " ", p.title.replace(/\s+/g, " ").slice(0, 160)),
+    const pilots = lazy(pilots0, ({ p, i }) => h("div", { class: "psr" }, pilotDot(p), h("a", { href: pilotHref(view, p.id, p.state), title: p.title, "data-p": p.id, class: "pt2" }, h("span", { class: "ptt" }, p.title.replace(/\s+/g, " ").slice(0, 160)), h("code", {}, `P-${p.n}`)),
             h("span", { class: "d" }, h("span", { class: `pst pst-${pilotStatus(p).k}`, title: pilotStatus(p).title }, pilotStatus(p).label), !p.paused && p.next ? `${T(" · check ")}${pilotNextText(p.next)}` : null, " · ", sLink(i))));
     const questions = lazy(view.items.flatMap((i) => (i.questions ?? []).filter((q) => q.state === "open").map((q) => ({ q, i })))
         .sort((a, b) => String(a.q.at).localeCompare(String(b.q.at))), ({ q, i }) => h("div", { class: "psr" }, h("span", { class: "mk q" }, "?"),
-            h("a", { href: `${B(view)}/questions?state=open#q-${q.id.replace("/Q-", "-")}`, title: q.text, "data-q": q.id }, h("code", {}, `Q-${q.n}`), " ", q.text.replace(/\s+/g, " ").slice(0, 160)),
+            h("a", { href: `${B(view)}/questions?state=open#q-${q.id.replace("/Q-", "-")}`, title: q.text, "data-q": q.id, class: "pt2" }, h("span", { class: "ptt" }, q.text.replace(/\s+/g, " ").slice(0, 160)), h("code", {}, `Q-${q.n}`)),
             h("span", { class: "d" }, `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key ?? "—"}${T(" · since ")}${fmtS(q.at)} · `, sLink(i))));
     const side = lazy(live.filter((i) => !i.critical && i.status === "plan").sort(byDate), (i) => h("div", { class: "psr" }, mark(i), sLink(i), h("span", { class: "d" }, i.start ? `${fmtS(i.start)} – ${fmtS(i.end)}` : when(i))));
     if (!crit.n && !busy.n && !pilots.n && !questions.n && !side.n) return null;
@@ -404,7 +407,7 @@ export function renderGantt(container, view, state = {}) {
     const show = (i, ev) => {
         const st = STATUS[i.status] ?? STATUS.plan;
         tip.innerHTML = "";
-        put(tip, h("b", {}, i.title), h("span", { class: "m" }, `  ${idOf(i)}`), h("div", { class: "m" }, `${when(i)} · ${i.waitingOwner ? T("waits for a decision") : i.waitingExternal ? T("waits for something external") : st.label}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`),
+        put(tip, h("b", {}, i.title), h("span", { class: "m kid" }, idOf(i)), h("div", { class: "m" }, `${when(i)} · ${i.waitingOwner ? T("waits for a decision") : i.waitingExternal ? T("waits for something external") : st.label}${i.who && people.get(i.who) ? ` · ${people.get(i.who).name}` : ""}`),
             i.ghost ? h("div", { class: "m" }, `${T("a stage of plan «")}${i.planTitle}${T("» — an input of this plan; click — open its plan")}`) : null,
             effort(i) ? h("div", { class: "m" }, `${T("effort: ")}${effort(i)}`) : null,
             (i.waitingOwner || i.waitingExternal) && i.why ? h("div", { class: "w", style: `color:${i.waitingOwner ? "#fbbf24" : "#93c5fd"}` }, `${i.waitingOwner ? T("waits for a decision") : T("waits")}: `, mdInline(i.why, view, null, 160)) : null,
@@ -438,7 +441,7 @@ export function renderGantt(container, view, state = {}) {
     const showPlan = (p, ev) => {
         const { g, own, ms } = p, d2 = (d) => (d ? fmt(d) : "—");
         tip.replaceChildren();
-        put(tip, h("b", {}, g.title), h("span", { class: "m" }, `  ${g.key}`),
+        put(tip, h("b", {}, g.title), h("span", { class: "m kid" }, g.key),
             h("div", { class: "m pp" }, p.ba || p.bb ? `${T("planned (baseline): ")}${d2(p.ba)} – ${d2(p.bb)}` : T("no baseline")),
             p.a ? h("div", { class: "m pf" }, `${p.endActual ? T("actual: ") : T("forecast: ")}${fmt(p.a)}${p.startActual && !p.endActual ? T(" (actual)") : ""} – ${fmt(p.b)}`) : null,
             p.a && (p.ba || p.bb) ? h("div", { class: "psl", style: p.slip > 0 ? "color:color-mix(in oklab, #f87171 70%, var(--text))" : null },
@@ -566,10 +569,11 @@ export function renderGantt(container, view, state = {}) {
                 startActual: dated.some((i) => +i.s === +a && i.status !== "plan"), endActual: own.every((i) => i.status === "done" || i.dropped) };
             planInfo.set(g.key, info);
             labAt(r.y, h("div", { class: "lgroup", "data-plan": g.key, title: g.title, onclick: () => { shut ? collapsed.delete(g.key) : collapsed.add(g.key); rerender(); } },
-                h("span", { class: "tw" }, shut ? "▸" : "▾"), h("span", { class: "k" }, g.key),
-                // the title and, under it, the plan's dates compactly: first start – last end · slip against the baseline (like a stage row's duration)
-                h("span", { class: "t" }, h("span", { class: dated.length ? "tt one" : "tt" }, g.title),
-                    dated.length ? h("span", { class: "gd" }, `${fmt(a)} – ${fmt(b)}`, slip ? h("span", { class: slip > 0 ? "sl late" : "sl" }, ` · ${slipTxt}`) : null) : null),
+                h("span", { class: "tw" }, shut ? "▸" : "▾"),
+                // the title on the first line; the second — the plan's key together with its dates: key · first start – last end · slip against the baseline
+                h("span", { class: "t" }, h("span", { class: "tt one" }, g.title),
+                    h("span", { class: "gd" }, h("span", { class: "k" }, g.key),
+                        dated.length ? ` · ${fmt(a)} – ${fmt(b)}` : "", slip ? h("span", { class: slip > 0 ? "sl late" : "sl" }, ` · ${slipTxt}`) : null)),
                 h("a", { class: "go", href: `${B(view)}/p/${encodeURIComponent(g.key)}`, title: T("open the plan"), onclick: (ev) => ev.stopPropagation() }, "↗"),
                 // a set (/all?plans=…): the group order — as in the address, ↑ ↓ move the plan and replace the address
                 view.subset ? h("span", { class: "mv" }, ...[[-1, "↑", T("up")], [1, "↓", T("down")]].map(([d, t, ti]) => { const i = view.subset.indexOf(g.key), j = i + d;
@@ -639,7 +643,7 @@ export function renderGantt(container, view, state = {}) {
         if (r.kind === "ghost") {
             const g = r.i, st = STATUS[g.status] ?? STATUS.plan, w = g.s ? span(g.s, g.e, 3) : 0, href = stageHref(view, g.plan, g.key.slice(g.plan.length + 1));
             labAt(r.y, h("div", { class: "lrow ghost", "data-key": g.key, title: `${g.key} — ${g.title}${T(" (plan «")}${g.planTitle}»)`, onmouseenter: () => focus(g.key), onmouseleave: () => focus(null) },
-                h("span", { class: "mk" }, st.mark), h("span", { class: "t" }, h("a", { class: "tx one", href }, h("span", { class: "k" }, g.key), " ", g.title))));
+                h("span", { class: "mk" }, st.mark), h("span", { class: "t" }, h("a", { class: "tx one", href }, g.title), h("span", { class: "k" }, g.key))));
             const gg = s("g", { "data-key": g.key, class: "ghost", style: "cursor:pointer" });
             gg.append(s("rect", { x: 0, y: r.y, width: W, height: L.row, fill: "transparent" }));
             const body = s("g", { class: "body" });
@@ -675,12 +679,11 @@ export function renderGantt(container, view, state = {}) {
         const bdAny = i.early?.length || i.waitingOwner || i.waitingExternal || parkBadge || i.unplanned || pOpen.length || !!roTxt || !!i.card;
         labAt(r.y, h("div", { class: "lrow", "data-key": i.key, onclick: () => open(i), onmouseenter: () => focus(i.key), onmouseleave: () => focus(null) },
             h("span", { class: "mk" }, st.mark),
-            // title — up to two lines, the id at its start: the column is narrow, a cut like "Unit-eco…" was unreadable; the "waits…" and
-            // "before input" badges — as a second line under the title, so as not to eat its width
+            // the title on the first line (one line, ellipsis), the id on the second under it; with badges — the id shares the second line with them
+            // (the row height is fixed, L.row: a third line does not fit); the "waits…" and "before input" badges — as before, on that line
             h("span", { class: "t", title: `${idOf(i)} — ${i.title}${i.note || i.status === "done" ? "" : T(" — no context")}${i.now ? `${T("\nremaining: ")}${i.now.text}${nowWhen(i.now)}` : ""}` },
-                h("span", { class: `tx${bdAny ? " one" : ""}` },
-                    h("span", { class: "k" }, view.groups ? idOf(i) : i.key), " ", h("span", { class: i.note || i.status === "done" ? null : "nonote" }, i.title)),
-                bdAny ? h("span", { class: "bd" },
+                h("span", { class: "tx one" }, h("span", { class: i.note || i.status === "done" ? null : "nonote" }, i.title)),
+                bdAny ? h("span", { class: "bd" }, h("span", { class: "k" }, view.groups ? idOf(i) : i.key),
                     pOpen.length ? pilotBadge(pWorst, pOpen.map((p) => `P-${p.n}: ${p.title} · ${p.paused ? pilotPausedText(p) : pilotStatus(p).label}`).join("\n")) : null,
                     ...pOpen.filter((p) => pilotCoverageText(p) != null).map((p) => h("span", { class: "pilcov", "data-p": p.id, title: `P-${p.n}: ${pilotCoverageText(p)}` }, ...pilotCoverageNodes(p))),
                     roTxt ? h("span", { class: "pilcov roline", title: [roTxt, ...roEx.map(rolloutExcludedText)].join(" · ") }, ...rolloutNodes(i.rollout)) : null,
@@ -690,7 +693,8 @@ export function renderGantt(container, view, state = {}) {
                     i.unplanned ? h("span", { class: "own unpl", title: `${T("unplanned: ")}${i.unplanned.why}` }, T("unplanned")) : null,
                     parkBadge ? h("span", { class: "own park", title: parkWho(view, i) }, T("parked")) : null,
                     i.early?.length ? h("span", { class: "own bad", title: `${T("started, but not deployed: ")}${i.early.map((k) => byKey.get(k)?.title ?? k).join("; ")}` }, T("before input")) : null,
-                    i.waitingOwner ? h("span", { class: "own" }, T("waits for a decision")) : i.waitingExternal ? h("span", { class: "own ext", title: i.why }, T("waits for something external")) : null) : null),
+                    i.waitingOwner ? h("span", { class: "own" }, T("waits for a decision")) : i.waitingExternal ? h("span", { class: "own ext", title: i.why }, T("waits for something external")) : null)
+                    : h("span", { class: "k" }, view.groups ? idOf(i) : i.key)),
             i.who && people.get(i.who) ? h("span", { class: "who", title: people.get(i.who).name, style: `background:${people.get(i.who).color}` }, people.get(i.who).name.slice(0, 1)) : null,
             i.days != null ? h("span", { class: "dn", title: effort(i) }, `${i.days}${T(" d")}`) : i.parked && i.est !== null ? h("span", { class: "dn", title: `${T("estimate ")}${i.est}${T(" working days")}` }, `≈${i.est}${T(" d")}`) : null));
         const g = s("g", { "data-key": i.key, ...(i.cut?.length ? { class: "cut" } : {}), style: "cursor:pointer" });

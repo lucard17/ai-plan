@@ -38,11 +38,14 @@ const PANEL_CSS = `
 /* slicing: the line "slicing: waits …" with links to inputs that end after the stage */
 .pg .side .cut{margin:10px 0;font-size:13px;line-height:1.4} .pg .side .cut .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
 .pg .side .flow{margin:10px 0} .pg .side .flow .fh{color:var(--muted);margin-bottom:4px}
-.pg .side .fr{display:grid;grid-template-columns:16px auto minmax(0,1fr);column-gap:6px;align-items:baseline;padding:3px 6px;margin:0 -6px;border-radius:6px;color:var(--text);text-decoration:none}
-.pg .side a.fr:hover{background:var(--sel)} .pg .side .fr .dot{text-align:center} .pg .side .fr code{justify-self:start}
-.pg .side .fr .ft{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pg .side .fr .fd{grid-column:3;color:var(--muted);font-size:12px}
+/* the row: the title on the first line (next to the state dot), the id on the second under it, the dates and status — on the third */
+.pg .side .fr{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:6px;align-items:baseline;padding:3px 6px;margin:0 -6px;border-radius:6px;color:var(--text);text-decoration:none}
+.pg .side a.fr:hover{background:var(--sel)} .pg .side .fr .dot{grid-column:1;grid-row:1;text-align:center} .pg .side .fr code{grid-column:2;grid-row:2;justify-self:start;font-size:11px;color:var(--muted);background:none;padding:0}
+.pg .side .fr .ft{grid-column:2;grid-row:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pg .side .fr .fd{grid-column:2;color:var(--muted);font-size:12px}
 .pg .side .fr .fd .paused{color:color-mix(in oklab, #93c5fd 70%, var(--text));font-weight:600}
 .pg .side .fr.gone code{color:var(--faint);background:none} .pg .side .fr.none{display:block;color:var(--muted)}
+/* a row without a title (the stage is not in the plan, an unavailable target): the id takes the first line; "unavailable" keeps its note under it */
+.pg .side .fr.gone code{grid-row:1} .pg .side .fr.na code{grid-row:2}
 /* Kaiten card: the state pill and the "in Kaiten" link in the row of the "Card" block */
 .pg .side .fr .cst{font-size:11px;background:var(--line);color:var(--soft);border-radius:4px;padding:0 5px;margin-left:4px;white-space:nowrap}
 .pg .side .fr .cst.done{background:#14532d;color:color-mix(in oklab, #86efac 70%, var(--text))} .pg .side .fr .klnk{margin-left:8px;color:color-mix(in oklab, #93c5fd 70%, var(--text));white-space:nowrap}
@@ -338,11 +341,11 @@ function flowRow(k, every, c) {
     const [plan, ...kk] = c.idOf(x).split("/");
     const other = !view.groups && plan !== view.plan;
     return stageLink(view, c, plan, kk.join("/"), { class: `fr${other ? " xp" : ""}`, "data-key": x.key, title: `${c.idOf(x)} — ${x.title}${other ? `${T(" · plan «")}${x.planTitle ?? plan}»` : ""}${x.unavailable ? T(" · link unavailable: sets no dates") : ""}` },
-        h("span", { class: "dot", style: `color:${color}` }, st.mark), h("code", {}, view.groups || other ? c.idOf(x) : x.key),
-        h("span", { class: "ft" }, x.title), h("span", { class: "fd" }, `${x.parked ? parkText(x) : `${fmtS(x.start)}–${fmtS(x.end)}`} · ${label}${x.unavailable ? T(" · unavailable") : ""}`)); // parked — "≈ N" instead of dates
+        h("span", { class: "dot", style: `color:${color}` }, st.mark), h("span", { class: "ft" }, x.title),
+        h("code", {}, view.groups || other ? c.idOf(x) : x.key), h("span", { class: "fd" }, `${x.parked ? parkText(x) : `${fmtS(x.start)}–${fmtS(x.end)}`} · ${label}${x.unavailable ? T(" · unavailable") : ""}`)); // parked — "≈ N" instead of dates
 }
 // an unavailable cross-plan target: the key without a link, with a note (for a reader who cannot see the target's plan — without the key)
-const naRow = (y) => h("div", { class: "fr gone na", title: y.why ? `${T("unavailable: ")}${y.why}` : T("target unavailable: sets no dates") }, h("code", {}, y.key ?? T("a stage of another plan")), h("span", { class: "ft" }, `${T("unavailable")}${y.why ? ` — ${y.why}` : ""}`));
+const naRow = (y) => h("div", { class: "fr gone na", title: y.why ? `${T("unavailable: ")}${y.why}` : T("target unavailable: sets no dates") }, h("span", { class: "ft" }, `${T("unavailable")}${y.why ? ` — ${y.why}` : ""}`), h("code", {}, y.key ?? T("a stage of another plan")));
 const flowBlock = (title, rows, cls) => h("div", { class: `flow ${cls}` }, h("div", { class: "fh" }, title), rows.length ? rows : h("div", { class: "fr none" }, "—"));
 // a link to a "slicing" input: id — a stage key of its own plan or <plan>/<key> of a cross-plan target; the same stageLink as the links
 // of "Inputs" (ui/gantt.js clicks): a click switches the panel to its own stage or goes to the target's plan; id — a code text node, keys are validated by the core
@@ -616,15 +619,14 @@ function fillPanel(side, i, c) {
         const multi = q.total > 1, titles = multi ? (q.parts ?? []).map((p, n) => `${n + 1}. ${p.title ?? p.text}`).join(" · ") : q.text.replace(/\s+/g, " ").slice(0, 160);
         const progress = multi ? `${T(" · answered ")}${q.answered}${T(" of ")}${q.total}` : "";
         return h("a", { class: "fr", href: `${B(view)}/questions?state=${q.state === "open" ? "open" : "done"}#q-${q.id.replace("/Q-", "-")}`, title: multi ? [q.text, titles].join("\n") : q.text },
-            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"), h("code", {}, `Q-${q.n}`),
-            h("span", { class: "ft" }, titles), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
+            h("span", { class: "dot", style: `color:${q.state === "open" ? "#fbbf24" : q.state === "answered" ? "#22c55e" : "var(--faint)"}` }, q.state === "open" ? "?" : q.state === "answered" ? "✓" : "–"),
+            h("span", { class: "ft" }, titles), h("code", {}, `Q-${q.n}`), h("span", { class: "fd" }, `${q.state === "open" ? `${T("waits for ")}${q.to?.owner ? T("the plan owner") : q.to?.name ?? q.to?.key}${progress}${T(" · since ")}${fmtS(q.at)}` : q.state === T("answered") ? "answered" : T("dropped")}`));
     })));
     // the stage's pilots: a row — a link to the card in the "Pilots" screen; the state badge (pilotBadge, pause/overdue — in its tooltip),
     // an open one with a check — the date in fd
     if (i.pilots?.length) side.append(h("div", { class: "flow pflow" }, h("div", { class: "fh" }, T("Pilots")), ...i.pilots.map((p) => {
         return h("a", { class: "fr", href: pilotHref(view, p.id, p.state), title: p.title, "data-p": p.id },
-            pilotDot(p), h("code", {}, `P-${p.n}`),
-            h("span", { class: "ft" }, p.title.replace(/\s+/g, " ").slice(0, 160)),
+            pilotDot(p), h("span", { class: "ft" }, p.title.replace(/\s+/g, " ").slice(0, 160)), h("code", {}, `P-${p.n}`),
             h("span", { class: "fd" }, h("span", { class: `pst pst-${pilotStatus(p).k}` }, pilotStatus(p).label), p.state === "open" && !p.paused && p.next ? `${T(" · check ")}${pilotNextText(p.next)}` : null, pilotWaveText(p)),
             pilotCoverageText(p) != null ? h("span", { class: "fd pcov" }, ...pilotCoverageNodes(p)) : null,
             pilotThOkText(p) != null ? h("span", { class: "fd th" }, pilotThOkText(p)) : null);
@@ -635,8 +637,8 @@ function fillPanel(side, i, c) {
     if (i.card) { const cd = i.card, cu = cardKaitenUrl(cd);
         side.append(h("div", { class: "flow cflow" }, h("div", { class: "fh" }, T("Card")),
             h("div", { class: "fr", title: `${cd.title ?? ""}${cd.column ? ` · ${cd.column}` : ""}${cardDoneOpen(i) ? T(" · done in Kaiten, the stage is open") : ""}` },
-                h("span", { class: "dot", style: `color:${CARD_DOT[cd.state] ?? "var(--muted)"}` }, "▣"), h("code", {}, `C-${cd.n}`),
-                h("span", { class: "ft" }, cd.title ?? "—"),
+                h("span", { class: "dot", style: `color:${CARD_DOT[cd.state] ?? "var(--muted)"}` }, "▣"),
+                h("span", { class: "ft" }, cd.title ?? "—"), h("code", {}, `C-${cd.n}`),
                 h("span", { class: "fd" }, cd.column ?? "", cd.column && cd.state ? " · " : "",
                     cd.state ? h("span", { class: `cst${cd.state === "done" ? " done" : ""}` }, cardStateText(cd)) : null,
                     cu ? h("a", { class: "klnk", href: cu, target: "_blank", rel: "noopener noreferrer" }, T("in Kaiten")) : null))));

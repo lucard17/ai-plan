@@ -7,6 +7,9 @@ const LISTS_CSS = `
 .pg .hang table{border-collapse:collapse;width:100%} .pg .hang td{border-top:1px solid var(--line);padding:7px 10px;vertical-align:top}
 .pg .hang td.p{color:var(--muted);white-space:nowrap;width:1%} .pg .hang td.w{color:var(--soft);white-space:nowrap;width:1%;max-width:14em;overflow:hidden;text-overflow:ellipsis} .pg .hang td.w.none{color:var(--faint)} .pg .hang td.d{color:var(--muted);white-space:nowrap;width:1%}
 .pg .hang .why{color:var(--soft)} .pg .hang .note{color:var(--muted);font-size:12.5px;margin-top:3px} .pg .hang a{color:color-mix(in oklab, #93c5fd 70%, var(--text))}
+/* an id under the title of a table row ("For me"): the key as a small monospace line, like the side rail */
+.pg .hang td .kid{display:block;margin-top:2px} .pg .hang td .kid a{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--faint);text-decoration:none}
+.pg .hang td .kid a:hover{color:var(--hi);text-decoration:underline}
 .pg .tip a,.pg .hang a{text-decoration:none}
 .pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px}
 .pg .hang h3{scroll-margin-top:8px} .pg .hang .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text));font-size:12.5px;margin-top:3px}
@@ -78,9 +81,10 @@ const LISTS_CSS = `
 .pg .qc.gc .greached{color:color-mix(in oklab, #4ade80 70%, var(--text));font-weight:600}
 .pg .qc.gc .gbar{display:block;width:100%;max-width:260px;height:4px;margin:2px 0} .pg .gbar .gbg{fill:var(--line2)} .pg .gbar .gfg{fill:#f59e0b}
 .pg .qc.gc .gspark{display:block;width:100%;max-width:260px;height:24px;margin-top:2px} .pg .gspark polyline{fill:none;stroke:#f59e0b;stroke-width:1.5;vector-effect:non-scaling-stroke}
-/* goal units: the "remaining" list — key as code, "no stage" highlighted (like overdue — red);
+/* goal units: the "remaining" list — the title on the first line, the key as code on the second under it, "no stage" highlighted (like overdue — red);
    "shift over a day" — a line with the number of moves, keys — in details */
 .pg .qc.gc .gu{margin-left:12px} .pg .qc.gc .gu code{color:var(--soft)} .pg .qc.gc .gunone{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600;font-style:italic}
+.pg .qc.gc .guk{display:block;margin-top:1px}
 .pg .qc.gc .gsh{color:var(--soft)} .pg .qc.gc .gsh b{color:color-mix(in oklab, #f59e0b 70%, var(--text))}
 `;
 
@@ -208,8 +212,9 @@ export function renderDone(container, view, state = {}) {
         return h("button", { class: `fold${on ? " on" : ""}`, "data-fold": id, title: on ? T("fold log entries") : T("show log entries"), onclick: () => { open.has(id) ? open.delete(id) : open.add(id); renderDone(container, view, state); } }, `${on ? "−" : "+"}${n}${T(" log entries")}`); };
     const logRows = (id, ls) => (anyOpen || open.has(id) ? ls.slice().sort((a, b) => b.at.localeCompare(a.at) || lnum(b.id) - lnum(a.id)).map((r) => h("tr", { class: "sub" },
         h("td", { class: "d" }, fmtS(r.at)),
-        h("td", {}, mdInline(r.title, view), r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))),
-        h("td", { class: "p" }, h("code", {}, r.id), " ", copyBtn("⧉", r.id)))) : []);
+        // the entry's title first, its id (L-n) with the copy button — on the line below; the third cell is gone, the id column stays with the milestone rows
+        h("td", {}, mdInline(r.title, view), h("div", { class: "note" }, h("code", {}, r.id), " ", copyBtn("⧉", r.id)),
+            r.mr.length ? h("div", { class: "note" }, ...r.mr.flatMap((m, n) => (n ? [", ", mrA(m)] : [mrA(m)]))) : null, h("div", {}, author(r))))) : []);
     for (const [pl, g] of [...groups.entries()].sort((a, b) => b[1].last.localeCompare(a[1].last))) {
         const nMs = [...g.items.values()].filter((x) => x.ms).length, nLog = [...g.items.values()].reduce((a, x) => a + x.logs.length, 0) + g.loose.length;
         box.append(h("h3", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(pl)}`, style: "color:inherit" }, g.title), h("small", {}, `${pl}${T(" · milestones ")}${nMs}${T(" · log entries ")}${nLog}`)));
@@ -464,11 +469,13 @@ function qCards(view, state, rerender, panel, tab) {
                 h("div", { class: "qm" }, who(a.author)));
         };
         const el = h("article", { class: `qc ${st}`, id: qAnchor(r), "data-q": r.id },
+            // the question text first (the card's title), the id row — Q-n with the copy button, the plan, the age, the asker — on the line below it
+            mdNode(r.text, view),
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
                 st === "open" ? h("span", { class: "age", title: `${T("asked ")}${fmtS(r.at)}` }, `${T("hanging ")}${wait}${T(" d · since ")}${fmtS(r.at)}`) : h("span", {}, `${T("asked ")}${fmtS(r.at)}`),
                 st === "open" && r.total > 1 ? h("span", { class: "qprogress" }, `${T("answered ")}${r.answered}${T(" of ")}${r.total}`) : null,
                 h("span", {}, T("asked by "), who(r.asker)), h("span", { class: "to" }, `→ ${toLabel(r.to)}`), r.migrated ? h("span", { title: T("created from review before questions existed") }, T("from review")) : null),
-            mdNode(r.text, view), null);
+            null);
         el.querySelector(".desc")?.classList.add("qt");
         if (detailed) {
             for (const p of r.parts ?? []) {
@@ -702,9 +709,10 @@ export function renderPilots(container, view, state = {}) {
         const paused = r.state === "open" && !!r.paused, lt = r.state === "open" && !paused && pilotStatus(r).k === "late";
         const can = writer ? r.can ?? {} : {};
         const el = h("article", { class: `qc pc ${r.state}${lt ? " late" : ""}${paused ? " paused" : ""}`, id: pAnchor(r), "data-p": r.id },
+            // the title first, the id row — P-n with the copy button, the plan, since, the opener, the state — on the line below it
+            h("div", { class: "qt" }, mdInline(r.title, view)),
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
-                h("span", {}, `${T("since ")}${pilotNextText(r.since)}`), h("span", {}, T("opened by "), who(r.opener)), h("span", { class: "to" }, pilotBadge(r))),
-            h("div", { class: "qt" }, mdInline(r.title, view)));
+                h("span", {}, `${T("since ")}${pilotNextText(r.since)}`), h("span", {}, T("opened by "), who(r.opener)), h("span", { class: "to" }, pilotBadge(r))));
         el.append(h("div", { class: "qm" }, h("b", {}, T("stage: ")), r.item.removed ? h("code", { title: T("stage removed") }, r.item.id)
             : h("a", { href: stageHref(view, r.plan, encodeURIComponent(r.item.key)), title: r.item.title ?? r.item.id, onclick: panel ? panelClick(panel, r.plan, r.item.key) : null }, r.item.id), r.item.title ? ` — ${r.item.title}` : null));
         if (r.where) el.append(h("div", { class: "qm" }, h("b", {}, T("where: ")), mdInline(r.where, view)));
@@ -937,12 +945,13 @@ export function renderGoals(container, view, state = {}) {
         const can = writer ? r.can ?? {} : {};
         const last = r.points.length ? r.points[r.points.length - 1] : null;
         const el = h("article", { class: `qc gc ${r.state}`, id: gAnchor(r), "data-g": r.id },
+            // the title first, the id row — G-n with the copy button, created, the owner, the state — on the line below it
+            r.title ? h("div", { class: "qt" }, r.title) : null,
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id),
                 h("span", {}, `${T("created ")}${gDm(r.at)}`), h("span", {}, T("owner "), who(r.owner)),
                 // goal states: the state chip in the header; for a set goal — if the last measurement already got to the goal, a hint to mark it
                 h("span", { class: "to" }, r.state === "reached" || r.state === "paused" || r.state === "cancelled" ? h("span", { class: `gstate gs-${r.state}` }, `${GS[r.state]} ${gDm(r.stateAt?.at)}`)
                     : r.reached ? h("span", { class: "greached", title: T("the last measurement reached the goal — it can be marked reached") }, `${T("measurement reached the goal ")}${gDm(r.reached.at)}`) : null)),
-            r.title ? h("div", { class: "qt" }, r.title) : null,
             r.why ? h("div", { class: "qm" }, h("b", {}, T("why: ")), r.why) : null,
             h("div", { class: "qm" }, h("b", {}, `${r.metric}: `), h("span", { class: "gpct" }, `${gVal(r.cur, r.cur_total)}${r.unit ? ` ${r.unit}` : ""}`),
                 " · ", h("span", { class: "gpct" }, gPct(r.pct))),
@@ -961,13 +970,15 @@ export function renderGoals(container, view, state = {}) {
         if (r.units) { const u = r.units;
             el.append(h("div", { class: "qm qgu" }, h("b", {}, `${T("remaining ")}${u.done + u.todo.length}:`)));
             for (const t of u.todo) { const [plan, ...ks] = String(t.item?.id ?? "").split("/"), key = ks.join("/");
-                const row = h("div", { class: "qm gu", "data-gu": t.key }, h("code", {}, t.key), t.title ? ` — ${t.title}` : null, " · ",
-                    !t.item ? h("span", { class: "gunone" }, T("no stage"))
-                        : t.item.hidden ? h("span", { class: "miss" }, T("stage hidden (the plan is not visible to you)"))
-                        : t.item.removed ? h("code", { title: T("stage removed") }, t.item.id)
-                        : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: t.item.title ?? t.item.id, onclick: panel ? panelClick(panel, plan, key) : null }, t.item.id),
-                    t.item && !t.item.hidden && !t.item.removed && t.item.title ? ` — ${t.item.title}` : null,
-                    t.item?.status ? ` · ${STATUS[t.item.status]?.label ?? t.item.status}` : null);
+                // the titles first (the unit's, then its stage's), the ids — on the line below: the unit key, the stage link, the status
+                const row = h("div", { class: "qm gu", "data-gu": t.key },
+                    h("span", { class: "gut" }, `${t.title ?? ""}${t.item && !t.item.hidden && !t.item.removed && t.item.title ? ` — ${t.item.title}` : ""}`),
+                    h("span", { class: "guk" }, h("code", {}, t.key), " · ",
+                        !t.item ? h("span", { class: "gunone" }, T("no stage"))
+                            : t.item.hidden ? h("span", { class: "miss" }, T("stage hidden (the plan is not visible to you)"))
+                            : t.item.removed ? h("code", { title: T("stage removed") }, t.item.id)
+                            : h("a", { href: stageHref(view, plan, encodeURIComponent(key)), title: t.item.title ?? t.item.id, onclick: panel ? panelClick(panel, plan, key) : null }, t.item.id),
+                        t.item?.status ? ` · ${STATUS[t.item.status]?.label ?? t.item.status}` : null));
                 if (can.skip) { const d = det(r, `skip:${t.key}`, T("skip")), wy = field(r, `swhy:${t.key}`, "input", { placeholder: T("why you skip it (required)") });
                     d.append(h("div", { class: "qx" }, T("reason"), wy, btn(r, `skip:${t.key}`, T("Skip"), () => {
                         if (!need(r, T("skip — reason"), wy.value)) return;
@@ -975,11 +986,13 @@ export function renderGoals(container, view, state = {}) {
                     row.append(d); }
                 el.append(row); }
             if (u.doneList.length) { const d = h("details", { class: "qmore", "data-op": "done-list" }, h("summary", {}, `${T("done ")}${u.doneList.length}`));
-                for (const x of u.doneList) d.append(h("div", { class: "qm gu gdone", "data-gud": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null));
+                for (const x of u.doneList) d.append(h("div", { class: "qm gu gdone", "data-gud": x.key },
+                    x.title ? h("span", { class: "gut" }, x.title) : null, h("span", { class: "guk" }, h("code", {}, x.key))));
                 el.append(d); }
             if (u.skipped.length) { const d = h("details", { class: "qmore", "data-op": "skipped" }, h("summary", {}, `${T("skipped ")}${u.skipped.length}`));
-                for (const x of u.skipped) { const row = h("div", { class: "qm gu gskip", "data-gus": x.key }, h("code", {}, x.key), x.title ? ` — ${x.title}` : null,
-                    ` — «${x.why ?? T("no reason")}${T("» · skipped ")}${gDm(x.at)}`);
+                for (const x of u.skipped) { const row = h("div", { class: "qm gu gskip", "data-gus": x.key },
+                    x.title ? h("span", { class: "gut" }, x.title) : null,
+                    h("span", { class: "guk" }, h("code", {}, x.key), ` — «${x.why ?? T("no reason")}${T("» · skipped ")}${gDm(x.at)}`));
                     if (can.skip) row.append(btn(r, `unskip:${x.key}`, T("Restore"), () => act(r, "unskip", { key: x.key })));
                     d.append(row); }
                 el.append(d); }

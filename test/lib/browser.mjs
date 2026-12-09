@@ -1509,7 +1509,14 @@ try {
         await go("/all"); await evalJs("localStorage.clear()"); await go("/all");
         let s = await look();
         s.btn === "collapse" && s.btnText === "plans only" && s.rows > 0 && !s.collapse && [pa, pb, pc].every((p) => s.grp[p]?.tw === "▾") ? ok(`${P} expanded by default — "plans only", ${s.rows} stage rows, no ?collapse`) : bad(`${P} default — ${JSON.stringify(s)}`);
-        new RegExp(`^\\d\\d\\.\\d\\d – \\d\\d\\.\\d\\d · \\+${slip} wd$`).test(s.grp[pa]?.gd ?? "") ? ok(`${P} the group row shows the plan's dates — "${s.grp[pa].gd}"`) : bad(`${P} group row dates — ${JSON.stringify(s.grp[pa])}`);
+        new RegExp(`^${pa} · \\d\\d\\.\\d\\d – \\d\\d\\.\\d\\d · \\+${slip} wd$`).test(s.grp[pa]?.gd ?? "") ? ok(`${P} the group row shows the plan's key and dates — "${s.grp[pa].gd}"`) : bad(`${P} group row dates — ${JSON.stringify(s.grp[pa])}`);
+        // title first, id second: in a stage row and in a plan group row the title element comes before the key element
+        const ord = await evalJs(`(() => { const before = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+            const row = document.querySelector('.labels .lrow[data-key] .t'), grp = document.querySelector('.labels .lgroup .t');
+            return { row: before(row?.querySelector('.tx'), row?.querySelector('.k')), rowKey: row?.querySelector('.k')?.textContent ?? null,
+                grp: before(grp?.querySelector('.tt'), grp?.querySelector('.k')), grpKey: grp?.querySelector('.k')?.textContent ?? null }; })()`);
+        ord.row ? ok(`${P} title first, id second — a stage row (key "${ord.rowKey}" under the title)`) : bad(`${P} stage row title/key order — ${JSON.stringify(ord)}`);
+        ord.grp ? ok(`${P} title first, id second — a plan group row (key "${ord.grpKey}" under the title, with the dates)`) : bad(`${P} group row title/key order — ${JSON.stringify(ord)}`);
         let t = await hover(pa);
         const title = view.groups.find((g) => g.key === pa)?.title;
         t && t.shown && t.b === title && t.text.includes(pa) && t.text.includes(want.planned) && t.text.includes(want.forecast) ? ok(`${P} expanded: hovering the plan's bar — the tooltip with "${want.planned}" and "${want.forecast}"`) : bad(`${P} expanded tooltip — ${JSON.stringify({ t, want })}`);
@@ -2284,6 +2291,12 @@ try {
         else Object.keys(c0).join() === "backlog,doing,done" && c0.backlog === "K-1,K-3" && c0.doing === "K-2" && !c0.done && k1.late && k1.labels === "bug,ui" && k1.text.includes("💬 1")
             && k1.text.includes("<img src=x onerror=window.__xss=2>") && k1.h1.includes("<img") && !k1.imgs && k1.wip === "1/1"
             ? ok(`${P} columns in order, cards by rank, overdue, labels, comment count, WIP "1/1"; harmful titles are text`) : bad(`${P} the board — ${JSON.stringify({ c0, k1 })} ${errors[0] ?? ""}`);
+        if (!shell) {
+            // title first, id second: on a card tile the title comes before the card id, and the id is on its own line under the title
+            const ord = await evalJs(`(() => { const el = ${D}.querySelector('.kc[data-k="K-1"]'); const t = el?.querySelector('.kt'), k = el?.querySelector('.kid code');
+                return { before: !!(t && k && (t.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING)), kt: t?.textContent ?? null, kid: k?.textContent ?? null }; })()`);
+            ord.before && ord.kid === "K-1" ? ok(`${P} card tile — the title "${ord.kt}" comes before the card id "${ord.kid}" on its own line`) : bad(`${P} tile title/id order — ${JSON.stringify(ord)}`);
+        }
         if (shell) {
             const out = await evalJs(`[...${D}.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')).filter((x) => !x.startsWith('/api/tools/plan/ui'))`);
             !out.length ? ok(`${P} the page's links are under the prefix`) : bad(`${P} links outside the prefix — ${out.join(" ")}`);

@@ -687,6 +687,8 @@ body.plan-drag{cursor:col-resize;user-select:none}
 .pg .aboutbox .psb{margin:6px 0} .pg .aboutbox .psb .fh,.pg .aboutbox .psb > summary{color:var(--muted);font-size:12.5px;margin-bottom:2px;cursor:default} .pg .aboutbox .psb > summary{cursor:pointer}
 .pg .aboutbox .psr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:2px 0;font-size:13px}
 .pg .aboutbox .psr .mk{flex:0 0 14px;text-align:center;color:var(--muted)} .pg .aboutbox .psr .mk.q{color:var(--warn)} .pg .aboutbox .psr .pst{padding:0 6px 0 5px;font-size:11px;line-height:15px}
+/* pilot/question rows of the program state: the title on the first line, the id (P-n / Q-n) on the second under it */
+.pg .aboutbox .psr a.pt2{display:flex;flex-direction:column;align-items:flex-start;min-width:0} .pg .aboutbox .psr a.pt2 code{font-size:11px}
 .pg .aboutbox .psr .d{color:var(--muted);font-size:12px} .pg .aboutbox .psr .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
 .pg .aboutbox .psr .nwc{flex:1 0 100%;padding-left:22px;color:var(--soft);font-size:12.5px} .pg .aboutbox .psb .more{color:var(--muted);font-size:12px;padding-left:22px}
 .pg .ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:10px;white-space:nowrap;font-size:12.5px;color:var(--muted);min-height:28px}
