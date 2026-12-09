@@ -790,7 +790,7 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
     return (req, res) => handle(req, res).catch((e) => {
         if (e?.status === 413) { send(res, 413, ""); req.destroy(); return; }
         if (e instanceof PlanError && STATUS[e.code]) return send(res, STATUS[e.code], errorBody(e));
-        console.error(`aiplan serve: ${req.method} ${String(req.url).split("?")[0].slice(0, 200)}: ${e?.stack ?? e}`);
+        console.error(`aiplan serve: ${req.method} ${String(req.url).split("?")[0].replace(/\/s\/[A-Za-z0-9_-]{43}/g, "/s/<token>").replace(/\/share\/[^/]+/g, "/share/<token>").slice(0, 200)}: ${e?.stack ?? e}`);
         json(res, 500, { error: { code: "internal", message: "internal service error" } });
     });
 }

@@ -4540,6 +4540,9 @@ function closeOrReopen(s, ctx, cmd, name, { why, force = false, at } = {}) {
         if (oq.length && !force) fail("conflict", `plan ${name} not closed: open questions:\n${oq.map((q) => `  ${q.id}  waits for ${q.to.owner ? "the plan owner" : q.to.key}  ${q.text.split("\n")[0].slice(0, 100)}`).join("\n")}\nanswer (aiplan answer) or withdraw (aiplan drop-question --why); to close anyway: --force`);
     } else if (!c) fail("conflict", `plan ${name} is not closed`);
     insertClose(s.db, name, { at: at ?? todayTz(), ev: cmd, why: String(why), forced }, authorOf(ctx));
+    // closing a draft revokes its share links for good: a later reopen does not bring an old link back
+    const pr = cmd === "close" ? planRow(s, name) : null;
+    if (pr?.draft_of && pr.uid) s.db.prepare("update draft_shares set revoked_at = ? where plan_uid = ? and revoked_at is null").run(nowIso(), pr.uid);
     return { name, closed: cmd === "close", forced };
 }
 export const closePlan = (s, ctx, name, opts) => tx(s.db, () => closeOrReopen(s, ctx, "close", name, opts));
@@ -4683,7 +4686,7 @@ export const dropDraft = (s, ctx, d) => ({ ...closeDraft(s, ctx, d, "discarded")
 // else: there is no anonymous access, and without the link the draft stays invisible (lists, routes /api/plans/<draft>/… — all as before).
 // The token is 32 random bytes in base64url, the base keeps only its sha256 (draft_shares, 005). One active link per draft: a new one revokes
 // the previous one. The link lives SHARE_DAYS days (1…SHARE_DAYS_MAX), expired, revoked or of a closed draft (applied, dropped) is 404.
-// Only the draft's owner shares and revokes; for anyone else the draft does not exist (404, as for other draft operations). Server only: a local
+// Only the draft's author (its primary owner, not a co-owner) shares and revokes; for anyone else the draft does not exist (404, as for other draft operations). Server only: a local
 // base has no accounts to show the link to (no actor — refused).
 export const SHARE_DAYS = 14, SHARE_DAYS_MAX = 90;
 const shareHash = (t) => createHash("sha256").update(String(t)).digest("hex");
@@ -4692,7 +4695,7 @@ const activeShare = (s, planUid, now = nowIso()) => s.db.prepare("select id, uid
 function ownDraftRow(s, ctx, d, what) {
     if (!ctx.actor) fail("bad_request", `${what}: a share link needs the server (PLAN_URL): a local base has no accounts to show the draft to`);
     const r = typeof d === "string" ? planRow(s, d) : null;
-    if (!r || !r.draft_of || !planNames(s, ctx).includes(d) || !ownsPlan(r, ctx.actor)) fail("not_found", `no draft ${String(d).slice(0, 80)}`);
+    if (!r || !r.draft_of || !planNames(s, ctx).includes(d) || String(r.owner_user_id ?? "") !== String(ctx.actor.id)) fail("not_found", `no draft ${String(d).slice(0, 80)}`);
     return r;
 }
 function shareDraftTx(s, ctx, d, { days = SHARE_DAYS } = {}) {

@@ -3940,6 +3940,14 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     C.dropDraft(k, own, d);
     assert.throws(() => C.sharedView(k, rd, sh4.token), code("not_found"), "share: a dropped draft's link is 404");
     assert.throws(() => C.shareDraft(k, own, d), code("conflict"), "share: a closed draft is not shared");
+    // closing revokes for good: reopening the draft does not bring the old link back
+    C.reopenPlan(k, own, d, { why: "back" });
+    assert.throws(() => C.sharedView(k, rd, sh4.token), code("not_found"), "share: a reopened draft's old link stays 404");
+    const sh5 = C.shareDraft(k, own, d);
+    C.closePlan(k, own, d, { why: "plain close", force: true });
+    C.reopenPlan(k, own, d, { why: "back again" });
+    assert.throws(() => C.sharedView(k, rd, sh5.token), code("not_found"), "share: a plain close revokes too");
+    C.dropDraft(k, own, d);
 
     // the service: /api/share/<token> for anyone logged in, nothing for the anonymous; the share routes are the owner's; the draft's routes stay 404
     const d2 = C.createDraft(k, own, "src").name;
