@@ -442,6 +442,28 @@ expect "kcard move: wip"      "over WIP" "$P" kcard move K-1 doing
 expect "board col rm: held"  "holds" "$P" board col rm dept/sprint doing
 expect "kcard archive"        "card K-1 archived" "$P" kcard archive K-1
 expect "board ls"            "root/dept/sprint" "$P" board ls
+# external references (ext_refs), on their own base — the boards above belong to the gateway checks further down: --ref on
+# init/add/kcard add — a retry returns the existing object and says so; ref / ref add / ref ls
+RF() { PLAN_DB="$(newdb rf)" "$P" "$@"; }
+RF space add dept "Dept" >/dev/null
+RF board add dept/sprint "Sprint" --cols "Backlog,Doing,Done" >/dev/null
+expect "init --ref"               "plan refp created" RF init refp "Referenced" --ref mm-post:101
+expect "init --ref: retry"        "plan refp already exists (ref mm-post:101)" RF init refq "Other" --ref mm-post:101
+RF plans | grep -q "^refq " && bad "init --ref: a retry made a second plan" || ok "init --ref: plans shows one plan"
+RF track TR "Track" --plan refp >/dev/null
+expect "add --ref"                "added refp/s1" RF add s1 TR "Stage" 1 --plan refp --ref mm-post:201
+expect "add --ref: retry"         "stage refp/s1 already exists (ref mm-post:201)" RF add s9 TR "Other" 2 --plan refp --ref mm-post:201
+expect "kcard add --ref"          "added to root/dept/sprint [local]" RF kcard add dept/sprint "Ref card" --ref gitlab-issue:77
+expect "kcard add --ref: retry"   "already exists on root/dept/sprint (ref gitlab-issue:77)" RF kcard add dept/sprint "Other" --ref gitlab-issue:77
+expect "ref: the plan"            "mm-post:101 → plan refp" RF ref mm-post:101
+expect "ref: the stage"           "mm-post:201 → stage refp/s1" RF ref mm-post:201
+expect "ref add"                  "attached to a plan" RF ref add refp jira:5
+expect "ref add: the same again"  "already refers to a plan" RF ref add refp jira:5
+expect "ref ls: the count"        "2 references" RF ref ls refp
+expect "ref ls: the rows"         "jira:5" RF ref ls refp
+expect "ref ls: a stage"          "mm-post:201" RF ref ls refp/s1
+expect "ref: a bad reference"     "is lowercase letters" RF ref "MM:1"
+expect "ref of another type: conflict" "already refers to a plan" RF kcard add dept/sprint "X" --ref mm-post:101
 # the "Boards" page on the loopback serve (its own base): columns, ranks, WIP, overdue, labels; Alt+arrows and drag and drop, "+", the card panel,
 # filters; harmful text in titles and a comment stays text (lib/browser.mjs boards)
 if [ "$have_browser" = 1 ]; then

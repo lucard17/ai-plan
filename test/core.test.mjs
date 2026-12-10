@@ -4077,6 +4077,20 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => k.db.prepare("update ext_refs set ext_id = '9' where uid = ?").run(row.uid), /append-only/, "ext refs: update is refused");
     assert.throws(() => k.db.prepare("delete from ext_refs where uid = ?").run(row.uid), /append-only/, "ext refs: delete is refused");
     assert.throws(() => k.db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at) values ('dup', 'mm-post', '123', 'plan', 'x', '2026-01-01')").run(), /unique|duplicate/i, "ext refs: one external id points to at most one target");
+    // export and sync carry the references of the plan and its stages (a card's reference goes with the board, if one exists)
+    const ex = ER.exportPlan(k, own, "erp", { logs: true });
+    assert.deepEqual(ex.refs.map((r) => [r.kind, r.ext_id, r.type]), [["mm-post", "123", "plan"], ["mm-post", "st-1", "stage"], ["jira", "1", "plan"], ["jira", "3", "stage"]],
+        "ext refs: the export carries the plan's and its stages' references, a removed stage stays referenced");
+    assert.ok(ex.refs.every((r) => r.uid === rowsOf(r.kind, r.ext_id)[0].target_uid && typeof r.recorded_at === "string"), "ext refs: an export reference is { kind, ext_id, type, uid, recorded_at }");
+    // sync: the rows after the cursor x, the cursor follows the last reference id of the plan
+    const sy = ER.syncPlan(k, own, "erp", {});
+    assert.deepEqual(sy.refs.map((r) => r.ext_id), ["123", "st-1", "1", "3"], "ext refs: sync carries the references of the plan");
+    assert.equal(sy.cursor.x, sy.max.x, "ext refs: the sync cursor is the last reference id");
+    assert.deepEqual(ER.syncPlan(k, own, "erp", { x: sy.cursor.x }).refs, [], "ext refs: sync after the cursor — no rows");
+    ER.refAdd(k, own, "erp", "jira:9");
+    const sy2 = ER.syncPlan(k, own, "erp", { x: sy.cursor.x });
+    assert.deepEqual(sy2.refs.map((r) => [r.kind, r.ext_id, r.type]), [["jira", "9", "plan"]], "ext refs: sync after the cursor — only the new row");
+    assert.equal(sy2.cursor.x, sy2.max.x, "ext refs: the cursor follows");
     k.db.close();
 }
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run

@@ -19,6 +19,11 @@
 //                                                       read and in serve once a minute; writes go to the server; without arguments — the list
 //   aiplan owner ls <plan> · owner add|rm <plan> <person> --why "…"   co-owners of a plan (full rights of the owner; the plan owner, a co-owner or admin grant them)
 //   aiplan board ls|show|add|set|col …  ·  kcard add|show|set|move|comment|archive|restore   boards with their own columns and K-<n> cards (filters, search, WIP; a board is <space>/<key>)
+//   aiplan ref <kind>:<ext_id> · ref add <target> <kind>:<ext_id> · ref ls <target>   external references: (kind, ext_id) → a plan,
+//                                                       a stage or a card (a target: <plan>, <plan>/<key> or K-<n>); --ref on init,
+//                                                       add and kcard add creates the object with a reference — a retry returns the
+//                                                       existing one; one external id points to one target, forever (a removed target
+//                                                       stays referenced; export and sync carry the references)
 //   aiplan space ls|show|add|grant|revoke|close|open|rename|move|rm …   the tree of spaces above plans (roles reader < DEV < PM < writer < admin; a closed space is seen by those with a role)
 //   aiplan move <plan> <space> --why "…"               move a plan to a space (PM in both, or the plan owner with DEV in the target) · init … --space <addr>
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
@@ -38,14 +43,16 @@
 //                                                      --all-agents — everything; --agent K — only agent K's stages; --own — only the session agent's stages; --plain — the same selection, output as lines for a hook
 //                                                      hanging across all plans: waits for a decision, waits for something external, deployed without closing, stale, late.
 //                                                      --plain — lines "plan/key<TAB>kind<TAB>date<TAB>title" for hooks and scripts
-//   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
+//   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A] [--ref <kind>:<ext_id>]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
 //                                                       --inbox — an "outside programs" plan (a log entry without a stage and without a mark — only in it)
+//                                                       --ref — with an external reference: a retry of the same reference returns the plan it already points at
 //   aiplan track <key> "<title>" [--color #hex] [--agent A|-]   a track (exists — rename/recolor); aiplan track <key> --rm — delete an empty one
 //   aiplan set-plan --agent A|-                         the plan's agent. The agent (--agent of init, set-plan, track, add, set) — whose hands do the
 //                                                       work: a short name — an agent of your account (created), <account>.<name> — an existing
 //                                                       agent; "-" — remove. The most specific one applies: stage → track → plan; none — the agent
 //                                                       of the last start. The assignee (--who) is a person, the agent is separate
-//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--unplanned --why "…" [--from S]]
+//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--ref <kind>:<ext_id>] [--unplanned --why "…" [--from S]]
+//                                                       --ref — with an external reference: a retry of the same reference returns the stage it already points at
 //                                                       --card — in the same step link the stage to a Kaiten card (aiplan card link; the card
 //                                                       is created and linked, the stage is its first stage)
 //                                                       --unplanned — the stage is unplanned (only by hand; visible in ls, on the Gantt and in the report): --why no
@@ -425,6 +432,11 @@ const REST = {
     cardMove: (r, b) => ["POST", `/api/kcards/${enc(r)}/move`, noNull(b)],
     cardComment: (r, text) => ["POST", `/api/kcards/${enc(r)}/comment`, { text }],
     cardArchive: (r, b) => ["POST", `/api/kcards/${enc(r)}/archive`, noNull(b)],
+    // external references (ext_refs) — the names match the core's exports (executor local): a reference is <kind>:<ext_id>,
+    // a target is <plan>, <plan>/<key> or K-<n>; the meaning and the rights are the core's (refFind, refList, refAdd)
+    refFind: (ref) => ["GET", `/api/refs${qs({ ref })}`],
+    refList: (target) => ["GET", `/api/refs/ls${qs({ target })}`],
+    refAdd: (target, ref) => ["POST", "/api/refs", { target, ref }],
     spaceList: () => ["GET", "/api/spaces"],
     spaceShow: (a) => ["GET", `/api/spaces/show${qs({ space: a })}`],
     spaceAdd: (b) => ["POST", "/api/spaces", noNull(b)],
@@ -601,6 +613,9 @@ const AGENT_FROM = { item: "stage", track: "track", plan: "plan", start: "last s
 const agentTag = (a) => (a ? ` · agent ${a.key}${a.silent_since ? ` (silent since ${a.silent_since.slice(0, 10)})` : ""}` : "");
 // --agent <name>|- (remove) → the field value: a name or null; no flag — undefined
 const agentFlag = (c) => (flags.agent === undefined ? undefined : flags.agent === true ? die(`${c} --agent <agent name>|- (remove)`) : flags.agent === "-" ? null : String(flags.agent));
+// --ref <kind>:<ext_id> (init, add, kcard add): an external reference for the created object — a retry of the same reference
+// returns the existing one (the core answers with existed: true, the line says so); null — no flag
+const refFlag = (c) => (flags.ref === undefined ? null : flags.ref === true ? die(`${c} --ref <kind>:<ext_id>`) : String(flags.ref));
 // where the plan is. Without PLAN_URL — local (as before: the core will say "no plan"), but a published copy is written only to the server.
 // With PLAN_URL — routeOf by the local row and the server's list: found locally — the list from the cache (60 s) or a live request with a short
 // timeout; the server did not answer / is not configured — local, one warning per cache window (the ambiguity is not checked). Not found
@@ -820,7 +835,7 @@ if (cmd === "plans") {
 }
 if (cmd === "init") {
     const [name, title] = pos;
-    if (!name || !title) die('init <name> "<title>" [--milestone K] [--baseline D] [--shared]');
+    if (!name || !title) die('init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--ref <kind>:<ext_id>]');
     const place = flags.shared ? "remote" : "local";
     // ambiguity is caught at creation: a name taken in the other place is not created
     if (place === "local" && !LOCAL) die(NO_LOCAL);
@@ -833,10 +848,12 @@ if (cmd === "init") {
         if (names?.includes(name)) throw new PlanError("conflict", `plan ${name} already exists on the server — a local one with the same name would make the name ambiguous`);
     }
     const agent = agentFlag("init");
+    const refArg = refFlag("init");
     if (flags.goal !== undefined) die(`init --goal: the plan's milestone — --milestone ${flags.goal}`);
-    await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, ...(flags.space && flags.space !== true ? { space: String(flags.space) } : {}), baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}) });
-    if (place === "remote") remote.rememberName(name);
-    console.log(place === "local" ? `plan ${name} created (${core.dbLabel(DB_PATH)})` : `plan ${name} created [server] (${URL_})`);
+    const r = await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, ...(flags.space && flags.space !== true ? { space: String(flags.space) } : {}), baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}), ...(refArg ? { ref: refArg } : {}) });
+    if (place === "remote") remote.rememberName(r.name);
+    // --ref: a retry of the same reference returns the plan it already points at (the arguments of the retry are ignored)
+    console.log(r.existed ? `plan ${r.name} already exists (ref ${refArg})` : place === "local" ? `plan ${r.name} created (${core.dbLabel(DB_PATH)})` : `plan ${r.name} created [server] (${URL_})`);
     process.exit(0);
 }
 // journal records on a move (publish, import): only the fields of the transfer form — base rows carry id, plan, recorded_at and other service fields,
@@ -884,6 +901,9 @@ if (cmd === "import") {
     // the strict schema rejects them, in struct the core does not see them); empty — like an old file: the body without these fields
     const cards = Array.isArray(src.cards) ? src.cards : [], clinks = Array.isArray(src.item_cards) ? src.item_cards : [];
     delete src.cards; delete src.item_cards;
+    // external references are not part of the file import: the transfer form has no place for them (the plan structure's strict
+    // schema refuses them, like the journals above); a mirror carries them by sync. The key is dropped from the structure
+    delete src.refs;
     // --events — the old input (jsonl); it adds up with the file's events, a repeated uid between the inputs — refusal with the record's name
     const evs = [...fileEvs, ...(flags.events ? readFileSync(flags.events, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])];
     const evSeen = new Set();
@@ -2309,7 +2329,7 @@ if (cmd === "board" || cmd === "kcard") {
     const clr = (k) => { const v = str(k); return v === undefined ? undefined : v === "-" ? null : v; };
     const USAGE = cmd === "board"
         ? 'board ls [--archived] · show <board> [--col C] [--assignee P|me] [--label L] [--due-before D] [--overdue] [--q "text"] [--archived] [--json] · add <board> ["<title>"] [--cols "To do,Doing,Done"] · set <board> [--title T] [--archive|--restore] · col add|rename|move|wip|rm <board> …'
-        : 'kcard add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n|--before K-n] [--stage plan/key] · show K-n · set K-n [--title T] [--body T] [--assignee P] [--due D] [--labels a,b] [--add-label L] [--rm-label L] [--stage plan/key] ("-" clears) · move K-n <col> [--after K-n|--before K-n] · comment K-n "text" · archive|restore K-n';
+        : 'kcard add <board> "<title>" [--col C] [--body T] [--assignee P] [--due D] [--labels a,b] [--after K-n|--before K-n] [--stage plan/key] [--ref <kind>:<ext_id>] · show K-n · set K-n [--title T] [--body T] [--assignee P] [--due D] [--labels a,b] [--add-label L] [--rm-label L] [--stage plan/key] ("-" clears) · move K-n <col> [--after K-n|--before K-n] · comment K-n "text" · archive|restore K-n';
     const split = (addr) => { const i = String(addr).lastIndexOf("/"); return i < 0 ? { space: "root", key: addr } : { space: addr.slice(0, i), key: addr.slice(i + 1) }; };
     const show = (v) => {
         console.log(`board ${v.board} [${tag}] — ${v.title}${v.archived ? " (archived)" : ""}`);
@@ -2350,8 +2370,10 @@ if (cmd === "board" || cmd === "kcard") {
     if (!sub || !a1) die(USAGE);
     if (sub === "add") {
         if (!a2) die(USAGE);
-        const r = await X.cardAdd(a1, { title: a2, col: str("col"), body: str("body"), assignee: str("assignee"), due: str("due"), labels: str("labels") ? str("labels").split(",") : undefined, after: str("after"), before: str("before"), stage: str("stage") });
-        console.log(`card ${r.card} added to ${r.board} [${tag}] (${r.column})${r.wip_exceeded ? " ⚠️ over WIP" : ""}`); process.exit(0);
+        const refArg = str("ref");
+        const r = await X.cardAdd(a1, { title: a2, col: str("col"), body: str("body"), assignee: str("assignee"), due: str("due"), labels: str("labels") ? str("labels").split(",") : undefined, after: str("after"), before: str("before"), stage: str("stage"), ref: refArg });
+        // --ref: a retry of the same reference returns the card it already points at (the arguments of the retry are ignored)
+        console.log(r.existed ? `card ${r.card} already exists on ${r.board} (ref ${refArg})${r.wip_exceeded ? " ⚠️ over WIP" : ""}` : `card ${r.card} added to ${r.board} [${tag}] (${r.column})${r.wip_exceeded ? " ⚠️ over WIP" : ""}`); process.exit(0);
     }
     if (sub === "show") {
         const v = await X.cardShow(a1);
@@ -2447,6 +2469,49 @@ if (cmd === "owner") {
     }
     const r = await (sub === "add" ? X.ownerAdd : X.ownerRemove)(pn, { person: String(person), why: String(flags.why) });
     console.log(r.unchanged ? `${sub === "add" ? "already a co-owner" : "already not a co-owner"}: ${r.person} [${tag}] plan ${pn}` : `recorded [${tag}]: ${r.at} plan ${pn} co-owner ${r.person} ${sub === "add" ? "added" : "removed"}`);
+    process.exit(0);
+}
+// external references (ext_refs): ref <kind>:<ext_id> — the target of a reference; ref add <target> <kind>:<ext_id> — attach a
+// reference to an existing object; ref ls <target> — the references of an object. A target is <plan>, <plan>/<key> or K-<n>: a plan or
+// a stage goes where the plan is (locate, as owner), a card and a bare lookup — like boards (--local or the server)
+if (cmd === "ref") {
+    const [sub, a1, a2] = pos;
+    const USAGE = 'ref <kind>:<ext_id> — the target of a reference · ref add <target> <kind>:<ext_id> — attach a reference to an existing object · ref ls <target> — the references of an object   (a target: <plan>, <plan>/<key> or K-<n>)';
+    if (!sub || (sub === "add" && (!a1 || !a2 || pos.length > 3)) || (sub === "ls" && (!a1 || pos.length > 2))) die(USAGE);
+    // the target's address as the base knows it now (an old name resolves too) and the place it lives in
+    const route = async (addr) => {
+        if (core.KCARD_RE.test(addr)) {
+            const place = flags.local ? "local" : URL_ ? "remote" : "local";
+            if (place === "local" && !LOCAL) die(NO_LOCAL);
+            return { addr, place };
+        }
+        const i = addr.indexOf("/"), { name: pn, place } = await locate(i < 0 ? addr : addr.slice(0, i), "ref");
+        return { addr: i < 0 ? pn : `${pn}/${addr.slice(i + 1)}`, place };
+    };
+    // the target as a line: a plan with its title, a stage with its key (a removed one stays referenced), a card with its board
+    const line = (v) => (v.type === "plan" ? `plan ${v.plan}${v.title ? ` — ${v.title}` : ""}`
+        : v.type === "stage" ? `stage ${v.plan}/${v.key}${v.removed ? " (removed)" : ""}`
+        : `card ${v.card} (${v.board}${v.col ? ` · ${v.col}` : ""})`);
+    if (sub === "add" || sub === "ls") {
+        const { addr: target, place } = await route(a1), X = executor(place), tag = PLACE[place].tag;
+        if (sub === "ls") {
+            const v = await X.refList(target);
+            if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+            console.log(`${target} [${tag}] — ${v.length} reference${v.length === 1 ? "" : "s"}`);
+            for (const r of v) console.log(`  ${r.kind}:${r.ext_id}  · ${r.recorded_at} · ${qWho(r.author)}`);
+            if (!v.length) console.log("  no references");
+            process.exit(0);
+        }
+        const r = await X.refAdd(target, a2);
+        console.log(r.existed ? `ref ${r.kind}:${r.ext_id} already refers to a ${r.type} (${r.uid}) [${tag}]` : `ref ${r.kind}:${r.ext_id} attached to a ${r.type} (${r.uid}) [${tag}]`);
+        process.exit(0);
+    }
+    // a bare lookup: like boards — --local or the server (a reference is not a plan address, there is nothing to locate)
+    const place = flags.local ? "local" : URL_ ? "remote" : "local";
+    if (place === "local" && !LOCAL) die(NO_LOCAL);
+    const v = await executor(place).refFind(sub);
+    if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+    console.log(`${v.kind}:${v.ext_id} → ${line(v)} [${PLACE[place].tag}] · ${v.recorded_at} · ${qWho(v.author)}`);
     process.exit(0);
 }
 if (cmd === "park" || cmd === "unpark") {
@@ -2626,10 +2691,11 @@ switch (cmd) {
     }
     case "add": {
         const [key, track, title, dur] = pos;
-        if (!key || !track || !title || !dur) die('add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N]');
+        if (!key || !track || !title || !dur) die('add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N] [--ref <kind>:<ext_id>]');
+        const refArg = refFlag("add");
         const item = { key, track, title, dur: dur === "-" ? null : Number(dur), ...(flags.note ? { note: String(flags.note) } : {}), ...(flags.waits ? { waits: String(flags.waits).split(",") } : {}),
             ...(flags.after ? { after: flags.after } : {}), ...(flags.mr ? { mr: [flags.mr] } : {}), ...(flags.who ? { who: String(flags.who) } : {}), ...(agentFlag("add") ? { agent: agentFlag("add") } : {}),
-            ...(flags.unplanned ? { unplanned: unplannedWhy("add") } : {}), ...(flags.from && flags.from !== true ? { unplanned_from: String(flags.from) } : {}), ...orderFlags("add") };
+            ...(flags.unplanned ? { unplanned: unplannedWhy("add") } : {}), ...(flags.from && flags.from !== true ? { unplanned_from: String(flags.from) } : {}), ...orderFlags("add"), ...(refArg ? { ref: refArg } : {}) };
         // --card links in the same step: locally Kaiten is read before addItem (a refusal means no stage),
         // to the server goes the link (the server reads it); why defaults to "stage created from card <ref>"
         let cardArg = null;
@@ -2639,8 +2705,10 @@ switch (cmd) {
             cardArg = { snap: await kaiten.fetchCard(cref), why: cwhy };
         }
         const r = await X.addItem(NAME, item);
-        console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
-        if (cardArg) { const cr = await X.cardLink(NAME, key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
+        // --ref: a retry of the same reference returns the stage it already points at (a removed stage stays referenced, never re-created)
+        if (r.existed) console.log(`stage ${r.plan}/${r.key} already exists (ref ${refArg})${r.removed ? " (removed)" : ""}`);
+        else console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
+        if (cardArg) { const cr = await X.cardLink(NAME, r.key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
         break;
     }
     case "ls": {

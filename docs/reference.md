@@ -108,6 +108,29 @@ Role of the space: `reader` reads, `DEV` creates, edits, moves and comments on c
 REST: `GET /api/boards`, `GET /api/boards/view?board=&assignee=&label=&due_before=&overdue=&q=&archived=`, `POST /api/boards`, `/api/boards/set`, `/api/boards/col`,
 `POST /api/kcards`, `GET /api/kcards/K-n`, `POST /api/kcards/K-n/{set,move,comment,archive}`. Migration `004` (additive).
 
+## External references
+
+An external reference is `<kind>:<ext_id>` — an id in another system (a chat post, a repository issue, a ticket) that points at one
+target: a plan, a stage or a board card. The first `:` splits; `kind` is lowercase letters, digits and dashes (up to 32, starting with
+a letter), `ext_id` is 1…200 characters without control characters.
+
+| Command | |
+| --- | --- |
+| `ref <kind>:<ext_id>` | the target of a reference: a plan with its title, a stage with its key (a removed one stays referenced), a card with its board |
+| `ref add <target> <kind>:<ext_id>` | attach a reference to an existing object (`<plan>`, `<plan>/<key>` or `K-<n>`); the same target again — no-op |
+| `ref ls <target>` | the references of an object, in the order they were written |
+
+`--ref <kind>:<ext_id>` on `init`, `add` and `kcard add` creates the object with a reference: a retry of the same reference returns the
+object it already points at (`existed: true`; the CLI says "already exists"), the arguments of the retry are ignored.
+
+REST: `GET /api/refs?ref=<kind>:<ext_id>`, `GET /api/refs/ls?target=<target>`, `POST /api/refs` (`{target, ref}`); `ref` in the bodies
+of plan, stage and K-card creation.
+
+Semantics: one external id points to at most one target, forever — the same reference on another target type is a conflict; a reference
+of a target the actor cannot see (or that is gone) is `not_found`, the same text as a missing reference (no leak that it exists); a
+removed stage stays referenced. `export` carries the plan's and its stages' references (`refs`), `sync` carries them after the cursor
+`x`. Migration `006` (additive).
+
 ## Environment variables
 
 | Variable | Where | What |

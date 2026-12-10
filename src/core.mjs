@@ -4136,9 +4136,11 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     const fxs = exportFixes(s.db, name, { authors: true }), fixs = logs || fxs.length ? { event_fixes: fxs } : {};
     // cards: stage-card links and the cards themselves with the current snapshot, like pilots
     const cx = exportCards(s.db, name), cds = logs || cx.item_cards.length ? cx : {};
+    // external references like the others: with logs always, otherwise only when non-empty (a card's reference goes with the board, if one exists)
+    const refs = exportRefs(s.db, name), rx = logs || refs.length ? { refs } : {};
     return { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
         baselines: s.db.prepare(`select at, why, data, keymap from baselines where plan_uid = ${PU} order by id`).all(name),
-        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds };
+        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx };
 }
 // records of the three journals and baseline snapshots newer than the cursor after = { e, l, c, b } and the new cursor; people: assignees the plan
 // refers to (stages, log entries): the mirror creates missing ones. The plan comes with its own uids and removed stages (removed); records carry
@@ -4164,14 +4166,16 @@ export function syncPlan(s, ctx, name, after = {}) {
         questions: qx.questions, question_events: qx.question_events, nows: exportNows(s.db, name, { authors: true, after }), ...exportPilots(s.db, name, { authors: true, after }),
         baselines: s.db.prepare("select id, at, why, data, keymap from baselines where plan_uid = ? and id > ? order by id").all(pu, after.b ?? 0),
         event_fixes: exportFixes(s.db, name, { authors: true, after }),
+        // external references of the plan and its stages by cursor x (a card's go with the board, if one exists)
+        refs: exportRefs(s.db, name, after.x ?? 0),
         // cards: link records by cursor r, the cards of those records and snapshots by cursor s
         ...exportCards(s.db, name, { authors: true, after }),
         people: peopleList(s).filter((p) => used.has(p.key) && p.kind === "human").map(({ key, name: n, color }) => ({ key, name: n, color })),
-        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name) },
+        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name), x: extRefsMax(s.db, name) },
         cursor: { e: Math.max(after.e ?? 0, maxOf("events")), l: Math.max(after.l ?? 0, maxOf("logs")), c: Math.max(after.c ?? 0, maxOf("plan_closes")), b: Math.max(after.b ?? 0, maxOf("baselines")),
             p: Math.max(after.p ?? 0, maxOf("plan_parks")), q: Math.max(after.q ?? 0, maxOf("questions")), a: Math.max(after.a ?? 0, maxOf("question_events")), n: Math.max(after.n ?? 0, maxOf("item_now")),
             i: Math.max(after.i ?? 0, maxOf("pilots")), j: Math.max(after.j ?? 0, maxOf("pilot_events")), k: Math.max(after.k ?? 0, maxOf("pilot_marks")), f: Math.max(after.f ?? 0, maxOf("event_fixes")),
-            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s) },
+            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)) },
     };
 }
 // checking the plan structure's "uid ⇔ key" links: the link is by uid, the text address must derive from it. A mismatch (the address
@@ -4771,8 +4775,9 @@ export function sharedView(s, ctx, token) {
 // are updated. Rights are not checked here: this is a copy, the server made the decisions. The core does not write to the server.
 // mirror_actor: { id, key } of the account that created the mirror (hanging --mine without the server: its rows); mirror_lost_at: the server
 // answered 403/404: access lost, the mirror leaves the views, the copy is read only by explicit ls/show
-// r: the cursor of card link records (item_cards), s: the cursor of card snapshots (card_snaps)
-const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0 };
+// r: the cursor of card link records (item_cards), s: the cursor of card snapshots (card_snaps),
+// x: the cursor of external references (ext_refs) of this plan's targets
+const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0, x: 0 };
 export const mirrorCursor = (row) => { try { return { ...CURSOR0, ...JSON.parse(row?.mirror_cursor ?? "{}") }; } catch { return { ...CURSOR0 }; } };
 export const mirrorActor = (row) => { try { const a = JSON.parse(row?.mirror_actor ?? "null"); return a && isStr(a.key) ? { id: a.id == null ? null : String(a.id), key: a.key } : null; } catch { return null; } };
 // mirrors (rows with mirror_of), with url only that one; lost: false excludes those that lost access
@@ -7223,6 +7228,17 @@ export function refList(s, ctx, target) {
     return s.db.prepare("select kind, ext_id, recorded_at, actor_user_id, via, actor_agent from ext_refs where target_uid = ? order by id").all(t.uid)
         .map((r) => ({ kind: r.kind, ext_id: r.ext_id, recorded_at: r.recorded_at, author: authors(s).of(r) }));
 }
+// the plan's and its stages' references for export and sync: { kind, ext_id, type, uid, recorded_at }, in the order they were written.
+// A card's reference goes with the board export if one exists, otherwise only through ref; after — the cursor (id), export passes 0 (all)
+function exportRefs(db, name, after = 0) {
+    return db.prepare(`select kind, ext_id, target_type, target_uid, recorded_at from ext_refs
+        where id > ? and target_type in ('plan', 'stage') and target_uid in (select uid from plans where name = ? union all select uid from items where plan = ?)
+        order by id`).all(after, name, name)
+        .map((r) => ({ kind: r.kind, ext_id: r.ext_id, type: r.target_type, uid: r.target_uid, recorded_at: r.recorded_at }));
+}
+// the plan's reference cursor (sync's max/cursor x): the id of the last reference of the plan or of its stages
+const extRefsMax = (db, name) => db.prepare(`select coalesce(max(id), 0) m from ext_refs
+    where target_type in ('plan', 'stage') and target_uid in (select uid from plans where name = ? union all select uid from items where plan = ?)`).get(name, name).m;
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
 // The core does not call Kaiten: the caller brings the snapshot (the CLI via kaiten.mjs with ITS OWN key, the REST route in the body, Kaiten by webhook),

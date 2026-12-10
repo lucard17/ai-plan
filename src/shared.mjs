@@ -207,7 +207,8 @@ const B = {
         "questions?": V.arr(QUESTION, 10_000), "question_events?": V.arr(QEVENT, 10_000), "nows?": V.arr(NOWREC, 100_000),
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
         "cards?": V.arr(CARD_REC, 100_000), "item_cards?": V.arr(CLINK_REC, 100_000) }),
-    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key, "space?": V.text }),
+    // ref: an external reference <kind>:<ext_id> for the created object (a retry of the same reference returns the existing one, core)
+    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key, "space?": V.text, "ref?": V.text }),
     import: V.obj({ name: V.name, plan: PLAN, "events?": V.arr(EVENT, 100_000), "logs?": V.arr(LOG, 100_000), "baselines?": V.arr(BASELINE, 10_000), "closes?": V.arr(CLOSE, 10_000), "parks?": V.arr(PARK, 10_000),
         "questions?": V.arr(QUESTION, 10_000), "question_events?": V.arr(QEVENT, 10_000), "nows?": V.arr(NOWREC, 100_000),
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
@@ -222,7 +223,7 @@ const B = {
     structure: V.obj({ structure: STRUCTURE, "why?": V.text }),
     addTrack: V.obj({ key: V.key, "title?": V.text, "color?": V.color, "agent?": V.key }),
     patchTrack: V.obj({ "title?": V.text, "color?": V.color, "agent?": V.null(V.key) }),
-    addItem: V.obj({ ...ITEM_SPEC, ...ORDER }),
+    addItem: V.obj({ ...ITEM_SPEC, ...ORDER, "ref?": V.text }),
     // rollout_target/rollout_unit: the rollout target; null clears it (CLI --rollout -)
     patchItem: V.obj({ ...ORDER, "title?": V.text, "dur?": V.null(V.dur), "track?": V.key, "after?": V.null(V.date), "waits?": V.null(V.arr(V.wait)), "mr?": V.arr(V.mr), "who?": V.null(V.key), "note?": V.null(V.text), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.null(V.key), "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT) }),
     // take: the reason to "take" someone else's stage (a session agent; core: only start / mr / deployed / done / wait)
@@ -293,11 +294,14 @@ const B = {
     boardAdd: V.obj({ "space?": V.text, key: V.text, "title?": V.text, "columns?": V.arr(V.text, 30) }),
     boardSet: V.obj({ board: V.text, "title?": V.text, "archive?": V.bool, "why?": V.text }),
     boardCol: V.obj({ board: V.text, op: V.text, "col?": V.text, "title?": V.text, "after?": V.null(V.text), "wip?": V.null((v, f) => (Number.isInteger(v) && v >= 1 && v <= 999 ? v : bad(`${f}: integer 1…999`))) }),
-    kcardAdd: V.obj({ board: V.text, title: V.text, "body?": V.text, "col?": V.text, "assignee?": V.text, "due?": V.text, "labels?": V.arr(V.text, 20), "after?": V.text, "before?": V.text, "stage?": V.text }),
+    kcardAdd: V.obj({ board: V.text, title: V.text, "body?": V.text, "col?": V.text, "assignee?": V.text, "due?": V.text, "labels?": V.arr(V.text, 20), "after?": V.text, "before?": V.text, "stage?": V.text, "ref?": V.text }),
     kcardSet: V.obj({ "title?": V.text, "body?": V.null(V.text), "assignee?": V.null(V.text), "due?": V.null(V.text), "labels?": V.arr(V.text, 20), "addLabels?": V.arr(V.text, 20), "rmLabels?": V.arr(V.text, 20), "stage?": V.null(V.text), "why?": V.text }),
     kcardMove: V.obj({ "col?": V.text, "after?": V.text, "before?": V.text, "why?": V.text }),
     kcardComment: V.obj({ text: V.text }),
     kcardArchive: V.obj({ "restore?": V.bool, "why?": V.text }),
+    // external references (ext_refs): attach a reference <kind>:<ext_id> to an existing target (<plan>, <plan>/<key> or K-<n>);
+    // the meaning and the rights are the core's (the right to change the target; one external id points to one target, forever)
+    refAdd: V.obj({ target: V.text, ref: V.text }),
     // spaces: an address is root/team/…; a role is checked by the core
     spaceAdd: V.obj({ "parent?": V.text, key: V.text, "title?": V.text, "visibility?": V.text, "note?": V.text }),
     spaceGrant: V.obj({ space: V.text, person: V.text, "role?": V.text, why: V.text }),
@@ -357,13 +361,16 @@ const Q = {
     before: (v) => (core.FEED_CURSOR_RE.test(v) ? v : bad("before: feed page cursor (next of the previous page)")),
     limit: (v) => (/^\d{1,3}$/.test(v) && +v >= 1 && +v <= core.FEED_MAX ? +v : bad(`limit: integer 1…${core.FEED_MAX}`)),
     after: (v) => {
-        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s }"); }
-        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor })(a, "after");
+        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s, x }"); }
+        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor, "x?": cursor })(a, "after");
     },
     // questions: state, addressee (person key or owner), mine only; pilots: open | closed | all (the meaning per kind is checked by the core: 422);
     // goals states: goals are active | set | paused | reached | cancelled | all (one shared whitelist, meaning: core)
     state: (v) => (["open", "answered", "dropped", "closed", "active", "set", "paused", "reached", "cancelled", "all"].includes(v) ? v : bad("state: open | answered | dropped | closed | active | set | paused | reached | cancelled | all")),
     to: (v) => V.key(v, "to"),
+    // external references: <kind>:<ext_id> and a target (<plan>, <plan>/<key> or K-<n>); the format is the core's (parseRef, refTargetAt)
+    ref: (v) => V.text(v, "ref"),
+    target: (v) => V.text(v, "target"),
 };
 // pilot list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const PILOTS_Q = ["plan", "state"];
@@ -448,6 +455,12 @@ const ROUTES = [
     ["POST", /^\/api\/kcards\/(K-\d+)\/move$/i, { body: B.kcardMove }, (s, ctx, { p, b }) => core.cardMove(s, ctx, p[0], b)],
     ["POST", /^\/api\/kcards\/(K-\d+)\/comment$/i, { body: B.kcardComment }, (s, ctx, { p, b }) => core.cardComment(s, ctx, p[0], b.text)],
     ["POST", /^\/api\/kcards\/(K-\d+)\/archive$/i, { body: B.kcardArchive }, (s, ctx, { p, b }) => core.cardArchive(s, ctx, p[0], b)],
+    // external references (ext_refs): (kind, ext_id) → a plan, a stage or a card by uid; a lookup (GET /api/refs?ref=), the references
+    // of a target (GET /api/refs/ls?target=) and attaching a reference to an existing one (POST /api/refs {target, ref}); the meaning,
+    // the visibility and the rights are the core's (refFind, refList, refAdd)
+    ["GET", /^\/api\/refs$/, { query: ["ref"] }, (s, ctx, { q }) => core.refFind(s, ctx, q.ref)],
+    ["GET", /^\/api\/refs\/ls$/, { query: ["target"] }, (s, ctx, { q }) => core.refList(s, ctx, q.target)],
+    ["POST", /^\/api\/refs$/, { body: B.refAdd }, (s, ctx, { b }) => core.refAdd(s, ctx, b.target, b.ref)],
     // spaces: a tree above plans (the address is in the query or the body: it contains slashes)
     ["GET", /^\/api\/spaces$/, {}, (s, ctx) => core.spaceList(s, ctx)],
     ["GET", /^\/api\/spaces\/show$/, { query: ["space"] }, (s, ctx, { q }) => core.spaceShow(s, ctx, q.space ?? "root")],

@@ -152,12 +152,15 @@ entity: all commands, views and the Gantt work on it with no special code.
 ## Sync and mirror
 
 Two properties of the model carry this: **journals are append-only** (events and their fixes, log entries, closings, parking, questions
-and their continuation, "remaining", pilots and their continuation, baseline snapshots are immutable facts; triggers forbid
-`UPDATE`/`DELETE`) and **a plan has one place of writing** (the structure does not conflict). So there is no two-way sync of structure:
-it is not needed.
+and their continuation, "remaining", pilots and their continuation, external references, baseline snapshots are immutable facts; triggers
+forbid `UPDATE`/`DELETE`) and **a plan has one place of writing** (the structure does not conflict). So there is no two-way sync of
+structure: it is not needed.
 
 - **The uid of an entry** — every journal row has a UUID with a unique index: a repeat or a catch-up gives no duplicates, a transfer
   recognises what it already brought.
+- **External references** (`ext_refs`) — an id in another system (`<kind>:<ext_id>`) that points at one target (a plan, a stage, a
+  K-card): one id points to at most one target forever, a removed stage stays referenced, a create with a reference is idempotent.
+  `export` and `sync` carry them like the other journals — `sync` by the cursor `x`.
 - **The cursor** is the last ids of the journals on the server; `GET /api/plans/<p>/sync?after=` returns the whole structure and the
   entries newer than the cursor. If the server is behind the cursor (restored from a backup), the catch-up starts from zero.
 - **A mirror** (`aiplan mirror`) is a local **read-only** copy of a server plan: the structure is replaced as a whole, journals are
