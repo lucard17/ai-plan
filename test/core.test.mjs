@@ -12,12 +12,11 @@ import { migrate } from "../src/migrate.mjs";
 
 // The regression runs on Postgres (there is no SQLite engine): the run reaches the last line
 // and ends with the overall "core ok" (the pg cleanup of bases comes before it). Each base comes from the template plan_tmpl (migrations applied once per run): create database … template
-// plan_tmpl (tens of ms); removal is in cleanupPg before the summary, and a base left undropped fails the run. No PLAN_TEST_PG_URL: SKIP, exit 0,
-// as the other database suites do (pgsync, migrate, pgschema); the whole runner test/run.sh still refuses without one, so the regression cannot be skipped by accident.
+// plan_tmpl (tens of ms); removal is in cleanupPg before the summary, and a base left undropped fails the run. Without PLAN_TEST_PG_URL it refuses.
 // PLAN_TEST_ENGINE is the old switch: only pg is allowed (or unset)
 if ((process.env.PLAN_TEST_ENGINE ?? "pg") !== "pg") { console.error(`PLAN_TEST_ENGINE=${process.env.PLAN_TEST_ENGINE}: the regression engine is pg only (there is no SQLite engine)`); process.exit(1); }
 const PG_URL = process.env.PLAN_TEST_PG_URL;
-if (!PG_URL) { console.log("core SKIP (no PLAN_TEST_PG_URL)"); process.exit(0); }
+if (!PG_URL) { console.error("PLAN_TEST_PG_URL is required (postgres://…/postgres)"); process.exit(1); }
 const pgDbs = new Set();
 let pgSeq = 0, admin = null;
 const pgUrl = (name) => { const u = new URL(PG_URL); u.pathname = `/${name}`; return u.href; };
@@ -4010,7 +4009,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const ER = await import("../src/core.mjs");
     const k = newStore("extrefs.db");
     const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
-    const own = mk("60", "erown", ["admin"]), other = mk("61", "eroth");
+    const own = mk("60", "erown", ["admin"]), other = mk("61", "eroth"), third = mk("62", "erthird");
     for (const x of [own, other]) upsertPerson(k, own, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
     const rowsOf = (kind, ext) => k.db.prepare("select * from ext_refs where kind = ? and ext_id = ?").all(kind, ext);
     // idempotent create: a plan — the retry returns the existing one, one row, the arguments of the retry are ignored
@@ -4049,7 +4048,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual([s3.existed, s3.removed, s3.key], [true, true, "a"], "ext refs: a retry of a removed stage returns it, does not re-create");
     assert.equal(k.db.prepare("select count(*) n from items where plan = 'erp' and removed_at is null").get().n, 0, "ext refs: the removed stage stays removed");
     // ref add: the right to change the target — the structure right for a plan or stage, the card edit right for a K-card
-    assert.throws(() => ER.refAdd(k, other, "erp", "jira:1"), code("not_found"), "ext refs: ref add to a plan one cannot see — not_found");
+    assert.throws(() => ER.refAdd(k, other, "erp", "jira:1"), code("forbidden"), "ext refs: DEV in the open root who does not own the plan does not attach a reference");
     ER.spaceGrant(k, own, "root", { person: "eroth", role: "reader", why: "ro" });
     assert.throws(() => ER.refAdd(k, other, "erp", "jira:1"), code("forbidden"), "ext refs: a reader does not attach a reference to another's plan");
     assert.throws(() => ER.refAdd(k, other, "K-1", "jira:2"), code("forbidden"), "ext refs: a reader does not attach a reference to a card");
@@ -4064,8 +4063,8 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     ER.spaceAdd(k, own, { parent: "root", key: "vault", title: "V", visibility: "closed" });
     ER.initPlan(k, own, { name: "erv", title: "V", ref: "mm-post:v1" });
     ER.planMoveSpace(k, own, "erv", "root/vault", { why: "secret" });
-    assert.throws(() => ER.refFind(k, other, "mm-post:v1"), code("not_found"), "ext refs: a reference of a plan in a closed space — not_found without a role");
-    assert.throws(() => ER.initPlan(k, other, { name: "erv2", title: "V2", ref: "mm-post:v1" }), code("not_found"), "ext refs: a create with an invisible reference — not_found, no second plan");
+    assert.throws(() => ER.refFind(k, third, "mm-post:v1"), code("not_found"), "ext refs: a reference of a plan in a closed space — not_found without a role");
+    assert.throws(() => ER.initPlan(k, third, { name: "erv2", title: "V2", ref: "mm-post:v1" }), code("not_found"), "ext refs: a create with an invisible reference — not_found, no second plan");
     assert.equal(rowsOf("mm-post", "v1").length, 1, "ext refs: the invisible create writes nothing");
     assert.equal(ER.refFind(k, own, "mm-post:v1").plan, "erv", "ext refs: the owner sees it");
     // a bad reference is refused before anything is written

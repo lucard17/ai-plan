@@ -5148,7 +5148,7 @@ function addItemTx(s, ctx, name, item0) {
     // create with a reference: the reference is looked up before the key check — a retry returns the stage it already points at (existed: true),
     // even when the stage took the key (a removed stage stays referenced: it is returned with its removed state, never re-created)
     const rv = ref == null ? null : parseRef(ref, "add --ref");
-    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "stage", stageHit); }
+    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "stage", (t) => stageHit(s, t)); }
     if (plan.items.some((i) => i.key === item.key)) fail("conflict", `key ${item.key} already exists`);
     // the stage's agent: a name or key → a directory agent (a short name is created as the account's agent)
     if (item.agent != null) { const { agent_uid: _u, ...rest } = item; item = { ...rest, agent: agentRef(s, ctx, item.agent).key }; }
@@ -7189,7 +7189,7 @@ function refCreateHit(s, ctx, row, type, shape) {
 }
 // the stage a found reference points at, as add returns it: the loaded plan's stage (the internal uid is not part of the answer);
 // a removed stage with its last key and the removed mark — the retry returns it, never re-creates it
-const stageHit = (t) => {
+const stageHit = (s, t) => {
     if (t.removed) return { plan: t.plan, key: t.key };
     const { uid: _u, ...i } = loadPlan(s.db, t.plan).items.find((x) => x.uid === t.uid) ?? { key: t.key };
     return { plan: t.plan, ...i };
