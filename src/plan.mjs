@@ -2708,7 +2708,8 @@ switch (cmd) {
         // --ref: a retry of the same reference returns the stage it already points at (a removed stage stays referenced, never re-created)
         if (r.existed) console.log(`stage ${r.plan}/${r.key} already exists (ref ${refArg})${r.removed ? " (removed)" : ""}`);
         else console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
-        if (cardArg) { const cr = await X.cardLink(NAME, r.key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
+        // a retry (existed) writes nothing: the card link of the first call stands, the arguments of the retry are ignored
+        if (cardArg && !r.existed) { const cr = await X.cardLink(NAME, r.key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
         break;
     }
     case "ls": {

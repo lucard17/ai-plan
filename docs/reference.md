@@ -129,7 +129,8 @@ of plan, stage and K-card creation.
 Semantics: one external id points to at most one target, forever — the same reference on another target type is a conflict; a reference
 of a target the actor cannot see (or that is gone) is `not_found`, the same text as a missing reference (no leak that it exists); a
 removed stage stays referenced. `export` carries the plan's and its stages' references (`refs`), `sync` carries them after the cursor
-`x`. Migration `006` (additive).
+`x`, and a mirror stores them (`ref` works on a mirror); file `import` does not carry them. Two concurrent creates with the same reference
+are serialised by the service's write lock: the second returns the first one's object. Migration `006` (additive).
 
 ## Environment variables
 

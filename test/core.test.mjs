@@ -4067,6 +4067,40 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => ER.initPlan(k, third, { name: "erv2", title: "V2", ref: "mm-post:v1" }), code("not_found"), "ext refs: a create with an invisible reference — not_found, no second plan");
     assert.equal(rowsOf("mm-post", "v1").length, 1, "ext refs: the invisible create writes nothing");
     assert.equal(ER.refFind(k, own, "mm-post:v1").plan, "erv", "ext refs: the owner sees it");
+    // a retry of init returns what init returns: the space, inbox and agent of the existing plan too
+    const ib1 = ER.initPlan(k, own, { name: "erib", title: "Ib", inbox: true, space: "root/vault", ref: "mm-post:ib" });
+    const ib2 = ER.initPlan(k, own, { name: "erib2", title: "Other", ref: "mm-post:ib" });
+    assert.deepEqual([ib2.name, ib2.space, ib2.inbox, ib2.existed], ["erib", ib1.space, true, true], "ext refs: a retry of init returns the space and inbox of the existing plan");
+    // a concurrent creator: the reference committed after the lookup outside the transaction is found again under the write lock
+    // (simulated: the row is written while the lookup outside sees nothing — the second init must return the first plan, not a unique violation)
+    {
+        const real = k.db.prepare.bind(k.db); let once = true;
+        k.db.prepare = (sql) => {
+            const st = real(sql);
+            if (once && /from ext_refs where kind = \? and ext_id = \?/.test(sql)) {
+                once = false;
+                return { ...st, get: (...a) => { const r = st.get(...a); ER.initPlan(k, own, { name: "errace1", title: "R1", ref: "mm-post:race" }); return r; } };
+            }
+            return st;
+        };
+        let r2; try { r2 = ER.initPlan(k, own, { name: "errace2", title: "R2", ref: "mm-post:race" }); } finally { k.db.prepare = real; }
+        assert.deepEqual([r2.name, r2.existed], ["errace1", true], "ext refs: a concurrent init with the same reference returns the first plan");
+        assert.equal(k.db.prepare("select 1 from plans where name = 'errace2'").get(), undefined, "ext refs: no second plan after the race");
+    }
+    // refFind: a plan with its title, a card with its board and column
+    assert.equal(ER.refFind(k, own, "mm-post:123").title, "E", "ext refs: ref of a plan carries the title");
+    const fc = ER.refFind(k, own, "gitlab-issue:42");
+    assert.ok(fc.card && fc.board && fc.board.endsWith("/main"), "ext refs: ref of a card carries its board");
+    // the mirror stores the references it gets by sync (the cursor x does not skip them)
+    {
+        const mir = newStore("extrefs-mir.db");
+        await ER.createMirror(mir, "erp", "http://srv", async (cur) => JSON.parse(JSON.stringify(ER.syncPlan(k, own, "erp", cur))));
+        assert.equal(ER.refFind(mir, { actor: null, via: "cli" }, "mm-post:123").plan, "erp", "ext refs: the mirror has the plan's reference");
+        ER.refAdd(k, own, "erp", "jira:77");
+        await ER.refreshMirror(mir, "erp", async (cur) => JSON.parse(JSON.stringify(ER.syncPlan(k, own, "erp", cur))));
+        assert.equal(ER.refFind(mir, { actor: null, via: "cli" }, "jira:77").plan, "erp", "ext refs: a reference added later comes with the next sync");
+        mir.db.close();
+    }
     // a bad reference is refused before anything is written
     for (const bad of ["nopostcolon", "MM-POST:1", "1post:1", "po st:1", "-post:1", "post:", `post:${"x".repeat(201)}`, "post:a\nb"])
         assert.throws(() => ER.refFind(k, own, bad), code("invalid"), `ext refs: «${bad.slice(0, 24)}» is invalid`);
@@ -4079,12 +4113,12 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => k.db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at) values ('dup', 'mm-post', '123', 'plan', 'x', '2026-01-01')").run(), /unique|duplicate/i, "ext refs: one external id points to at most one target");
     // export and sync carry the references of the plan and its stages (a card's reference goes with the board, if one exists)
     const ex = ER.exportPlan(k, own, "erp", { logs: true });
-    assert.deepEqual(ex.refs.map((r) => [r.kind, r.ext_id, r.type]), [["mm-post", "123", "plan"], ["mm-post", "st-1", "stage"], ["jira", "1", "plan"], ["jira", "3", "stage"]],
+    assert.deepEqual(ex.refs.map((r) => [r.kind, r.ext_id, r.type]), [["mm-post", "123", "plan"], ["mm-post", "st-1", "stage"], ["jira", "1", "plan"], ["jira", "3", "stage"], ["jira", "77", "plan"]],
         "ext refs: the export carries the plan's and its stages' references, a removed stage stays referenced");
     assert.ok(ex.refs.every((r) => r.uid === rowsOf(r.kind, r.ext_id)[0].target_uid && typeof r.recorded_at === "string"), "ext refs: an export reference is { kind, ext_id, type, uid, recorded_at }");
     // sync: the rows after the cursor x, the cursor follows the last reference id of the plan
     const sy = ER.syncPlan(k, own, "erp", {});
-    assert.deepEqual(sy.refs.map((r) => r.ext_id), ["123", "st-1", "1", "3"], "ext refs: sync carries the references of the plan");
+    assert.deepEqual(sy.refs.map((r) => r.ext_id), ["123", "st-1", "1", "3", "77"], "ext refs: sync carries the references of the plan");
     assert.equal(sy.cursor.x, sy.max.x, "ext refs: the sync cursor is the last reference id");
     assert.deepEqual(ER.syncPlan(k, own, "erp", { x: sy.cursor.x }).refs, [], "ext refs: sync after the cursor — no rows");
     ER.refAdd(k, own, "erp", "jira:9");

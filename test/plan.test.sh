@@ -457,6 +457,9 @@ expect "kcard add --ref"          "added to root/dept/sprint [local]" RF kcard a
 expect "kcard add --ref: retry"   "already exists on root/dept/sprint (ref gitlab-issue:77)" RF kcard add dept/sprint "Other" --ref gitlab-issue:77
 expect "ref: the plan"            "mm-post:101 → plan refp" RF ref mm-post:101
 expect "ref: the stage"           "mm-post:201 → stage refp/s1" RF ref mm-post:201
+expect "ref: the plan's title"    "plan refp — Referenced" RF ref mm-post:101
+expect "ref: a card with its board" "card K-1 (root/dept/sprint" RF ref gitlab-issue:77
+RF ref gitlab-issue:77 | grep -q undefined && bad "ref: a card line prints undefined" || ok "ref: a card line has no undefined"
 expect "ref add"                  "attached to a plan" RF ref add refp jira:5
 expect "ref add: the same again"  "already refers to a plan" RF ref add refp jira:5
 expect "ref ls: the count"        "2 references" RF ref ls refp

@@ -4251,7 +4251,12 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     allow(s, ctx, "init");
     // create with a reference: the reference is looked up first — a retry returns the plan it already points at (existed: true), never a second one
     const rv = ref == null ? null : parseRef(ref, "init --ref");
-    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "plan", (t) => ({ name: t.plan, title: t.title })); }
+    // the plan as init returns it (space, inbox and agent too, when the plan has them)
+    const planHit = (hit) => refCreateHit(s, ctx, hit, "plan", (t) => {
+        const r = s.db.prepare("select inbox, agent, space_uid from plans where uid = ?").get(t.uid);
+        return { name: t.plan, title: t.title, ...(r?.space_uid ? { space: spaceAddr(s.db, r.space_uid) } : {}), ...(r?.inbox ? { inbox: true } : {}), ...(r?.agent ? { agent: r.agent } : {}) };
+    });
+    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return planHit(hit); }
     noPlan(s, name);
     releaseSlug(s.db, "plan", "", name);
     if (typeof inbox !== "boolean") fail("invalid", "init: inbox — true | false");
@@ -4259,12 +4264,14 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     const sp = spaceFind(s, ctx, space ?? "root");
     spaceNeed(s, ctx, sp.uid, "plan-create", "creating a plan");
     return tx(s.db, () => {
+        // the reference again under the write lock (every write transaction takes it): a concurrent creator with the same reference that
+        // committed between the lookup above and this transaction is found here, so the second one returns its plan instead of a unique violation
+        if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return planHit(hit); }
         const a = agent == null ? null : agentRef(s, ctx, agent);
         // goal and milestone are one milestone, written to both columns (old code reads goal)
         const pu = randomUUID();
         s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid, space_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, pu, inbox ? 1 : null, a?.key ?? null, a?.uid ?? null, sp && sp.parent_uid ? sp.uid : null);
-        // the reference is written with the plan in the same transaction: a unique violation on (kind, ext_id) (two concurrent creators)
-        // aborts it, the caller retries once, finds the reference and returns the existing object
+        // the reference is written with the plan in the same transaction
         if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "plan", pu, authorOf(ctx));
         return { name, title, ...(space != null ? { space: spaceAddr(s.db, sp.uid) } : {}), ...(inbox ? { inbox } : {}), ...(a ? { agent: a.key } : {}) };
     });
@@ -4789,7 +4796,7 @@ function syncShape(x) {
     if (!isObj(x) || !isObj(x.plan) || !isObj(x.cursor)) bad("expected { plan, events, logs, closes, cursor }");
     try { structureShape(x.plan, { tracksRequired: true }); } catch (e) { bad(e.message); }
     if (!isStr(x.plan.title) || !optStr(x.plan.baseline)) bad("title must be a string");
-    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
+    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
     const rec = (r) => isObj(r) && isStr(r.uid) && isStr(r.at) && isStr(r.recorded_at) && optStr(r.actor_user_id) && optStr(r.via) && optStr(r.actor_agent) && optStr(r.item_uid);
     for (const e of x.events ?? []) if (!rec(e) || !isStr(e.key) || !EVENTS.has(e.ev) || !optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !(e.ev === "hitch" && costOk(e.cost)))) bad("event");
     for (const l of x.logs ?? []) if (!rec(l) || !isStr(l.text) || !optStr(l.item) || !optStr(l.mr) || !optStr(l.who) || !optStr(l.unplanned_why) || !optStr(l.unplanned_from) || (l.id != null && !Number.isSafeInteger(l.id))) bad("log entry");
@@ -4869,6 +4876,14 @@ function applyMirror(s, name, x, { reset = false } = {}) {
         if (!iu || (r.card && !c)) { skipped++; continue; }
         if (!insertCardLink(db, { uid: r.uid, item_uid: iu, card_uid: c?.uid ?? null, at: r.at, why: r.why }, from(r), { ignore: true, recordedAt: r.recorded_at }).changes
             && !db.prepare("select 1 from items where uid = (select item_uid from item_cards where uid = ?) and plan = ?").get(r.uid, name)) skipped++;
+    }
+    // external references of the plan and its stages by their own uid (a repeat is ignored); the target must be in the copy (server uids)
+    for (const r of x.refs ?? []) {
+        if (!isObj(r) || !isStr(r.ref_uid) || !isStr(r.kind) || !isStr(r.ext_id) || !["plan", "stage"].includes(r.type) || !isStr(r.uid)) { skipped++; continue; }
+        const here = r.type === "plan" ? r.uid.toLowerCase() === pu : !!db.prepare("select 1 from items where uid = ? and plan = ?").get(r.uid.toLowerCase(), name);
+        if (!here) { skipped++; continue; }
+        db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
+            .run(r.ref_uid, r.kind, r.ext_id, r.type, r.uid.toLowerCase(), r.recorded_at ?? new Date().toISOString(), r.actor_user_id ?? null, r.via ?? null, r.actor_agent ?? null);
     }
     const haveB = db.prepare("select 1 from baselines where plan_uid = ? and at = ? and why = ? and data = ?");
     const keys = new Map(p.items.map((i) => [i.key, i.uid?.toLowerCase()]).filter(([, u]) => u));
@@ -7206,8 +7221,8 @@ export function refFind(s, ctx, ref) {
     const row = extRefRow(s.db, kind, ext_id);
     const t = row && refTarget(s, ctx, row);
     if (!t) fail("not_found", `no reference ${kind}:${ext_id}`);
-    return { kind, ext_id, type: t.type, uid: t.uid, plan: t.plan ?? null, ...(t.key != null ? { key: t.key } : {}), ...(t.card != null ? { card: t.card } : {}),
-        ...(t.removed ? { removed: true } : {}), recorded_at: row.recorded_at, author: authors(s).of(row) };
+    return { kind, ext_id, type: t.type, uid: t.uid, plan: t.plan ?? null, ...(t.title != null ? { title: t.title } : {}), ...(t.key != null ? { key: t.key } : {}),
+        ...(t.card != null ? { card: t.card, board: t.board, col: t.col } : {}), ...(t.removed ? { removed: true } : {}), recorded_at: row.recorded_at, author: authors(s).of(row) };
 }
 // ref add <target> <ref>: attach a reference to an existing object. Existing reference to the same target → no-op, existed: true;
 // to another target → conflict (one external id points to at most one target, forever)
@@ -7231,10 +7246,11 @@ export function refList(s, ctx, target) {
 // the plan's and its stages' references for export and sync: { kind, ext_id, type, uid, recorded_at }, in the order they were written.
 // A card's reference goes with the board export if one exists, otherwise only through ref; after — the cursor (id), export passes 0 (all)
 function exportRefs(db, name, after = 0) {
-    return db.prepare(`select kind, ext_id, target_type, target_uid, recorded_at from ext_refs
+    return db.prepare(`select uid ref_uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent from ext_refs
         where id > ? and target_type in ('plan', 'stage') and target_uid in (select uid from plans where name = ? union all select uid from items where plan = ?)
         order by id`).all(after, name, name)
-        .map((r) => ({ kind: r.kind, ext_id: r.ext_id, type: r.target_type, uid: r.target_uid, recorded_at: r.recorded_at }));
+        .map((r) => ({ kind: r.kind, ext_id: r.ext_id, type: r.target_type, uid: r.target_uid, recorded_at: r.recorded_at, ref_uid: r.ref_uid,
+            actor_user_id: r.actor_user_id, via: r.via, actor_agent: r.actor_agent }));
 }
 // the plan's reference cursor (sync's max/cursor x): the id of the last reference of the plan or of its stages
 const extRefsMax = (db, name) => db.prepare(`select coalesce(max(id), 0) m from ext_refs
