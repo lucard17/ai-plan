@@ -18,8 +18,8 @@ if (!baseUrl) { console.log("migrate SKIP (no PLAN_TEST_PG_URL)"); process.exit(
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIG1 = join(HERE, "../src/migrations/001_base.sql");
-// the port's working directory has five migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares): the code schema version is 5
-const CODE_VERSION = 5;
+// the port's working directory has six migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares, 006 ext refs): the code schema version is 6
+const CODE_VERSION = 6;
 const urlOf = (name) => { const u = new URL(baseUrl); u.pathname = "/" + name; return u.href; };
 const rand = () => Math.floor(Math.random() * 1e8).toString(36);
 const dbName = "plan_m_" + process.pid + "_" + rand();
@@ -65,15 +65,16 @@ const schemaRows = (conn) => rows(conn, "select version from plan_schema order b
 // ── pure functions: no live database, but under the same SKIP (one file) ──
 test("migrate: migrationsIn and codeSchemaVersion — working directory", () => {
     const files = migrationsIn();
-    eq(files.length, CODE_VERSION, "the port has exactly five migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql");
+    eq(files.length, CODE_VERSION, "the port has exactly six migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql, 006_ext_refs.sql");
     eq(files[1].name, "co_owners", "the name of 002 is co_owners");
     eq(files[2].name, "spaces", "the name of 003 is spaces");
     eq(files[3].name, "boards", "the name of 004 is boards");
     eq(files[4].name, "draft_shares", "the name of 005 is draft_shares");
+    eq(files[5].name, "ext_refs", "the name of 006 is ext_refs");
     eq(files[0].version, 1, "the first is version 1");
     eq(files[0].name, "base", "the name of 001 is base");
     eq(files[files.length - 1].version, codeSchemaVersion(), "codeSchemaVersion is the highest version");
-    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 5");
+    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 6");
 });
 
 test("migrate: a gap or a duplicate file number — refused with the names", () => {
@@ -230,10 +231,10 @@ test("migrate: working directory — a clean database reaches the code version (
     const w = openPgSync(urlOf(realName));
     try {
         const code = codeSchemaVersion();
-        eq(code, CODE_VERSION, "code version is 5");
+        eq(code, CODE_VERSION, "code version is 6");
         const r = migrate(w);
         eq(r.from, 0, "from"); eq(r.to, code, "to — the code version");
-        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares"], "applied — base, co_owners, spaces, boards and draft_shares");
+        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares", "ext_refs"], "applied — base, co_owners, spaces, boards, draft_shares and ext_refs");
         eqJson(migrate(w).applied, [], "repeat — nothing");
         eqJson(checkSchema(w), { db: code, code }, "checkSchema — current");
     } finally { w.close(); }
@@ -246,12 +247,19 @@ test("migrate: 001 → 002 (co-owners) on a database with data — additive, the
         eq(migrate(w, { dir: only1 }).to, 1, "the database is at 001");
         w.prepare("insert into plans (name, title, created_at, owner_user_id, uid) values ('epic', 'Epic', '2026-01-01', '7', 'aaaaaaaa-0000-4000-8000-000000000001')").run();
         const r = migrate(w);
-        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 5, applied: ["co_owners", "spaces", "boards", "draft_shares"] }, "002, 003, 004 and 005 applied on top of 001");
+        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 6, applied: ["co_owners", "spaces", "boards", "draft_shares", "ext_refs"] }, "002, 003, 004, 005 and 006 applied on top of 001");
         eq(one(w, "select additive from plan_schema where version = 2").additive, true, "002 is recorded as additive");
         eq(one(w, "select count(*)::int as n from plan_owner_marks").n, 0, "the journal is empty: nothing changes for existing plans");
         eq(one(w, "select owner_user_id from plans where name = 'epic'").owner_user_id, "7", "the plan keeps its single owner");
         eq(one(w, "select additive from plan_schema where version = 3").additive, true, "003 is recorded as additive");
         eq(one(w, "select additive from plan_schema where version = 5").additive, true, "005 (draft shares) is recorded as additive");
+        // 005 → 006 on a populated base: the journal of external references is added, empty and append-only
+        eq(one(w, "select additive from plan_schema where version = 6").additive, true, "006 (ext refs) is recorded as additive");
+        eq(one(w, "select count(*)::int as n from ext_refs").n, 0, "the ext_refs journal is empty: nothing changes for existing rows");
+        w.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at) values ('r1', 'mm-post', '1', 'plan', 'aaaaaaaa-0000-4000-8000-000000000001', '2026-01-02')").run();
+        assert(/unique|duplicate/i.test(errOf(() => w.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at) values ('r2', 'mm-post', '1', 'plan', 'aaaaaaaa-0000-4000-8000-000000000002', '2026-01-02')").run())), "one external id points to at most one target");
+        assert(/append-only/.test(errOf(() => w.prepare("update ext_refs set ext_id = '2'").run())), "ext_refs update is refused");
+        assert(/append-only/.test(errOf(() => w.prepare("delete from ext_refs").run())), "ext_refs delete is refused");
         eq(one(w, "select key, parent_uid from spaces").key, "root", "003 creates the root space");
         eq(one(w, "select space_uid from plans where name = 'epic'").space_uid, null, "an existing plan stays with space_uid null: it belongs to the root");
         assert(/append-only/.test(errOf(() => { w.prepare("insert into space_marks (uid, space_uid, ev, why, at, recorded_at) values ('m1', '00000000-0000-4000-8000-000000000001', 'close', 'w', 'a', 'b')").run(); w.prepare("update space_marks set why = 'x'").run(); })), "space journals are append-only");

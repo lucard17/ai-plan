@@ -12,11 +12,12 @@ import { migrate } from "../src/migrate.mjs";
 
 // The regression runs on Postgres (there is no SQLite engine): the run reaches the last line
 // and ends with the overall "core ok" (the pg cleanup of bases comes before it). Each base comes from the template plan_tmpl (migrations applied once per run): create database … template
-// plan_tmpl (tens of ms); removal is in cleanupPg before the summary, and a base left undropped fails the run. Without PLAN_TEST_PG_URL it refuses.
+// plan_tmpl (tens of ms); removal is in cleanupPg before the summary, and a base left undropped fails the run. No PLAN_TEST_PG_URL: SKIP, exit 0,
+// as the other database suites do (pgsync, migrate, pgschema); the whole runner test/run.sh still refuses without one, so the regression cannot be skipped by accident.
 // PLAN_TEST_ENGINE is the old switch: only pg is allowed (or unset)
 if ((process.env.PLAN_TEST_ENGINE ?? "pg") !== "pg") { console.error(`PLAN_TEST_ENGINE=${process.env.PLAN_TEST_ENGINE}: the regression engine is pg only (there is no SQLite engine)`); process.exit(1); }
 const PG_URL = process.env.PLAN_TEST_PG_URL;
-if (!PG_URL) { console.error("PLAN_TEST_PG_URL is required (postgres://…/postgres)"); process.exit(1); }
+if (!PG_URL) { console.log("core SKIP (no PLAN_TEST_PG_URL)"); process.exit(0); }
 const pgDbs = new Set();
 let pgSeq = 0, admin = null;
 const pgUrl = (name) => { const u = new URL(PG_URL); u.pathname = `/${name}`; return u.href; };
@@ -4000,6 +4001,83 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const tk = "B".repeat(43);
     assert.deepEqual(shellRoute(`/s/${tk}`, new URLSearchParams(), C.FEED_VOCAB), { title: "Shared draft", live: `/api/share/${tk}` }, "shell: /s/<token> is the shared draft page");
     assert.equal(shellRoute(`/s/${"B".repeat(42)}`, new URLSearchParams(), C.FEED_VOCAB), null, "shell: a token of the wrong length is no page");
+    k.db.close();
+}
+// external references (ext_refs): create with a reference is idempotent (one row, the same object, existed: true); one external id points to
+// one target forever; ref add needs the right to change the target; ref / ref ls follow the visibility of show; a removed target stays
+// referenced; the journal is append-only
+{
+    const ER = await import("../src/core.mjs");
+    const k = newStore("extrefs.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const own = mk("60", "erown", ["admin"]), other = mk("61", "eroth");
+    for (const x of [own, other]) upsertPerson(k, own, { key: x.actor.name, name: x.actor.name, email: `${x.actor.name}@x.ru`, account_id: x.actor.id });
+    const rowsOf = (kind, ext) => k.db.prepare("select * from ext_refs where kind = ? and ext_id = ?").all(kind, ext);
+    // idempotent create: a plan — the retry returns the existing one, one row, the arguments of the retry are ignored
+    const p1 = ER.initPlan(k, own, { name: "erp", title: "E", ref: "mm-post:123" });
+    const p2 = ER.initPlan(k, own, { name: "erp2", title: "Other", ref: "mm-post:123" });
+    assert.deepEqual([p1.name, p2.name, p2.existed], ["erp", "erp", true], "ext refs: a repeated init with the same reference returns the existing plan");
+    assert.equal(rowsOf("mm-post", "123").length, 1, "ext refs: one row, the retry writes nothing");
+    assert.equal(rowsOf("mm-post", "123")[0].target_type, "plan", "ext refs: the target is the plan");
+    // idempotent create: a stage — the same key a retry would conflict on without the reference
+    ER.upsertTrack(k, own, "erp", { key: "T", title: "T" });
+    const s1 = ER.addItem(k, own, "erp", { key: "a", track: "T", title: "A", dur: 1, ref: "mm-post:st-1" });
+    const s2 = ER.addItem(k, own, "erp", { key: "a", track: "T", title: "A", dur: 1, ref: "mm-post:st-1" });
+    assert.deepEqual([s1.key, s2.key, s2.existed], ["a", "a", true], "ext refs: a repeated add with the same reference returns the existing stage");
+    assert.equal(rowsOf("mm-post", "st-1").length, 1, "ext refs: one stage and one reference");
+    // idempotent create: a K-card
+    ER.boardAdd(k, own, { space: "root", key: "main", title: "Main" });
+    const c1 = ER.cardAdd(k, own, "main", { title: "First", ref: "gitlab-issue:42" });
+    const c2 = ER.cardAdd(k, own, "main", { title: "Second", ref: "gitlab-issue:42" });
+    assert.deepEqual([c1.card, c2.card, c2.existed], ["K-1", "K-1", true], "ext refs: a repeated kcard add with the same reference returns the existing card");
+    assert.equal(rowsOf("gitlab-issue", "42").length, 1, "ext refs: one card reference");
+    // a different target type — conflict, nothing is written
+    assert.throws(() => ER.cardAdd(k, own, "main", { title: "X", ref: "mm-post:123" }), (e) => code("conflict")(e) && /already refers to a plan/.test(e.message), "ext refs: a reference of a plan is not a card");
+    assert.throws(() => ER.addItem(k, own, "erp", { key: "z", track: "T", title: "Z", dur: 1, ref: "gitlab-issue:42" }), code("conflict"), "ext refs: a reference of a card is not a stage");
+    assert.equal(rowsOf("gitlab-issue", "42").length, 1, "ext refs: the conflict writes nothing");
+    // ref find: the target as show sees it; the first ":" splits, the ext_id keeps the rest
+    const f = ER.refFind(k, own, "mm-post:123");
+    assert.deepEqual([f.kind, f.ext_id, f.type, f.plan, f.uid === rowsOf("mm-post", "123")[0].target_uid, f.author.via], ["mm-post", "123", "plan", "erp", true, "cli"], "ext refs: ref find answers the target");
+    ER.initPlan(k, own, { name: "erp3", title: "P3", ref: "mm-post:a:b:c" });
+    assert.equal(ER.refFind(k, own, "mm-post:a:b:c").ext_id, "a:b:c", "ext refs: an ext_id may contain :");
+    assert.throws(() => ER.refFind(k, own, "mm-post:b"), code("not_found"), "ext refs: the rest of a split ext_id is no reference of its own");
+    // a removed stage stays referenced: the lookup returns it with its removed state, the retry never re-creates it
+    ER.removeItem(k, own, "erp", "a");
+    const f2 = ER.refFind(k, own, "mm-post:st-1");
+    assert.deepEqual([f2.type, f2.key, f2.removed], ["stage", "a", true], "ext refs: a removed stage is returned with its removed state");
+    const s3 = ER.addItem(k, own, "erp", { key: "a", track: "T", title: "A", dur: 1, ref: "mm-post:st-1" });
+    assert.deepEqual([s3.existed, s3.removed, s3.key], [true, true, "a"], "ext refs: a retry of a removed stage returns it, does not re-create");
+    assert.equal(k.db.prepare("select count(*) n from items where plan = 'erp' and removed_at is null").get().n, 0, "ext refs: the removed stage stays removed");
+    // ref add: the right to change the target — the structure right for a plan or stage, the card edit right for a K-card
+    assert.throws(() => ER.refAdd(k, other, "erp", "jira:1"), code("not_found"), "ext refs: ref add to a plan one cannot see — not_found");
+    ER.spaceGrant(k, own, "root", { person: "eroth", role: "reader", why: "ro" });
+    assert.throws(() => ER.refAdd(k, other, "erp", "jira:1"), code("forbidden"), "ext refs: a reader does not attach a reference to another's plan");
+    assert.throws(() => ER.refAdd(k, other, "K-1", "jira:2"), code("forbidden"), "ext refs: a reader does not attach a reference to a card");
+    assert.equal(ER.refAdd(k, own, "erp", "jira:1").kind, "jira", "ext refs: the owner attaches a reference to a plan");
+    assert.equal(ER.refAdd(k, own, "erp", "jira:1").existed, true, "ext refs: the same target again — no-op, existed");
+    assert.throws(() => ER.refAdd(k, own, "erp3", "jira:1"), code("conflict"), "ext refs: another target — conflict");
+    ER.addItem(k, own, "erp", { key: "b", track: "T", title: "B", dur: 1 });
+    ER.refAdd(k, own, "erp/b", "jira:3");
+    assert.ok(ER.refList(k, own, "erp/b").some((x) => x.kind === "jira" && x.ext_id === "3"), "ext refs: ref ls lists the stage's references");
+    assert.ok(ER.refList(k, own, "erp").some((x) => x.kind === "mm-post" && x.ext_id === "123"), "ext refs: ref ls lists the plan's references");
+    // invisible target — not_found, no leak that the reference exists (a closed space, as the spaces tests)
+    ER.spaceAdd(k, own, { parent: "root", key: "vault", title: "V", visibility: "closed" });
+    ER.initPlan(k, own, { name: "erv", title: "V", ref: "mm-post:v1" });
+    ER.planMoveSpace(k, own, "erv", "root/vault", { why: "secret" });
+    assert.throws(() => ER.refFind(k, other, "mm-post:v1"), code("not_found"), "ext refs: a reference of a plan in a closed space — not_found without a role");
+    assert.throws(() => ER.initPlan(k, other, { name: "erv2", title: "V2", ref: "mm-post:v1" }), code("not_found"), "ext refs: a create with an invisible reference — not_found, no second plan");
+    assert.equal(rowsOf("mm-post", "v1").length, 1, "ext refs: the invisible create writes nothing");
+    assert.equal(ER.refFind(k, own, "mm-post:v1").plan, "erv", "ext refs: the owner sees it");
+    // a bad reference is refused before anything is written
+    for (const bad of ["nopostcolon", "MM-POST:1", "1post:1", "po st:1", "-post:1", "post:", `post:${"x".repeat(201)}`, "post:a\nb"])
+        assert.throws(() => ER.refFind(k, own, bad), code("invalid"), `ext refs: «${bad.slice(0, 24)}» is invalid`);
+    assert.throws(() => ER.initPlan(k, own, { name: "erp4", title: "P4", ref: "MM:1" }), code("invalid"), "ext refs: init with a bad kind — invalid");
+    assert.equal(k.db.prepare("select 1 from plans where name = 'erp4'").get(), undefined, "ext refs: the refused create writes nothing");
+    // append-only: the triggers refuse update and delete (as the other journals); (kind, ext_id) is unique
+    const row = rowsOf("mm-post", "123")[0];
+    assert.throws(() => k.db.prepare("update ext_refs set ext_id = '9' where uid = ?").run(row.uid), /append-only/, "ext refs: update is refused");
+    assert.throws(() => k.db.prepare("delete from ext_refs where uid = ?").run(row.uid), /append-only/, "ext refs: delete is refused");
+    assert.throws(() => k.db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at) values ('dup', 'mm-post', '123', 'plan', 'x', '2026-01-01')").run(), /unique|duplicate/i, "ext refs: one external id points to at most one target");
     k.db.close();
 }
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run

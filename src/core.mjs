@@ -4237,7 +4237,7 @@ export function me(s, ctx) {
 }
 
 // ── write operations ───────────────────────────────────────────────────────────────────────────────────────
-export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null, space = null } = {}) {
+export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null, space = null, ref = null } = {}) {
     if (!name || !title) fail("invalid", 'init <name> "<title>" [--milestone K] [--baseline D]');
     newPlanName(name);
     // milestone: goal is the former name of milestone, both are accepted during the transition (both and different: refused)
@@ -4245,6 +4245,9 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     const mv = milestone ?? goal;
     if (typeof title !== "string" || !optStr(mv) || !optStr(baseline)) fail("invalid", "init: title, milestone, baseline must be strings");
     allow(s, ctx, "init");
+    // create with a reference: the reference is looked up first — a retry returns the plan it already points at (existed: true), never a second one
+    const rv = ref == null ? null : parseRef(ref, "init --ref");
+    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "plan", (t) => ({ name: t.plan, title: t.title })); }
     noPlan(s, name);
     releaseSlug(s.db, "plan", "", name);
     if (typeof inbox !== "boolean") fail("invalid", "init: inbox — true | false");
@@ -4254,7 +4257,11 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     return tx(s.db, () => {
         const a = agent == null ? null : agentRef(s, ctx, agent);
         // goal and milestone are one milestone, written to both columns (old code reads goal)
-        s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid, space_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, randomUUID(), inbox ? 1 : null, a?.key ?? null, a?.uid ?? null, sp && sp.parent_uid ? sp.uid : null);
+        const pu = randomUUID();
+        s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid, space_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, pu, inbox ? 1 : null, a?.key ?? null, a?.uid ?? null, sp && sp.parent_uid ? sp.uid : null);
+        // the reference is written with the plan in the same transaction: a unique violation on (kind, ext_id) (two concurrent creators)
+        // aborts it, the caller retries once, finds the reference and returns the existing object
+        if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "plan", pu, authorOf(ctx));
         return { name, title, ...(space != null ? { space: spaceAddr(s.db, sp.uid) } : {}), ...(inbox ? { inbox } : {}), ...(a ? { agent: a.key } : {}) };
     });
 }
@@ -5128,15 +5135,20 @@ function removeTrackTx(s, ctx, name, key) {
     // removal is a mark: the key is freed (key = uid), the former one is removed_key
     return { key, removed: !!s.db.prepare("update tracks set removed_at = ?, removed_key = key, key = uid where plan = ? and key = ? and removed_at is null").run(new Date().toISOString(), name, key).changes };
 }
-// item = { key, track, title, dur, note?, waits?, after?, mr?, who?, before?, after_item? }: before / after_item place it right before /
-// after a stage of the same track (reorder), without them at the end of the plan
+// item = { key, track, title, dur, note?, waits?, after?, mr?, who?, before?, after_item?, ref? }: before / after_item place it right before /
+// after a stage of the same track (reorder), without them at the end of the plan; ref <kind>:<ext_id> creates the stage with an external
+// reference (a retry of the same reference returns the existing stage, existed: true)
 function addItemTx(s, ctx, name, item0) {
-    const { before, after_item: afterItem, ...item0rest } = item0 ?? {};
+    const { before, after_item: afterItem, ref, ...item0rest } = item0 ?? {};
     let item = item0 ? item0rest : item0;
     if (before != null && afterItem != null) fail("invalid", "add: --before or --after-item, not both");
     const { plan, events } = openPlan(s, ctx, "add", name);
     if (!item?.key || !item.track || !item.title || item.dur === undefined) fail("invalid", 'add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N]');
     if (item.dur === null && typeof item.unplanned !== "string") fail("invalid", `add: ${NO_EST_ONLY}`);
+    // create with a reference: the reference is looked up before the key check — a retry returns the stage it already points at (existed: true),
+    // even when the stage took the key (a removed stage stays referenced: it is returned with its removed state, never re-created)
+    const rv = ref == null ? null : parseRef(ref, "add --ref");
+    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "stage", stageHit); }
     if (plan.items.some((i) => i.key === item.key)) fail("conflict", `key ${item.key} already exists`);
     // the stage's agent: a name or key → a directory agent (a short name is created as the account's agent)
     if (item.agent != null) { const { agent_uid: _u, ...rest } = item; item = { ...rest, agent: agentRef(s, ctx, item.agent).key }; }
@@ -5149,6 +5161,8 @@ function addItemTx(s, ctx, name, item0) {
     const ord = before != null || afterItem != null ? reorder("add", [...plan.items, item], item.key, { before: before != null ? orderKey(s, plan, before) : null, after: afterItem != null ? orderKey(s, plan, afterItem) : null }, DROPPED(fold(plan, events))) : null;
     tx(s.db, () => {
         const u = insertItem(s.db, name, item, { waits: true, created: new Date().toISOString() });
+        // the reference is written with the stage in the same transaction (a unique violation aborts it, the caller retries once)
+        if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "stage", u, authorOf(ctx));
         if (ord) writeSort(s.db, ord.order.map((i) => (i === item ? { uid: u } : i)));
     });
     return { plan: name, ...item, ...placedOf(ord) };
@@ -6997,9 +7011,12 @@ function placeRank(s, cards, col, selfN, { after = null, before = null } = {}) {
     }
     return rankMid(inCol.at(-1)?.rank ?? null, null);
 }
-export const cardAdd = locked((s, ctx, addr, { title, body = null, col = null, assignee = null, due = null, labels = null, after = null, before = null, stage = null } = {}) => {
+export const cardAdd = locked((s, ctx, addr, { title, body = null, col = null, assignee = null, due = null, labels = null, after = null, before = null, stage = null, ref = null } = {}) => {
     const b = boardFind(s, ctx, addr); spaceNeed(s, ctx, b.space_uid, "card-move", "adding a card");
     const st = boardState(s.db, b.uid); if (st.archived) fail("conflict", "the board is archived");
+    // create with a reference: the reference is looked up before the card is made — a retry returns the card it already points at (existed: true)
+    const rv = ref == null ? null : parseRef(ref, "kcard add --ref");
+    if (rv) { const hit = extRefRow(s.db, rv.kind, rv.ext_id); if (hit) return refCreateHit(s, ctx, hit, "kcard", (t) => ({ card: t.card, board: t.board, column: t.col })); }
     const c = col == null ? st.columns[0] : colOf(st, col); if (!c) fail("conflict", "the board has no columns");
     const t = npText("card title", title), uid = randomUUID(), who = authorOf(ctx), n = s.db.prepare("select coalesce(max(n), 0) + 1 n from kcards").get().n;
     const cards = cardsOfBoard(s.db, b.uid), held = cards.filter((k) => !k.archived && k.col === c.key).length;
@@ -7010,6 +7027,8 @@ export const cardAdd = locked((s, ctx, addr, { title, body = null, col = null, a
     if (a) kmark(s, ctx, uid, "assignee", a, null); if (d) kmark(s, ctx, uid, "due", d, null); if (l.length) kmark(s, ctx, uid, "labels", l, null);
     if (stage != null) kmark(s, ctx, uid, "stage", stageUid(s, ctx, stage), null);
     kmark(s, ctx, uid, "place", { col: c.key, rank: placeRank(s, cards, c.key, -1, { after, before }) }, null);
+    // the reference is written with the card in the same transaction (a unique violation aborts it, the caller retries once)
+    if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "kcard", uid, authorOf(ctx));
     return { card: `K-${n}`, board: `${b.space}/${b.key}`, column: c.key, ...(c.wip && held + 1 > c.wip ? { wip_exceeded: true } : {}) };
 });
 function stageUid(s, ctx, ref) {
@@ -7086,6 +7105,123 @@ function cardStageRef(s, ctx, uid) {
     const it = s.db.prepare("select plan, key, title from items where uid = ? and removed_at is null").get(uid); if (!it) return {};
     try { allow(s, ctx, "ls", it.plan); } catch (e) { if (e?.code === "forbidden" || e?.code === "not_found") return {}; throw e; }
     return { stage_ref: `${it.plan}/${it.key}`, stage_title: it.title };
+}
+
+// ── external references (ext_refs): (kind, ext_id) → target, a plan, a stage or a board card by uid ────────────────
+// An agent that turns an outside thing (a chat thread, an issue) into a plan, a stage or a card must be able to retry safely: init, add and
+// kcard add take --ref <kind>:<ext_id> and write the object with the reference in one transaction; a repeated call with the same reference
+// returns the existing object with existed: true instead of making a second one. ref <kind>:<ext_id> looks the target up, ref add <target>
+// <ref> attaches a reference to an existing object, ref ls <target> lists an object's references. One external id points to at most one
+// target, forever (the unique index on (kind, ext_id)); a removed target stays referenced and is returned with its removed state, so a retry
+// never re-creates something that was deliberately removed. The journal is append-only (migration 006): a reference is never re-pointed, a
+// mistake is fixed by a new external id.
+const REF_KIND_RE = /^[a-z][a-z0-9-]{0,31}$/;
+// "<kind>:<ext_id>": the first ":" splits it, ext_id may itself contain ":". kind is a short slug of the source system (mm-post, gitlab-issue),
+// ext_id the source's own id (1…200 characters, no control characters)
+function parseRef(ref, what = "ref") {
+    const str = String(ref ?? ""), i = str.indexOf(":");
+    if (i < 0) fail("invalid", `${what}: a reference is <kind>:<ext_id> (kind: lowercase letters, digits and dashes, up to 32; ext_id: 1…200 characters)`);
+    const kind = str.slice(0, i), extId = str.slice(i + 1);
+    if (!REF_KIND_RE.test(kind)) fail("invalid", `${what}: kind «${kind.slice(0, 40)}» is lowercase letters, digits and dashes, up to 32, starting with a letter`);
+    if (!extId || extId.length > 200 || /[\x00-\x1f\x7f]/.test(extId)) fail("invalid", `${what}: ext_id is 1…200 characters without control characters`);
+    return { kind, ext_id: extId };
+}
+const extRefRow = (db, kind, extId) => db.prepare("select uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent from ext_refs where kind = ? and ext_id = ?").get(kind, extId) ?? null;
+const insertExtRef = (db, kind, extId, type, targetUid, who) => {
+    db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), kind, extId, type, targetUid, new Date().toISOString(), who.actor, who.via ?? null, who.agent);
+};
+// the target of a reference row as the actor sees it: { type, uid, plan?, title?, key?, card?, board?, col?, removed? }; null when the target
+// row is gone or invisible to the actor (a not_found, the same text as a missing reference — no leak that it exists). A removed stage is
+// returned with removed: true: it does not hide, so a retry never re-creates something that was deliberately removed. Visibility is as for
+// show: the plan (resolvePlan), the stage through its plan, the card through the role in the board's space (as kcardFind)
+function refTarget(s, ctx, row) {
+    const uid = row.target_uid;
+    if (row.target_type === "plan") {
+        const p = s.db.prepare("select name, title from plans where uid = ?").get(uid);
+        if (!p || !resolvePlan(s, ctx, p.name)) return null;
+        return { type: "plan", uid, plan: p.name, title: p.title };
+    }
+    if (row.target_type === "stage") {
+        const i = s.db.prepare("select plan, key, removed_at, removed_key from items where uid = ?").get(uid);
+        if (!i || !resolvePlan(s, ctx, i.plan)) return null;
+        return { type: "stage", uid, plan: i.plan, key: i.removed_at ? (i.removed_key ?? i.key) : i.key, removed: i.removed_at != null };
+    }
+    const k = s.db.prepare("select n, board_uid from kcards where uid = ?").get(uid);
+    const b = k && s.db.prepare("select space_uid, key from boards where uid = ?").get(k.board_uid);
+    if (!k || !b) return null;
+    if (ctx.actor && roleIn(spaceModel(s, ctx), ctx.actor, b.space_uid) == null) return null;
+    return { type: "kcard", uid, plan: null, card: `K-${k.n}`, board: `${spaceAddr(s.db, b.space_uid)}/${b.key}`, col: cardsOfBoard(s.db, k.board_uid, k.n)[0]?.col ?? null };
+}
+// a target address <plan> | <plan>/<key> | K-<n> → { type, uid, plan?, key?, card?, board?, col? }. mode "read": the target must be visible
+// to the actor (as for show); mode "write": the right to change the target — the structure right for a plan or stage (the same check as
+// rename/set: a closed plan and a mirror are refused) and the card edit right for a K-card
+function refTargetAt(s, ctx, addr, mode) {
+    const a = String(addr ?? "").trim();
+    if (!a) fail("invalid", "a target is <plan>, <plan>/<key> or K-<n>");
+    if (KCARD_RE.test(a)) {
+        const k = kcardFind(s, ctx, a, mode === "write" ? "card-move" : "read");
+        return { type: "kcard", uid: k.uid, plan: null, card: k.card.key, board: `${spaceAddr(s.db, k.space_uid)}/${k.bkey}`, col: k.card.col ?? null };
+    }
+    const i = a.indexOf("/");
+    if (i < 0) {
+        // a plan: write — the structure right as for rename/set; read — visible as for show (a uuid or a former name resolves too)
+        if (mode === "write") { openPlan(s, ctx, "set", a); return { type: "plan", uid: planRow(s, a).uid, plan: a }; }
+        const rp = resolvePlan(s, ctx, a); if (!rp) fail("not_found", `no plan ${a}`);
+        return { type: "plan", uid: rp.uid, plan: rp.name };
+    }
+    // a stage of the plan; the write path is the same entry as set (openPlan "set" + need), the read path only the plan's visibility
+    const plan = a.slice(0, i), key = a.slice(i + 1);
+    let p;
+    if (mode === "write") p = openPlan(s, ctx, "set", plan).plan;
+    else { const rp = resolvePlan(s, ctx, plan); if (!rp) fail("not_found", `no plan ${plan}`); p = loadPlan(s.db, rp.name); }
+    const k = need(p, key, s);
+    return { type: "stage", uid: p.items.find((x) => x.key === k).uid, plan: p.name, key: k };
+}
+// a create with a reference that already exists: the same target type and visible to the actor → the object as the command returns it, plus
+// existed: true (arguments that differ from the existing object are ignored: the caller asked "make sure it exists"); a different target type
+// → conflict; the target invisible or gone → not_found (the same text as a missing reference, no leak that it exists)
+function refCreateHit(s, ctx, row, type, shape) {
+    if (row.target_type !== type) fail("conflict", `${row.kind}:${row.ext_id} already refers to a ${row.target_type}`);
+    const t = refTarget(s, ctx, row);
+    if (!t) fail("not_found", `no reference ${row.kind}:${row.ext_id}`);
+    return { ...shape(t), existed: true, ...(t.removed ? { removed: true } : {}) };
+}
+// the stage a found reference points at, as add returns it: the loaded plan's stage (the internal uid is not part of the answer);
+// a removed stage with its last key and the removed mark — the retry returns it, never re-creates it
+const stageHit = (t) => {
+    if (t.removed) return { plan: t.plan, key: t.key };
+    const { uid: _u, ...i } = loadPlan(s.db, t.plan).items.find((x) => x.uid === t.uid) ?? { key: t.key };
+    return { plan: t.plan, ...i };
+};
+// ref <kind>:<ext_id> → { kind, ext_id, type, uid, plan, key?, card?, removed?, recorded_at, author }; visibility as for show, a removed
+// target is returned with its removed state; a missing reference and an invisible target are the same not_found
+export function refFind(s, ctx, ref) {
+    const { kind, ext_id } = parseRef(ref);
+    const row = extRefRow(s.db, kind, ext_id);
+    const t = row && refTarget(s, ctx, row);
+    if (!t) fail("not_found", `no reference ${kind}:${ext_id}`);
+    return { kind, ext_id, type: t.type, uid: t.uid, plan: t.plan ?? null, ...(t.key != null ? { key: t.key } : {}), ...(t.card != null ? { card: t.card } : {}),
+        ...(t.removed ? { removed: true } : {}), recorded_at: row.recorded_at, author: authors(s).of(row) };
+}
+// ref add <target> <ref>: attach a reference to an existing object. Existing reference to the same target → no-op, existed: true;
+// to another target → conflict (one external id points to at most one target, forever)
+export const refAdd = locked((s, ctx, target, ref) => {
+    const { kind, ext_id } = parseRef(ref);
+    const t = refTargetAt(s, ctx, target, "write");
+    const row = extRefRow(s.db, kind, ext_id);
+    if (row) {
+        if (row.target_uid !== t.uid) fail("conflict", `${kind}:${ext_id} already refers to a ${row.target_type}`);
+        return { kind, ext_id, type: t.type, uid: t.uid, existed: true };
+    }
+    insertExtRef(s.db, kind, ext_id, t.type, t.uid, authorOf(ctx));
+    return { kind, ext_id, type: t.type, uid: t.uid };
+});
+// ref ls <target> → [{ kind, ext_id, recorded_at, author }]: the references of a plan, a stage or a card, in the order they were written
+export function refList(s, ctx, target) {
+    const t = refTargetAt(s, ctx, target, "read");
+    return s.db.prepare("select kind, ext_id, recorded_at, actor_user_id, via, actor_agent from ext_refs where target_uid = ? order by id").all(t.uid)
+        .map((r) => ({ kind: r.kind, ext_id: r.ext_id, recorded_at: r.recorded_at, author: authors(s).of(r) }));
 }
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
