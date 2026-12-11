@@ -4,7 +4,7 @@
   "description": "aiplan's Gantt chart and lists inside Mattermost; the plugin is aiplan's trusted gateway, takes answers to aiplan questions from chat buttons, gives CLI tokens (/plan token), and has personal settings (theme, language, CLI token) under Plugin preferences.",
   "homepage_url": "https://github.com/lucard17/ai-plan",
   "support_url": "https://github.com/lucard17/ai-plan/issues",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "min_server_version": "10.0.0",
   "server": {
     "executables": {
