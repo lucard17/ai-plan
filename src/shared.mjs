@@ -124,9 +124,12 @@ const WAITS_UID = (v, f) => (v && typeof v === "object" && !Array.isArray(v) && 
 // waits_unavailable: uids of unavailable cross-plan targets (the address does not carry over): the link stays on apply and on transfer
 // dur: null means no estimate (only for an unplanned stage; the core checks); the field is required: no field ≠ null
 // rollout_target/rollout_unit: the stage's rollout target (set --rollout/--unit): the pair is "only together", checked in the core
+// acceptance (010): check — how the result is confirmed (the kind is the core's list), checker — who accepts it (a person key, like who);
+// null clears (a cleared check clears the checker with it, in the core)
+const CHECK = (v, f) => (typeof v === "string" && core.CHECK_KINDS.includes(v) ? v : bad(`${f}: ${core.CHECK_KINDS.join(" | ")}`));
 const ITEM_SPEC = { key: V.key, "uid?": V.uuid, track: V.key, title: V.text, dur: V.null(V.dur), "note?": V.text, "waits?": V.arr(V.wait), "after?": V.date, "mr?": V.arr(V.mr), "who?": V.key,
     "track_uid?": V.uuid, "who_uid?": V.uuid, "waits_uid?": WAITS_UID, "waits_unavailable?": V.arr(V.uuid), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.key, "agent_uid?": V.uuid,
-    "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT) };
+    "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT), "check?": V.null(CHECK), "checker?": V.null(V.key), "checker_uid?": V.uuid };
 const ITEM = V.obj(ITEM_SPEC);
 // manual order (add / set): go before / after a stage of the same track, a key of this plan or its address "plan/key"; in a structure
 // (apply, transfer) the order is the order of items, these fields are not there
@@ -245,7 +248,7 @@ const B = {
     patchTrack: V.obj({ "title?": V.text, "color?": V.color, "agent?": V.null(V.key) }),
     addItem: V.obj({ ...ITEM_SPEC, ...ORDER, "ref?": V.text, "hours?": V.null(HOURS), "due?": V.null(V.text) }),
     // rollout_target/rollout_unit: the rollout target; null clears it (CLI --rollout -)
-    patchItem: V.obj({ ...ORDER, "title?": V.text, "dur?": V.null(V.dur), "track?": V.key, "after?": V.null(V.date), "waits?": V.null(V.arr(V.wait)), "mr?": V.arr(V.mr), "who?": V.null(V.key), "note?": V.null(V.text), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.null(V.key), "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT) }),
+    patchItem: V.obj({ ...ORDER, "title?": V.text, "dur?": V.null(V.dur), "track?": V.key, "after?": V.null(V.date), "waits?": V.null(V.arr(V.wait)), "mr?": V.arr(V.mr), "who?": V.null(V.key), "note?": V.null(V.text), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.null(V.key), "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT), "check?": V.null(CHECK), "checker?": V.null(V.key) }),
     // take: the reason to "take" someone else's stage (a session agent; core: only start / mr / deployed / done / wait)
     event: V.obj({ ev: V.ev, "why?": V.text, "effect?": V.text, "mr?": V.mr, "days?": V.days, "cost?": V.cost, "at?": V.date, "take?": V.text, "due?": V.null(V.text) }),
     // fix of a stage event: annul | restore | at; time format and meaning (order, future) are the core's

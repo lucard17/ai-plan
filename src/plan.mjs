@@ -55,10 +55,11 @@
 //   aiplan access ls · access add|rm <account_id>… --why "…" · access on|off --why "…" [--local]   access to the shared service: mode and who
 //                                                       has it, grant, revoke, "by list" mode on/off — admin of the gateway;
 //                                                       the server when PLAN_URL is set, --local — the local base
-//   aiplan hanging [--kind observe|owner|pilot|goal|card|external|stale|late] [--older-than N] [--overdue] [--plain] [--mine] [--own | --all-agents | --agent K]   (--mine — on the server only your own)
+//   aiplan hanging [--kind check|observe|owner|pilot|goal|card|external|stale|late] [--older-than N] [--overdue] [--plain] [--mine] [--own | --all-agents | --agent K]   (--mine — on the server only your own)
 //                                                      in an agent session — this agent's stages and nobody's, others' — a line "agent X has: N";
 //                                                      --all-agents — everything; --agent K — only agent K's stages; --own — only the session agent's stages; --plain — the same selection, output as lines for a hook
-//                                                      hanging across all plans: waits for a decision, waits for something external, deployed without closing, stale, late.
+//                                                      hanging across all plans: waits for a decision, waits for something external, deployed without closing,
+//                                                      a report that waits for a check, stale, late.
 //                                                      --plain — lines "plan/key<TAB>kind<TAB>date<TAB>title" for hooks and scripts
 //   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
 //                                                       --inbox — an "outside programs" plan (a log entry without a stage and without a mark — only in it)
@@ -68,8 +69,11 @@
 //                                                       work: a short name — an agent of your account (created), <account>.<name> — an existing
 //                                                       agent; "-" — remove. The most specific one applies: stage → track → plan; none — the agent
 //                                                       of the last start. The assignee (--who) is a person, the agent is separate
-//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"] [--unplanned --why "…" [--from S]]
+//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"] [--unplanned --why "…" [--from S]] [--check mr|protocol|schema|research|decision] [--checker P]
 //                                                       --ref — with an external reference: a retry of the same reference returns the stage it already points at
+//                                                       --check — how the result is confirmed, --checker — who accepts it (without a checker the plan
+//                                                       owner and co-owners do): a stage that names a check does not close on done, it reports
+//                                                       (aiplan accept / reject below)
 //                                                       --card — in the same step link the stage to a Kaiten card (aiplan card link; the card
 //                                                       is created and linked, the stage is its first stage)
 //                                                       --unplanned — the stage is unplanned (only by hand; visible in ls, on the Gantt and in the report): --why no
@@ -79,8 +83,10 @@
 //                                                       --before K / --after-item K — right into place: before / after stage K of the same track
 //   aiplan about "<text>"                              plan description: what the program is, why, how it ends (under the page title)
 //   aiplan describe <key> "<text>"                     stage description (visible in the panel and the Gantt tooltip; URLs and repo!N — links)
-//   aiplan set <key> [--title "…"] [--dur N|-] [--track T] [--after D|-] [--waits a,b|-] [--mr repo!N] [--who P|-] [--agent A|-]   edit a stage
+//   aiplan set <key> [--title "…"] [--dur N|-] [--track T] [--after D|-] [--waits a,b|-] [--mr repo!N] [--who P|-] [--agent A|-] [--check mr|protocol|schema|research|decision|-] [--checker P|-]   edit a stage
 //                                                    (--waits: a key of this plan or <plan>/<key> — a stage of another plan in this base)
+//                                                    --check / --checker: how the result is confirmed and who accepts it ("-" — remove; a removed
+//                                                    check removes the checker with it). A close recorded before the check was set stays a close
 //                [--rollout N --unit "…"] [--rollout -]   the stage's rollout target (a number 1…10⁹ and a unit only together; "-" — remove): waves —
 //                                                       the stage's pilots (an extension is the same wave), total coverage — the sum of the waves' coverage against the target
 //                [--unplanned --why "…" [--from S] | --planned | --unplanned -]   unplanned · planned (removes the "Unmarked" hint) · remove the mark
@@ -201,7 +207,13 @@
 //                                                       an agent re-reads, later Kaiten will send a webhook itself
 //   aiplan wait <key> --why "…"                         waits for something external (a queue, another person, a deadline) — not a decision
 //   aiplan mr <key> <repo!N>
-//   aiplan done <key> --effect "…" [--mr repo!N] [--at D]   the effect is required
+//   aiplan done <key> --effect "…" [--mr repo!N] [--at D]   the effect is required; a stage that names a check (--check) does not close:
+//                                                       it reports ("reported", it waits for a check) — stages that wait for it may start
+//   aiplan accept <plan>/<key> --evidence "<text or link>" [--why "…"]   accept a report: the stage's checker (without a checker — the plan
+//                                                       owner and co-owners) closes it (done, verified); the evidence goes into the journal
+//                                                       (effect, 1…2000). The assignee does not accept its own stage, nor its agent
+//   aiplan reject <plan>/<key> --why "…"   the report is not accepted: the stage is back in work (progress), the reason is in the journal;
+//                                                       a new done reports again
 //   aiplan shift <key> <+N|-N> --why "…"                duration ±N working days
 //   aiplan hitch <key> "<what got in the way>" [--cost 0.5d] [--at D]   hitch: a stage event, does not change status; the cost — working days, fractional
 //   aiplan fix <plan>/<key> <n> --annul|--restore|--at "YYYY-MM-DD[ HH:MM]" --why "…"   a fix of a stage event: n — the number in the history
@@ -213,7 +225,7 @@
 //                                                       --plan without them — only an "outside programs" plan (init --inbox; owner)
 //                                                       log entry: a record closed at once (L-<n>), without dates and dependencies; the plan — explicitly (outside programs — owner)
 //   aiplan log [--since D] [--plan P]                    log entries
-//   aiplan feed [--plan P] [--who K] [--via human|agent|ui|cli|legacy] [--ev E|log|park|unpark|ask|answer|reanswer|unask|reopen|redirect|now|pilot|check|accept|rollback|extend] [--kind event|log|park|question|now|pilot] [--since D] [--limit N] [--before C]
+//   aiplan feed [--plan P] [--who K] [--via human|agent|ui|cli|legacy] [--ev E|log|park|unpark|ask|answer|reanswer|unask|reopen|redirect|now|pilot|check|accept|reject|rollback|extend] [--kind event|log|park|question|now|pilot] [--since D] [--limit N] [--before C]
 //                                                       feed: events, log entries and "parked" (⏸ parked / ▶ unparked) by write time, newest on top —
 //                                                       who (an agent — "agent X · owner"), through what, what; kind: event — events, log — log entries, park — parked/unparked
 //   aiplan apply <plan.json> [--why "…"] [--yes]         rebuild the plan's structure whole (tracks, stages, milestone): without --yes — only the difference;
@@ -667,6 +679,21 @@ const dueFlag = (c) => {
 };
 // the promise line of a current promise or a history record: "40 h · by 15.12 18:00 MSK" (by — the label of the moment, due — the ISO one)
 const promLine = (p) => [p.hours != null ? `${p.hours} h` : null, p.due ? `by ${p.by ?? p.due}` : null].filter(Boolean).join(" · ") || "—";
+// acceptance (010): --check <mr|protocol|schema|research|decision> and --checker <person> on add and set. "-" removes (set only: on add
+// there is nothing to remove, it is read as no flag); undefined — the flag is not given and the field is not touched. The kinds are the core's
+const checkFlag = (c) => {
+    if (flags.check === undefined) return undefined;
+    if (flags.check === true) die(`${c} --check <${core.CHECK_KINDS.join("|")}> (- — remove)`);
+    const v = String(flags.check);
+    if (v === "-") return null;
+    if (!core.CHECK_KINDS.includes(v)) die(`${c} --check: ${core.CHECK_KINDS.join(" | ")} (- — remove)`);
+    return v;
+};
+const checkerFlag = (c) => {
+    if (flags.checker === undefined) return undefined;
+    if (flags.checker === true) die(`${c} --checker <person> (- — none: the plan owner accepts)`);
+    return String(flags.checker) === "-" ? null : String(flags.checker);
+};
 // where the plan is. Without PLAN_URL — local (as before: the core will say "no plan"), but a published copy is written only to the server.
 // With PLAN_URL — routeOf by the local row and the server's list: found locally — the list from the cache (60 s) or a live request with a short
 // timeout; the server did not answer / is not configured — local, one warning per cache window (the ambiguity is not checked). Not found
@@ -1932,7 +1959,7 @@ if (cmd === "feed") {
     // feed, compact: "dd.mm hh:mm  author · via  plan/stage  event  text"; time in the plan time zone
     const EVN = { start: "started", review: "question", wait: "waits", mr: "MR", deployed: "deployed", done: "done", shift: "shift", drop: "dropped", hitch: "hitch", log: "log",
         ask: "question", answer: "answer", reanswer: "reanswer", unask: "unasked", reopen: "reopened", redirect: "redirect", now: "remaining",
-        pilot: "pilot", check: "check", accept: "accepted", rollback: "rolled back", extend: "extended" };
+        pilot: "pilot", check: "check", accept: "accepted", reject: "rejected", rollback: "rolled back", extend: "extended" };
     const when = (t) => { const m = tzMinute(t); return `${m.slice(8, 10)}.${m.slice(5, 7)} ${m.slice(11, 16)}`; };
     const author = (r, ppl) => {
         if (r.via === "legacy") return "before the move";
@@ -2105,7 +2132,7 @@ if (cmd === "report") {
 }
 if (cmd === "hanging") {
     const HANGING_MS = 3000;
-    const KIND = { owner: "waits for a decision", pilot: "pilots", goal: "goals", card: "mismatch with Kaiten", external: "waits for something external", observe: "observation", stale: "stalled", late: "behind" };
+    const KIND = { owner: "waits for a decision", pilot: "pilots", goal: "goals", card: "mismatch with Kaiten", external: "waits for something external", observe: "observation", check: "waits for a check", stale: "stalled", late: "behind" };
     // Filtering and machine-readable output are for hooks and alarms: a script must be able to read "deployed but not closed", not only a person. Parsing
     // the boxed table in a hook is a program reading human text, so it breaks on the first change of the format.
     // --plain is the contract of the plan-accounting-guard hook: "plan/key<TAB>kind<TAB>date<TAB>title" across both places, no headers;
@@ -2710,7 +2737,7 @@ if (cmd === "close" || cmd === "reopen") {
 
 // a stage id is <plan>/<key> (hash/t1a): that is how a stage is named in conversation, in the link /p/<plan>#<key> and in commands
 // instead of --plan: aiplan show hash/t1a
-const ITEM_CMDS = new Set(["show", "start", "review", "wait", "mr", "deployed", "done", "shift", "hitch", "set", "drop", "rm", "describe", "milestone", "now", "fix"]);
+const ITEM_CMDS = new Set(["show", "start", "review", "wait", "mr", "deployed", "done", "accept", "reject", "shift", "hitch", "set", "drop", "rm", "describe", "milestone", "now", "fix"]);
 // a uuid instead of an address: aiplan show <uuid> is a plan, stage, track, journal record or person (local first, then the server); stage commands take
 // the stage by its uid
 if (ITEM_CMDS.has(cmd) && core.UUID_RE.test(pos[0] ?? "")) {
@@ -2770,6 +2797,14 @@ if (place === "remote" && REMOTE_DENY.has(cmd) && cmd !== "build") throw new Pla
 // rights, the plan exists, a closed plan is read-only: checked before parsing the command's arguments (core operations check the same themselves; the server on its side)
 const { plan } = place === "local" ? core.openPlan(s, ctx, cmd, NAME) : {};
 const ev = async (key, e) => said(place, await X.addEvent(NAME, key, { ...e, at: flags.at, ...takeOf() }));
+// acceptance (010) in a stage line (ls, show): "check mr by X" — how the result is confirmed and who accepts it; a report waits for a check,
+// an accepted one carries the evidence, a rejected one the reason. The day — dd.mm, as in the rest of the output; a long text — one line, cut
+const ddm = (x) => (x ? `${String(x).slice(8, 10)}.${String(x).slice(5, 7)}` : "—");
+const oneLine = (x, n = 80) => { const t = String(x ?? "").replace(/\s*\n+\s*/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const chkLine = (r, who = {}) => (!r.check ? "" : `check ${r.check}${r.checker ? ` by ${r.checker}` : ""}`
+    + (r.reportedAt && r.status !== "done" ? `, reported ${ddm(r.reportedAt)}, waits for a check` : "")
+    + (r.verified ? `, accepted ${ddm(r.verified.at)}${who.accept ? ` by ${who.accept}` : ""}${r.verified.evidence ? `: ${oneLine(r.verified.evidence)}` : ""}` : "")
+    + (r.rejected ? `, rejected ${ddm(r.rejected.at)}${who.reject ? ` by ${who.reject}` : ""}${r.rejected.why ? `: ${oneLine(r.rejected.why)}` : ""}` : ""));
 
 switch (cmd) {
     case "track": {
@@ -2820,6 +2855,10 @@ switch (cmd) {
         if (flags.waits) f.waits = flags.waits === "-" ? null : String(flags.waits).split(",");
         if (flags.mr) f.mr = [String(flags.mr)];
         if (flags.who) f.who = flags.who === "-" ? null : String(flags.who);
+        // acceptance (010): --check / --checker; null clears (a cleared check clears the checker with it, in the core)
+        const ck = checkFlag("set"), ckr = checkerFlag("set");
+        if (ck !== undefined) f.check = ck;
+        if (ckr !== undefined) f.checker = ckr;
         if (agentFlag("set") !== undefined) f.agent = agentFlag("set");
         if (flags.planned && flags.unplanned) die("set: --unplanned or --planned, not both");
         if (flags.planned) f.unplanned = false;
@@ -2838,7 +2877,7 @@ switch (cmd) {
         }
         Object.assign(f, orderFlags("set"));
         const r = await X.patchItem(NAME, pos[0], f);
-        console.log(`changed ${pos[0]}${placed(pos[0], r)}${r.rollout_target ? ` · rollout ${pGrp(r.rollout_target)} ${r.rollout_unit}` : ""}`);
+        console.log(`changed ${pos[0]}${placed(pos[0], r)}${r.check ? ` · check ${r.check}${r.checker ? ` by ${r.checker}` : ""}` : ""}${r.rollout_target ? ` · rollout ${pGrp(r.rollout_target)} ${r.rollout_unit}` : ""}`);
         break;
     }
     case "drop": await ev(pos[0], { ev: "drop", why: flags.why }); break;
@@ -2864,8 +2903,12 @@ switch (cmd) {
         if (!key || !track || !title || !dur) die('add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"]');
         const refArg = refFlag("add");
         const h0 = hoursFlag("add"), d0 = dueFlag("add"); // the promise at creation (009): --hours / --due
+        // acceptance (010): --check / --checker at creation ("-" on add is no check: there is nothing to remove); a checker needs a check
+        const ck = checkFlag("add"), ckr = checkerFlag("add");
+        if (!ck && ckr) die('add --checker <person> needs --check <mr|protocol|schema|research|decision> (a stage that names no check has no checker)');
         const item = { key, track, title, dur: dur === "-" ? null : Number(dur), ...(flags.note ? { note: String(flags.note) } : {}), ...(flags.waits ? { waits: String(flags.waits).split(",") } : {}),
             ...(flags.after ? { after: flags.after } : {}), ...(flags.mr ? { mr: [flags.mr] } : {}), ...(flags.who ? { who: String(flags.who) } : {}), ...(agentFlag("add") ? { agent: agentFlag("add") } : {}),
+            ...(ck ? { check: ck } : {}), ...(ck && ckr ? { checker: ckr } : {}),
             ...(flags.unplanned ? { unplanned: unplannedWhy("add") } : {}), ...(flags.from && flags.from !== true ? { unplanned_from: String(flags.from) } : {}), ...orderFlags("add"), ...(refArg ? { ref: refArg } : {}),
             ...(h0 !== undefined ? { hours: h0 } : {}), ...(d0 !== undefined ? { due: d0 } : {}) };
         // --card links in the same step: locally Kaiten is read before addItem (a refusal means no stage),
@@ -2879,7 +2922,7 @@ switch (cmd) {
         const r = await X.addItem(NAME, item);
         // --ref: a retry of the same reference returns the stage it already points at (a removed stage stays referenced, never re-created)
         if (r.existed) console.log(`stage ${r.plan}/${r.key} already exists (ref ${refArg})${r.removed ? " (removed)" : ""}`);
-        else console.log(`added ${NAME}/${key}${placed(key, r)}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
+        else console.log(`added ${NAME}/${key}${placed(key, r)}${r.check ? ` · check ${r.check}${r.checker ? ` by ${r.checker}` : ""}` : ""}${!item.note || item.note.length < core.NOTE_MIN ? " — ⚠️ no context: aiplan describe (what, why, done when, where)" : ""}`);
         // a retry (existed) writes nothing: the card link of the first call stands, the arguments of the retry are ignored
         if (cardArg && !r.existed) { const cr = await X.cardLink(NAME, r.key, cardArg); if (place === "local") await kaiten.linkBacklinks(s, cr); else await sendBacklinks(cr); sayCard(place, cr); }
         break;
@@ -2896,7 +2939,7 @@ switch (cmd) {
             console.log(`\n${t.title}`);
             for (const r of own)
                 console.log(`  ${r.critical ? "●" : " "} ${r.key.padEnd(5)} ${(r.waitingOwner ? (r.waitingFor?.length && !r.waitingFor.every((w) => w.owner) ? `waits for ${qWaits(r.waitingFor)}` : "waits for a decision") : r.waitingExternal ? "waits for something external" : core.LABEL[r.status]).padEnd(14)} ${r.park
-                    ? `parked${r.park === "chain" ? " (chain)" : ""} · ≈ ${r.chain} d, ${r.est === null ? "no estimate" : `estimate ${r.est}`}`.padEnd(41) : `${r.start} → ${r.end} ${String(r.days).padStart(3)} d  slack ${r.slack == null ? " —" : String(r.slack).padStart(2)}`}  ${r.title}${r.est === null ? "  · no estimate" : ""}${r.unplanned ? `  ⚡ unplanned: ${r.unplanned.why}` : ""}${r.questions?.length ? `  · ${r.questions.join(", ")}` : ""}${r.now ? `  · remaining: ${r.now.text.replace(/\s*\n+\s*/g, " ").slice(0, 80)}${r.now.by ? ` (by ${r.now.by.slice(8, 10)}.${r.now.by.slice(5, 7)})` : ""}` : ""}${r.agent && r.status !== "done" ? `  ·${agentTag(r.agent).slice(2)}` : ""}${r.rollout && pRollout(r.rollout) ? `  · ${pRollout(r.rollout)}` : ""}`);
+                    ? `parked${r.park === "chain" ? " (chain)" : ""} · ≈ ${r.chain} d, ${r.est === null ? "no estimate" : `estimate ${r.est}`}`.padEnd(41) : `${r.start} → ${r.end} ${String(r.days).padStart(3)} d  slack ${r.slack == null ? " —" : String(r.slack).padStart(2)}`}  ${r.title}${r.est === null ? "  · no estimate" : ""}${r.unplanned ? `  ⚡ unplanned: ${r.unplanned.why}` : ""}${r.questions?.length ? `  · ${r.questions.join(", ")}` : ""}${r.now ? `  · remaining: ${r.now.text.replace(/\s*\n+\s*/g, " ").slice(0, 80)}${r.now.by ? ` (by ${r.now.by.slice(8, 10)}.${r.now.by.slice(5, 7)})` : ""}` : ""}${r.agent && r.status !== "done" ? `  ·${agentTag(r.agent).slice(2)}` : ""}${r.rollout && pRollout(r.rollout) ? `  · ${pRollout(r.rollout)}` : ""}${chkLine(r) ? `  · ${chkLine(r)}` : ""}`);
         }
         if (v.estimate && !v.parked) console.log(`\nparked: ≈ ${v.estimate} work d if started (parked stages and those depending on them have no dates)`);
         break;
@@ -2921,6 +2964,11 @@ switch (cmd) {
         // rollout: total coverage and the wave; a wave with another unit is not summed and is named separately
         if (v.item.rollout) { const ln = pRollout(v.item.rollout); if (ln) console.log(ln); for (const w of v.item.rollout.waves.filter((x) => x.excluded)) console.log(`wave ${w.n}: another unit (${w.unit})`); }
         if (v.item.agent) console.log(`agent: ${v.item.agent.key} (assigned: ${AGENT_FROM[v.item.agent.from] ?? v.item.agent.from})${v.item.agent.silent_since ? ` — silent since ${v.item.agent.silent_since.slice(0, 10)}: the stage counts as free` : ""}`);
+        // acceptance (010): how the result is confirmed and who accepts it; the one who accepted / rejected — the author of the journal event
+        if (v.item.check) {
+            const who = (kind) => [...v.events].reverse().find((e) => e.ev === kind && e.state !== "annulled")?.actor?.name ?? null;
+            console.log(chkLine(v.item, { accept: who("accept"), reject: who("reject") }));
+        }
         for (const e of v.events) console.log(evFixLine(e, `${e.at} ${e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}` : ""}${e.cost != null ? ` cost ${fmtCost(e.cost)}` : ""}${e.why ? ` — ${e.why}` : ""}${e.effect ? ` — ${e.effect}` : ""}`));
         // "remaining": the current one and the history (newest first)
         if (v.item.now) console.log(`remaining: ${nowLine(v.item.now)} (${v.item.now.at}, ${qWho(v.item.now.author)})`);
@@ -2957,6 +3005,19 @@ switch (cmd) {
     }
     case "mr": await ev(pos[0], { ev: "mr", mr: pos[1] }); break;
     case "done": await ev(pos[0], { ev: "done", effect: flags.effect, mr: flags.mr }); break;
+    // acceptance (010): accept closes a report of a stage that names a check (the evidence — in the journal's effect), reject sends it back to work
+    case "accept": {
+        const USAGE = 'accept <plan>/<key> --evidence "<text or link>" [--why "…"]';
+        if (!pos[0] || flags.evidence === undefined || flags.evidence === true) die(`${USAGE} (the evidence: the link, the protocol, the decision)`);
+        await ev(pos[0], { ev: "accept", effect: String(flags.evidence), ...(flags.why && flags.why !== true ? { why: String(flags.why) } : {}) });
+        break;
+    }
+    case "reject": {
+        const USAGE = 'reject <plan>/<key> --why "…" (what is not accepted)';
+        if (!pos[0] || !flags.why || flags.why === true) die(USAGE);
+        await ev(pos[0], { ev: "reject", why: String(flags.why) });
+        break;
+    }
     case "shift": await ev(pos[0], { ev: "shift", days: pos[1], why: flags.why }); break;
     case "hitch": {
         // aiplan hitch <key> "<what got in the way>" [--cost 0.5d]: text positional (or --why), cost in working days
