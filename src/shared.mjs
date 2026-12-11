@@ -214,6 +214,13 @@ const CLINK_REC = V.obj({ at: V.text, "key?": V.key, "item_uid?": V.text, "why?"
     "card?": V.obj({ source: V.text, ext_id: CARD_EXT, "url?": CARD_URLV }),
     "uid?": V.uid, "id?": (v, f) => (Number.isSafeInteger(v) && v >= 1 ? v : bad(`${f}: integer ≥ 1`)), "recorded_at?": V.text,
     "actor_user_id?": V.text, "actor_agent?": V.null(V.text), "via?": V.via });
+// promises (009): the effort in hours (> 0, ≤ 10000) and a promised deadline (free text, the core's parseDue reads it: a date, a date with
+// time and zone, ISO with offset, "none" withdraws); a field absent from the body stays undefined — promiseSet keeps the previous value,
+// null withdraws it. PROM_REC is a journal row as export carries it (import replays the rows by uid, authorship as recorded)
+const HOURS = (v, f) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 10000 ? v : bad(`${f}: number > 0 and ≤ 10000`));
+const PROM_REC = V.obj({ uid: V.uid, target_type: (v, f) => (["plan", "stage", "question"].includes(v) ? v : bad(`${f}: plan | stage | question`)),
+    target_uid: V.uid, "hours?": V.null(HOURS), "due?": V.null(V.text), "due_tz?": V.null(V.text), why: V.text, recorded_at: V.text,
+    "actor_user_id?": V.null(V.text), "actor_agent?": V.null(V.text), "via?": V.null(V.via) });
 const B = {
     // publish: the same whitelist as import; the name comes from the path
     upsert: V.obj({ plan: PLAN, "events?": V.arr(EVENT, 100_000), "logs?": V.arr(LOG, 100_000), "baselines?": V.arr(BASELINE, 10_000), "closes?": V.arr(CLOSE, 10_000), "parks?": V.arr(PARK, 10_000),
@@ -221,11 +228,11 @@ const B = {
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
         "cards?": V.arr(CARD_REC, 100_000), "item_cards?": V.arr(CLINK_REC, 100_000) }),
     // ref: an external reference <kind>:<ext_id> for the created object (a retry of the same reference returns the existing one, core)
-    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key, "space?": V.text, "ref?": V.text }),
+    init: V.obj({ name: V.name, title: V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "inbox?": V.bool, "agent?": V.key, "space?": V.text, "ref?": V.text, "hours?": V.null(HOURS), "due?": V.null(V.text) }),
     import: V.obj({ name: V.name, plan: PLAN, "events?": V.arr(EVENT, 100_000), "logs?": V.arr(LOG, 100_000), "baselines?": V.arr(BASELINE, 10_000), "closes?": V.arr(CLOSE, 10_000), "parks?": V.arr(PARK, 10_000),
         "questions?": V.arr(QUESTION, 10_000), "question_events?": V.arr(QEVENT, 10_000), "nows?": V.arr(NOWREC, 100_000),
         "pilots?": V.arr(PILOTREC, 10_000), "pilot_events?": V.arr(PEVENT, 100_000), "pilot_marks?": V.arr(PMARK, 100_000), "event_fixes?": V.arr(FIXROW, 100_000),
-        "cards?": V.arr(CARD_REC, 100_000), "item_cards?": V.arr(CLINK_REC, 100_000) }),
+        "cards?": V.arr(CARD_REC, 100_000), "item_cards?": V.arr(CLINK_REC, 100_000), "promises?": V.arr(PROM_REC, 100_000) }),
     // area: the area name (the core checks the length and a single line); null clears it
     // agent: the plan's agent (null clears it)
     patchPlan: V.obj({ "title?": V.text, "about?": V.text, "goal?": V.key, "milestone?": V.key, "area?": V.null(V.text), "agent?": V.null(V.key) }),
@@ -236,11 +243,11 @@ const B = {
     structure: V.obj({ structure: STRUCTURE, "why?": V.text }),
     addTrack: V.obj({ key: V.key, "title?": V.text, "color?": V.color, "agent?": V.key }),
     patchTrack: V.obj({ "title?": V.text, "color?": V.color, "agent?": V.null(V.key) }),
-    addItem: V.obj({ ...ITEM_SPEC, ...ORDER, "ref?": V.text }),
+    addItem: V.obj({ ...ITEM_SPEC, ...ORDER, "ref?": V.text, "hours?": V.null(HOURS), "due?": V.null(V.text) }),
     // rollout_target/rollout_unit: the rollout target; null clears it (CLI --rollout -)
     patchItem: V.obj({ ...ORDER, "title?": V.text, "dur?": V.null(V.dur), "track?": V.key, "after?": V.null(V.date), "waits?": V.null(V.arr(V.wait)), "mr?": V.arr(V.mr), "who?": V.null(V.key), "note?": V.null(V.text), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.null(V.key), "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT) }),
     // take: the reason to "take" someone else's stage (a session agent; core: only start / mr / deployed / done / wait)
-    event: V.obj({ ev: V.ev, "why?": V.text, "effect?": V.text, "mr?": V.mr, "days?": V.days, "cost?": V.cost, "at?": V.date, "take?": V.text }),
+    event: V.obj({ ev: V.ev, "why?": V.text, "effect?": V.text, "mr?": V.mr, "days?": V.days, "cost?": V.cost, "at?": V.date, "take?": V.text, "due?": V.null(V.text) }),
     // fix of a stage event: annul | restore | at; time format and meaning (order, future) are the core's
     fixEvent: V.obj({ ev: (v, f) => (core.EVENT_FIXES.has(v) ? v : bad(`${f}: ${[...core.EVENT_FIXES].join(" | ")}`)), "at?": V.text, why: V.text }),
     log: V.obj({ text: V.text, "item?": V.key, "mr?": V.mrList, "who?": V.key, "at?": V.date, "unplanned?": V.text, "from?": V.text }),
@@ -257,7 +264,7 @@ const B = {
     // questions: ask (stages are keys of this plan; to is a person key or owner), answer (text and/or option number),
     // drop (why), redirect (to whom, why), reopen (why). An answer to an answered question changes the answer; prev is the answer the
     // writer changes (uid of the current answer or "none" for an open one): if it changed since, 409 (the page always sends it, the CLI does not)
-    ask: V.obj({ text: V.text, "items?": V.arr(V.key, 50), "options?": V.arr(V.text, core.Q_OPTIONS_MAX), "rec?": V.text, "cost?": V.text, "to?": V.key, "at?": V.date, "parts?": V.arr(QPART, core.Q_PARTS_MAX) }),
+    ask: V.obj({ text: V.text, "items?": V.arr(V.key, 50), "options?": V.arr(V.text, core.Q_OPTIONS_MAX), "rec?": V.text, "cost?": V.text, "to?": V.key, "at?": V.date, "parts?": V.arr(QPART, core.Q_PARTS_MAX), "due?": V.null(V.text) }),
     answer: V.obj({ "text?": V.text, "option?": QOPT, "at?": V.date, "prev?": V.uid, "parts?": V.arr(QAPART, core.Q_PARTS_MAX) }),
     reopen: V.obj({ why: V.text, "at?": V.date }),
     unask: V.obj({ why: V.text, "at?": V.date }),
@@ -315,6 +322,9 @@ const B = {
     // external references (ext_refs): attach a reference <kind>:<ext_id> to an existing target (<plan>, <plan>/<key> or K-<n>);
     // the meaning and the rights are the core's (the right to change the target; one external id points to one target, forever)
     refAdd: V.obj({ target: V.text, ref: V.text }),
+    // promise (009): one record of the promise journal — the target is a stage (key) or a question (Q-<n>, <n> or uid), neither means
+    // the plan; why is required; hours/due absent from the body keep the previous values, null withdraws (the meaning is the core's)
+    promise: V.obj({ "key?": V.key, "question?": V.text, "hours?": V.null(HOURS), "due?": V.null(V.text), why: V.text }),
     // snap: a named snapshot of one or more plans at this moment (one snapshot per plan, one transaction); the name is 1…80
     // characters without control characters and unique per plan forever, "now" is reserved — the meaning is the core's (snapTake)
     snapTake: V.obj({ plans: V.arr(V.name, 50), name: (v, f) => (typeof v === "string" && v.length >= 1 && [...v].length <= 80 && !/[\p{Cc}]/u.test(v) ? v : bad(`${f}: string of 1…80 characters, without control characters`)), "why?": V.text }),
@@ -377,8 +387,8 @@ const Q = {
     before: (v) => (core.FEED_CURSOR_RE.test(v) ? v : bad("before: feed page cursor (next of the previous page)")),
     limit: (v) => (/^\d{1,3}$/.test(v) && +v >= 1 && +v <= core.FEED_MAX ? +v : bad(`limit: integer 1…${core.FEED_MAX}`)),
     after: (v) => {
-        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s, x, y }"); }
-        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor, "x?": cursor, "y?": cursor })(a, "after");
+        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s, x, y, w }"); }
+        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor, "x?": cursor, "y?": cursor, "w?": cursor })(a, "after");
     },
     // questions: state, addressee (person key or owner), mine only; pilots: open | closed | all (the meaning per kind is checked by the core: 422);
     // goals states: goals are active | set | paused | reached | cancelled | all (one shared whitelist, meaning: core)
@@ -387,6 +397,9 @@ const Q = {
     // external references: <kind>:<ext_id> and a target (<plan>, <plan>/<key> or K-<n>); the format is the core's (parseRef, refTargetAt)
     ref: (v) => V.text(v, "ref"),
     target: (v) => V.text(v, "target"),
+    // promise: a stage key or a question (Q-<n>, <n> or uid); the format is the core's (promiseTargetAt, needQuestion)
+    key: (v) => V.key(v, "key"),
+    question: (v) => V.text(v, "question"),
     // snap diff: the two moments — a snapshot name, b may be "now"; the existence and the format are the core's (snapDiff)
     a: (v) => V.text(v, "a"),
     b: (v) => V.text(v, "b"),
@@ -490,6 +503,10 @@ const ROUTES = [
     ["GET", new RegExp(`^${P}/snaps/([^/]+)$`), {}, (s, ctx, { p }) => core.snapShow(s, ctx, p[0], p[1])],
     ["GET", new RegExp(`^${P}/snaps-diff$`), { query: ["a", "b"] }, (s, ctx, { p, q }) => core.snapDiff(s, ctx, p[0], q.a, q.b)],
     ["POST", /^\/api\/snaps$/, { body: B.snapTake }, (s, ctx, { b }) => core.snapTake(s, ctx, b.plans, b.name, { why: b.why })],
+    // promises (009): one record of the promise journal (POST …/promise { key?, question?, hours?, due?, why }) and the current
+    // promise with its history (GET …/promise?key=|question=); the meaning, the target resolution and the rights are the core's
+    ["POST", new RegExp(`^${P}/promise$`), { body: B.promise }, (s, ctx, { p, b }) => core.promiseSet(s, ctx, p[0], b)],
+    ["GET", new RegExp(`^${P}/promise$`), { query: ["key", "question"] }, (s, ctx, { p, q }) => ({ current: core.promiseOf(s, ctx, p[0], q), history: core.promiseHistory(s, ctx, p[0], q) })],
     // spaces: a tree above plans (the address is in the query or the body: it contains slashes)
     ["GET", /^\/api\/spaces$/, {}, (s, ctx) => core.spaceList(s, ctx)],
     ["GET", /^\/api\/spaces\/show$/, { query: ["space"] }, (s, ctx, { q }) => core.spaceShow(s, ctx, q.space ?? "root")],

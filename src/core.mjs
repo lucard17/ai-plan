@@ -1286,7 +1286,7 @@ const transferTo = (db, key) => (!key || key === OWNER_TO ? { uid: null, key: OW
 // write a transfer's questions into plan name. item(uid, key) → the stage's uid in this base; who(r) is the entry's author; ignore means a repeat by uid is not an error (mirror);
 // otherwise a uid taken in the base gets a fresh one (import of a copy into the same base), a number taken by another question of the plan is a refusal. evUid is the uid of the review event
 // in this base. Returns the number of rows written
-function putQuestions(s, name, { questions = [], question_events = [] }, who, { item, ignore = false, recorded = false, evUid = (u) => u, fresh = false } = {}) {
+function putQuestions(s, name, { questions = [], question_events = [] }, who, { item, ignore = false, recorded = false, evUid = (u) => u, fresh = false, uidMap = null } = {}) {
     const db = s.db, pu = needPlanUid(db, name), map = new Map();
     let n = 0;
     for (const q of questions) {
@@ -1321,6 +1321,7 @@ function putQuestions(s, name, { questions = [], question_events = [] }, who, { 
         const to = e.ev === "redirect" ? transferTo(db, e.to) : { uid: null, key: null };
         n += insertQEvent(db, name, { uid: u, question_uid: qu, ev: e.ev, text: e.text ?? null, option: e.option ?? null, parts: e.parts ?? null, to_uid: to.uid, to_key: to.key, at: e.at, reopen: !!e.reopen }, who(e), { ...(recorded && e.recorded_at ? { recordedAt: e.recorded_at } : {}), ignore });
     }
+    if (uidMap) for (const [k, v] of map) uidMap.set(k, v); // the caller may need the input uid → uid in this base map (promise targets)
     return n;
 }
 // addressee in views: { key, name } of a person, { owner: true, name: "plan owner" } or { key, unknown: true } (a person of another base)
@@ -4318,11 +4319,13 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     const cx = exportCards(s.db, name), cds = logs || cx.item_cards.length ? cx : {};
     // external references like the others: with logs always, otherwise only when non-empty (a card's reference goes with the board, if one exists)
     const refs = exportRefs(s.db, name), rx = logs || refs.length ? { refs } : {};
+    // promises journal like the others: with logs always, otherwise only when non-empty
+    const prms = exportPromises(s.db, name), prx = logs || prms.length ? { promises: prms } : {};
     // named snapshots like the others: with logs always, otherwise only when non-empty (the whole answer carries all of them)
     const psns = exportSnaps(s, ctx, name), pxs = logs || psns.length ? { plan_snaps: psns } : {};
     return withBotLeads(s.db, { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
         baselines: s.db.prepare(`select at, why, data, keymap from baselines where plan_uid = ${PU} order by id`).all(name),
-        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...pxs });
+        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...prx, ...pxs });
 }
 // records of the three journals and baseline snapshots newer than the cursor after = { e, l, c, b } and the new cursor; people: assignees the plan
 // refers to (stages, log entries): the mirror creates missing ones. The plan comes with its own uids and removed stages (removed); records carry
@@ -4351,16 +4354,18 @@ export function syncPlan(s, ctx, name, after = {}) {
         event_fixes: exportFixes(s.db, name, { authors: true, after }),
         // external references of the plan and its stages by cursor x (a card's go with the board, if one exists)
         refs: exportRefs(s.db, name, after.x ?? 0),
+        // the promise journal of the plan by cursor w
+        promises: exportPromises(s.db, name, after.w ?? 0),
         // named snapshots of the plan by cursor y (the structure and the rows as they were taken)
         plan_snaps: exportSnaps(s, ctx, name, after.y ?? 0),
         // cards: link records by cursor r, the cards of those records and snapshots by cursor s
         ...exportCards(s.db, name, { authors: true, after }),
         people: peopleList(s).filter((p) => used.has(p.key) && p.kind === "human").map(({ key, name: n, color }) => ({ key, name: n, color })),
-        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name), x: extRefsMax(s.db, name), y: snapsMax(s.db, name) },
+        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name), x: extRefsMax(s.db, name), y: snapsMax(s.db, name), w: promisesMax(s.db, name) },
         cursor: { e: Math.max(after.e ?? 0, maxOf("events")), l: Math.max(after.l ?? 0, maxOf("logs")), c: Math.max(after.c ?? 0, maxOf("plan_closes")), b: Math.max(after.b ?? 0, maxOf("baselines")),
             p: Math.max(after.p ?? 0, maxOf("plan_parks")), q: Math.max(after.q ?? 0, maxOf("questions")), a: Math.max(after.a ?? 0, maxOf("question_events")), n: Math.max(after.n ?? 0, maxOf("item_now")),
             i: Math.max(after.i ?? 0, maxOf("pilots")), j: Math.max(after.j ?? 0, maxOf("pilot_events")), k: Math.max(after.k ?? 0, maxOf("pilot_marks")), f: Math.max(after.f ?? 0, maxOf("event_fixes")),
-            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)), y: Math.max(after.y ?? 0, snapsMax(s.db, name)) },
+            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)), y: Math.max(after.y ?? 0, snapsMax(s.db, name)), w: Math.max(after.w ?? 0, promisesMax(s.db, name)) },
     });
 }
 // checking the plan structure's "uid ⇔ key" links: the link is by uid, the text address must derive from it. A mismatch (the address
@@ -4470,7 +4475,7 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
 // and via=legacy (a record cannot be attributed to another account); locally, as in the source record, none means null and legacy
 // keepAuthors: internal call only (copy into a draft): the author comes from the source record, with the account; not reachable over HTTP
 // draft: a name with ~ is allowed, entity uids are fresh, each has draft_of_uid of its source (only createDraft calls it)
-export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [], baselines = [], closes = [], parks = [], questions = [], question_events = [], nows = [], pilots = [], pilot_events = [], pilot_marks = [], event_fixes: fixes = [], cards: cardSrc = [], item_cards: clinks = [] } = {}, { keepAuthors = false, draft = false, keepPlanUid = false } = {}) {
+export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [], baselines = [], closes = [], parks = [], questions = [], question_events = [], nows = [], pilots = [], pilot_events = [], pilot_marks = [], event_fixes: fixes = [], cards: cardSrc = [], item_cards: clinks = [], promises: prms = [] } = {}, { keepAuthors = false, draft = false, keepPlanUid = false } = {}) {
     if (draft) planName(name); else newPlanName(name);
     allow(s, ctx, "import");
     structureShape(src, { tracksRequired: true });
@@ -4489,7 +4494,8 @@ export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [
     fixesShape(fixes);
     cardsShape(cardSrc);
     itemCardsShape(clinks, src);
-    uniqueUids({ events: evs, logs, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, item_cards: clinks });
+    promisesShape(prms);
+    uniqueUids({ events: evs, logs, closes, parks, questions, question_events, nows, pilots, pilot_events, pilot_marks, event_fixes: fixes, item_cards: clinks, promises: prms });
     noPlan(s, name);
     if (keepPlanUid && src.uid && !freeUid(s.db, "plans", src.uid)) fail("conflict", `plan ${src.uid} already exists in this base under another name`);
     for (const l of logs) if (l.who && !s.people.has(l.who)) fail("invalid", `log entry ${l.at}: no assignee ${l.who} (aiplan person)`);
@@ -4525,7 +4531,8 @@ export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [
             parks: parks.map((r) => ({ ...r, uid: r.uid && !parkOwner(s.db, r.uid) ? r.uid : randomUUID(), ...(r.event_uid ? { event_uid: evUids.get(r.event_uid) ?? r.event_uid } : {}), ...(r.key != null || r.item_uid != null ? at(r, r.key) : { key: null, item_uid: null }) })) });
         // questions: the stage by input uid (as the journal), the addressee is a person of this base by key, a migration review is the event uid in this base
         const author = keepAuthors ? (r) => uploadAuthor({ actor: null }, r) : (r) => uploadAuthor(ctx, r);
-        putQuestions(s, name, { questions, question_events }, author, { item: (u, k) => { const x = inc.ref(u, k); return x ? ids.get(x.id) : null; }, evUid: (u) => evUids.get(u) ?? u, fresh: draft });
+        const qids = new Map(); // input question uid → uid in this base (promise targets)
+        putQuestions(s, name, { questions, question_events }, author, { item: (u, k) => { const x = inc.ref(u, k); return x ? ids.get(x.id) : null; }, evUid: (u) => evUids.get(u) ?? u, fresh: draft, uidMap: qids });
         // a moved review (old client) with no question becomes one as in migration: a hanging one becomes a question at once, not after a restart
         if (!draft) fillQuestions(s.db, planUid(s.db, name));
         // "remaining": the stage by input uid, the record uid is its own if free (draft: fresh)
@@ -4541,8 +4548,17 @@ export function importPlan(s, ctx, { name, plan: src, events: evs = [], logs = [
         for (const r of clinks) { const x = inc.ref(r.item_uid, r.key);
             insertCardLink(s.db, { uid: !draft && r.uid && !s.db.prepare("select 1 from item_cards where uid = ?").get(r.uid) ? r.uid : randomUUID(),
                 item_uid: ids.get(x.id), card_uid: r.card ? ensureCardRow(s.db, r.card).uid : null, at: r.at, why: r.why }, author(r)); }
+        // promises: replayed by their own uid (a repeat is ignored, as the references), the target remapped to this base: the plan itself,
+        // a stage or a question by its input uid; a promise of a target not in the incoming structure is dropped, not an error.
+        // The authorship is kept as it was recorded on the server (like the mirror's rows)
+        for (const r of prms) {
+            const tu = r.target_type === "plan" ? pu : r.target_type === "stage" ? ids.get(r.target_uid.toLowerCase()) : qids.get(r.target_uid.toLowerCase()) ?? qids.get(r.target_uid);
+            if (!tu) continue;
+            s.db.prepare("insert into promises (uid, target_type, target_uid, plan_uid, hours, due, due_tz, why, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
+                .run(uidOf("promises", r), r.target_type, tu, pu, r.hours ?? null, r.due ?? null, r.due_tz ?? null, r.why, r.recorded_at, r.actor_user_id ?? null, r.via ?? null, r.actor_agent ?? null);
+        }
     });
-    return { name, items: src.items.length, events: evs.length, logs: logs.length, baselines: baselines.length, closes: closes.length, ...(parks.length ? { parks: parks.length } : {}), ...(questions.length ? { questions: questions.length } : {}), ...(nows.length ? { nows: nows.length } : {}), ...(pilots.length ? { pilots: pilots.length } : {}), ...(fixes.length ? { event_fixes: fixes.length } : {}), ...(clinks.length ? { item_cards: clinks.length } : {}) };
+    return { name, items: src.items.length, events: evs.length, logs: logs.length, baselines: baselines.length, closes: closes.length, ...(parks.length ? { parks: parks.length } : {}), ...(questions.length ? { questions: questions.length } : {}), ...(nows.length ? { nows: nows.length } : {}), ...(pilots.length ? { pilots: pilots.length } : {}), ...(fixes.length ? { event_fixes: fixes.length } : {}), ...(clinks.length ? { item_cards: clinks.length } : {}), ...(prms.length ? { promises: prms.length } : {}) };
 }
 // events of live stages of the incoming structure with their current key: what check verifies (events of removed stages are not counted)
 const liveOnly = (inc, evs) => evs.flatMap((e) => { const x = inc.ref(e.item_uid, e.key); return x?.live ? [{ ...e, key: x.key }] : x ? [] : [e]; });
@@ -4594,8 +4610,8 @@ function parksShape(parks, src) {
         fail("invalid", "parked is { at, ev: park|unpark, key? (a stage of the plan), why?, uid?, event_uid? }");
 }
 // a record uid appears once in one body: a duplicate is a form error, not a "silent" skip
-function uniqueUids({ events: evs = [], logs = [], closes = [], parks = [], questions = [], question_events = [], nows = [], pilots = [], pilot_events = [], pilot_marks = [], event_fixes = [], item_cards = [] }) {
-    for (const [t, xs] of [["events", evs], ["logs", logs], ["closes", closes], ["parks", parks], ["questions", questions], ["question_events", question_events], ["nows", nows], ["pilots", pilots], ["pilot_events", pilot_events], ["pilot_marks", pilot_marks], ["event_fixes", event_fixes], ["item_cards", item_cards]]) {
+function uniqueUids({ events: evs = [], logs = [], closes = [], parks = [], questions = [], question_events = [], nows = [], pilots = [], pilot_events = [], pilot_marks = [], event_fixes = [], item_cards = [], promises = [] }) {
+    for (const [t, xs] of [["events", evs], ["logs", logs], ["closes", closes], ["parks", parks], ["questions", questions], ["question_events", question_events], ["nows", nows], ["pilots", pilots], ["pilot_events", pilot_events], ["pilot_marks", pilot_marks], ["event_fixes", event_fixes], ["item_cards", item_cards], ["promises", promises]]) {
         const seen = new Set();
         for (const x of xs) { if (!x?.uid) continue; if (seen.has(x.uid)) fail("bad_request", `${t}: uid ${String(x.uid).slice(0, 64)} repeats in the body`); seen.add(x.uid); }
     }
@@ -4971,8 +4987,9 @@ export function sharedView(s, ctx, token) {
 // mirror_actor: { id, key } of the account that created the mirror (hanging --mine without the server: its rows); mirror_lost_at: the server
 // answered 403/404: access lost, the mirror leaves the views, the copy is read only by explicit ls/show
 // r: the cursor of card link records (item_cards), s: the cursor of card snapshots (card_snaps),
-// x: the cursor of external references (ext_refs) of this plan's targets, y: the cursor of named snapshots (plan_snaps) of the plan
-const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0, x: 0, y: 0 };
+// x: the cursor of external references (ext_refs) of this plan's targets, y: the cursor of named snapshots (plan_snaps) of the plan,
+// w: the cursor of the promise journal (promises) of the plan
+const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0, x: 0, y: 0, w: 0 };
 export const mirrorCursor = (row) => { try { return { ...CURSOR0, ...JSON.parse(row?.mirror_cursor ?? "{}") }; } catch { return { ...CURSOR0 }; } };
 export const mirrorActor = (row) => { try { const a = JSON.parse(row?.mirror_actor ?? "null"); return a && isStr(a.key) ? { id: a.id == null ? null : String(a.id), key: a.key } : null; } catch { return null; } };
 // mirrors (rows with mirror_of), with url only that one; lost: false excludes those that lost access
@@ -4984,7 +5001,7 @@ function syncShape(x) {
     if (!isObj(x) || !isObj(x.plan) || !isObj(x.cursor)) bad("expected { plan, events, logs, closes, cursor }");
     try { structureShape(x.plan, { tracksRequired: true }); } catch (e) { bad(e.message); }
     if (!isStr(x.plan.title) || !optStr(x.plan.baseline)) bad("title must be a string");
-    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs", "plan_snaps"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
+    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs", "promises", "plan_snaps"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
     const rec = (r) => isObj(r) && isStr(r.uid) && isStr(r.at) && isStr(r.recorded_at) && optStr(r.actor_user_id) && optStr(r.via) && optStr(r.actor_agent) && optStr(r.item_uid);
     for (const e of x.events ?? []) if (!rec(e) || !isStr(e.key) || !EVENTS.has(e.ev) || !optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !(e.ev === "hitch" && costOk(e.cost)))) bad("event");
     for (const l of x.logs ?? []) if (!rec(l) || !isStr(l.text) || !optStr(l.item) || !optStr(l.mr) || !optStr(l.who) || !optStr(l.unplanned_why) || !optStr(l.unplanned_from) || (l.id != null && !Number.isSafeInteger(l.id))) bad("log entry");
@@ -5012,6 +5029,11 @@ function syncShape(x) {
         && ["title", "type", "board", "column", "due", "src_updated_at"].every((f) => optStr(sn[f])) && (sn.state == null || CARD_STATE.has(sn.state))
         && (sn.members == null || (Array.isArray(sn.members) && sn.members.every((mm) => isObj(mm) && mm.id != null)));
     for (const sn of x.snaps ?? []) if (!snapOk(sn)) bad("card snapshot");
+    // promise records: a uid, a target kind, the journal row's own fields and authorship
+    const promOk = (r) => isObj(r) && isStr(r.uid) && ["plan", "stage", "question"].includes(r.target_type) && isStr(r.target_uid)
+        && (r.hours == null || (typeof r.hours === "number" && Number.isFinite(r.hours) && r.hours > 0 && r.hours <= 10000)) && optStr(r.due) && optStr(r.due_tz)
+        && isStr(r.why) && isStr(r.recorded_at) && optStr(r.actor_user_id) && optStr(r.via) && optStr(r.actor_agent);
+    for (const r of x.promises ?? []) if (!promOk(r)) bad("promise");
 }
 // the mirror plan's uid is the server plan's uid; a mirror created before entity uids (its uid came from a migration) cannot be matched with the server by uid
 function applyMirror(s, name, x, { reset = false } = {}) {
@@ -5072,6 +5094,16 @@ function applyMirror(s, name, x, { reset = false } = {}) {
         if (!here) { skipped++; continue; }
         db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
             .run(r.ref_uid, r.kind, r.ext_id, r.type, r.uid.toLowerCase(), r.recorded_at ?? new Date().toISOString(), r.actor_user_id ?? null, r.via ?? null, r.actor_agent ?? null);
+    }
+    // the plan's promise journal by its own uid (a repeat is ignored, as the references); the target must be in the copy: the plan itself,
+    // a stage or a question by their server uid. The row's authorship is kept as it was recorded on the server
+    for (const r of x.promises ?? []) {
+        const here = r.target_type === "plan" ? r.target_uid.toLowerCase() === pu
+            : r.target_type === "stage" ? !!db.prepare("select 1 from items where uid = ? and plan = ?").get(r.target_uid.toLowerCase(), name)
+                : !!db.prepare("select 1 from questions where uid = ? and plan_uid = ?").get(r.target_uid.toLowerCase(), pu);
+        if (!here) { skipped++; continue; }
+        db.prepare("insert into promises (uid, target_type, target_uid, plan_uid, hours, due, due_tz, why, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
+            .run(r.uid, r.target_type, r.target_uid.toLowerCase(), pu, r.hours ?? null, r.due ?? null, r.due_tz ?? null, r.why, r.recorded_at, r.actor_user_id ?? null, r.via ?? null, r.actor_agent ?? null);
     }
     // named snapshots of the plan by their own uid (a repeat is ignored, as the references); the structure and the rows are the stored JSON as is
     for (const sn of x.plan_snaps ?? []) {
@@ -5650,13 +5682,13 @@ function acceptRight(s, ctx, plan, it, cmd) {
     if (isPlanOwner(planRow(s, plan.name), a)) return; // the plan row (owner, co-owners): openPlan's plan carries no owner, and isPlanOwner lets everyone into an ownerless plan
     no("for its checker or the plan owner");
 }
-function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, take } = {}) {
+function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, take, due } = {}) {
     if (!EVENTS.has(ev)) fail("bad_request", `unknown event ${String(ev).slice(0, 40)} (${[...EVENTS].join("|")})`);
     // review (an event before questions existed) is compatible: a question to this stage, the text is why; the review event is no longer written
     if (ev === "review") {
         if (!why) fail("invalid", "review: --why is required");
-        if (effect != null || mr != null || days != null || cost != null) fail("invalid", "review: only --why (a question to the stage)");
-        const r = askTx(s, ctx, name, { text: why, items: [key], at }, { cmd: "review" });
+        if (effect != null || mr != null || days != null || cost != null) fail("invalid", "review: only --why and --due (a question to the stage)");
+        const r = askTx(s, ctx, name, { text: why, items: [key], at, due }, { cmd: "review" });
         return { plan: name, key: r.items[0], ev: "review", at: r.at, question: r.id, to: r.to };
     }
     const { plan, events } = openPlan(s, ctx, ev, name);
@@ -7620,6 +7652,13 @@ function exportRefs(db, name, after = 0) {
 // the plan's reference cursor (sync's max/cursor x): the id of the last reference of the plan or of its stages
 const extRefsMax = (db, name) => db.prepare(`select coalesce(max(id), 0) m from ext_refs
     where target_type in ('plan', 'stage') and target_uid in (select uid from plans where name = ? union all select uid from items where plan = ?)`).get(name, name).m;
+// the plan's promise journal rows for export and sync (like exportRefs): the whole record with its uid and authorship, in the order it was
+// written. The targets are the plan, its stages and its questions; plan_uid is the join (questions carry no uid in the export's target map)
+function exportPromises(db, name, after = 0) {
+    return db.prepare(`select ${PROMISE_COLS} from promises where id > ? and plan_uid = (select uid from plans where name = ?) order by id`).all(after, name);
+}
+// the plan's promise cursor (sync's max/cursor w): the id of the last promise record of the plan
+const promisesMax = (db, name) => db.prepare("select coalesce(max(id), 0) m from promises where plan_uid = (select uid from plans where name = ?)").get(name).m;
 
 // ── promises (promises journal, 009): the effort in hours and a promised deadline with its time zone, of a plan, a stage or a question ──
 // The last record of a target is its current promise; a record with both fields empty withdraws it; the earlier ones are its history
@@ -7662,6 +7701,16 @@ function creationPromise(hours, due, what) {
 const hoursOk = (hours, what) => {
     if (hours !== undefined && hours !== null && (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0 || hours > 10000)) fail("invalid", `${what} --hours: a number more than 0 and not more than 10000`);
 };
+// the incoming promises journal of an import: the rows export carries, as they were recorded (uid, target, the row's own authorship)
+function promisesShape(prms) {
+    if (!Array.isArray(prms)) fail("invalid", "promises is an array");
+    for (const r of prms) {
+        if (!isObj(r) || !isStr(r.uid) || !["plan", "stage", "question"].includes(r.target_type) || !isStr(r.target_uid) || !isStr(r.why) || !isStr(r.recorded_at)
+            || (r.hours != null && !(typeof r.hours === "number" && Number.isFinite(r.hours) && r.hours > 0 && r.hours <= 10000))
+            || !optStr(r.due) || !optStr(r.due_tz) || !optStr(r.actor_user_id) || !optStr(r.via) || !optStr(r.actor_agent))
+            fail("invalid", "a promise is { uid, target_type (plan, stage or question), target_uid, hours?, due?, due_tz?, why, recorded_at, actor_user_id?, via?, actor_agent? }");
+    }
+}
 // the target of a promise: the plan (neither key nor question), a stage by key, a question by its id (Q-<n>, <n>) or uid —
 // as answer/redirect resolve a question (needQuestion). The right is checked by the caller (promiseSet: the structure right or the
 // question's author/addressee; the reads below: as for show)

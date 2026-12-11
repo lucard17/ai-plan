@@ -471,6 +471,38 @@ expect "ref ls: the rows"         "jira:5" RF ref ls refp
 expect "ref ls: a stage"          "mm-post:201" RF ref ls refp/s1
 expect "ref: a bad reference"     "is lowercase letters" RF ref "MM:1"
 expect "ref of another type: conflict" "already refers to a plan" RF kcard add dept/sprint "X" --ref mm-post:101
+# promises (009), on their own base — a promise of a plan, a stage and a question: the hours and the promised deadline in every
+# --due form (a wall time in the plan zone, a named zone, a bare day), the carry-over and the withdrawal, the show with the
+# history and --json, the refusals; --hours/--due at creation (init, add), --due on ask and review
+PF() { PLAN_DB="$(newdb pf)" "$P" "$@"; }
+PF init pf "Promise" --hours 40 --due "2030-06-01 18:00" >/dev/null
+expect "promise: init --hours --due wrote it" "promise: 40 h · by 01.06 18:00" PF promise pf
+expect "promise: the history says so" "set at creation" PF promise pf
+PF promise pf --json | grep -q '"current"' && PF promise pf --json | grep -q '"history"' && ok "promise: show --json has current and history" || bad "promise: show --json"
+PF promise pf --hours 41 --why "one more hour of work" >/dev/null
+expect "promise: the due carries over" "promise: 41 h · by 01.06 18:00" PF promise pf
+expect "promise: two records" "2 records" PF promise pf
+PF track T "Track" --plan pf >/dev/null
+PF add s1 T "S1" 2 --plan pf --hours 5 --due "2030-05-01 12:00" >/dev/null
+expect "promise: add --hours --due" "promise: 5 h · by 01.05 12:00" PF promise pf/s1
+expect "promise: set on a stage" "promise: 6 h" PF promise pf/s1 --hours 6 --due "2030-05-02 12:00" --why "the stage moved"
+PF promise pf/s1 --due "2030-09-01 12:00 America/New_York" --why "a zone form" >/dev/null
+expect "promise: a named zone" "by 01.09 12:00 EDT" PF promise pf/s1
+PF promise pf/s1 --due "2030-10-01" --why "a day form" >/dev/null
+expect "promise: a bare day is its end" "by 01.10 23:59" PF promise pf/s1
+PF promise pf/s1 --due none --why "no deadline now" >/dev/null
+expect "promise: --due none withdraws the due" "promise: 6 h" PF promise pf/s1
+PF promise pf/s1 --hours none --why "nothing promised" | grep -q "withdrawn" && ok "promise: both fields empty withdraw" || bad "promise: withdrawal"
+expect "promise: withdrawn shows no promise" "no promise" PF promise pf/s1
+PF ask pf/s1 "when should the stage be ready, it is not clear from the plan alone" --due "2030-07-01 12:00" >/dev/null
+expect "promise: ask --due" "promise: by 01.07 12:00" PF promise pf/Q-1
+PF promise pf/Q-1 --json | grep -q '"current"' && ok "promise: a question's show --json" || bad "promise: question --json"
+PF review s1 --why "what should we do with this stage, the plan does not say" --plan pf --due "2030-08-01 12:00" >/dev/null
+expect "promise: review --due" "promise: by 01.08 12:00" PF promise pf/Q-2
+expect "promise: without --why refused" "--why" PF promise pf --hours 1
+expect "promise: a bad --due refused" "promise --due" PF promise pf --due "tomorrow" --why "x"
+expect "promise: hours 0 refused" "--hours" PF promise pf --hours 0 --why "x"
+expect "promise: a question has no hours" "no hours" PF promise pf/Q-1 --hours 2 --why "x"
 # named snapshots (plan_snaps), on their own base — snap: the plan fixed at this moment under a name (unique per plan forever,
 # "now" reserved); a duration change and an added stage are named by snap diff; snap ls lists, snap show prints the rows;
 # two plans in one command — one snapshot each

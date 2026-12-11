@@ -4587,6 +4587,60 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => k.db.prepare("delete from promises where uid = ?").run(pu), /journal is append-only/, "promises: delete is refused");
     k.db.close();
 }
+// promises in a transfer (009): export carries the whole journal, import replays it by uid (a repeat is ignored, the authorship as
+// recorded), sync carries the new rows by the cursor w and the mirror loads them. The round trip: export → import into a new base
+// → the same current promises and history. A promise of a target not in the incoming structure is dropped, not an error
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("pmrt.db");
+    const own = { actor: withActor(k, { id: "70", email: "prt@x.ru", name: "prter", roles: [] }), via: "cli" };
+    C.initPlan(k, own, { name: "rt", title: "Round trip" });
+    C.upsertTrack(k, own, "rt", { key: "T", title: "T" });
+    C.addItem(k, own, "rt", { key: "a", track: "T", title: "A", dur: 1 });
+    C.promiseSet(k, own, "rt", { hours: 6, due: "2030-01-10 18:00", why: "plan promise" });
+    C.promiseSet(k, own, "rt", { hours: 8, why: "more work" }); // the due carries over: two records of the plan
+    C.promiseSet(k, own, "rt", { key: "a", hours: 3, due: "2030-02-01 12:00", why: "stage promise" });
+    const q = C.askQuestion(k, own, "rt", { text: "when?", items: ["a"] });
+    C.promiseSet(k, own, "rt", { question: q.uid, due: "2030-03-01 18:00", why: "decide by then" });
+    // export carries the whole journal: every row as it was recorded, with its uid and authorship
+    const x = C.exportPlan(k, own, "rt", { logs: true });
+    assert.equal(x.promises.length, 4, "export: the promises journal of the plan");
+    assert.deepEqual(Object.keys(x.promises[0]).sort(), ["actor_agent", "actor_user_id", "due", "due_tz", "hours", "recorded_at", "target_type", "target_uid", "uid", "via", "why"].sort(), "export: every row field");
+    assert.deepEqual(x.promises.map((r) => r.target_type), ["plan", "plan", "stage", "question"], "export: the journal in the order it was written");
+    // import replays into a new base: the same current promises and history, the targets remapped (the question keeps its uid)
+    const k2 = newStore("pmrt-import.db");
+    const body = { name: "rt2", plan: x, questions: x.questions ?? [], question_events: x.question_events ?? [], promises: x.promises };
+    const r = C.importPlan(k2, local, body);
+    assert.equal(r.promises, 4, "import: the promises count in the answer");
+    assert.deepEqual(C.promiseOf(k2, local, "rt2"), C.promiseOf(k, own, "rt"), "import: the plan's current promise is the same");
+    assert.deepEqual(C.promiseOf(k2, local, "rt2", { key: "a" }), C.promiseOf(k, own, "rt", { key: "a" }), "import: the stage's current promise is the same");
+    assert.deepEqual(C.promiseOf(k2, local, "rt2", { question: q.uid }), C.promiseOf(k, own, "rt", { question: q.uid }), "import: the question's current promise is the same");
+    const hist = (st, nm, t) => C.promiseHistory(st, local, nm, t).map((h) => [h.why, h.hours, h.due, h.due_tz, h.recorded_at]);
+    assert.deepEqual(hist(k2, "rt2", { key: "a" }), hist(k, "rt", { key: "a" }), "import: the stage's history is the same");
+    assert.deepEqual(hist(k2, "rt2", {}), hist(k, "rt", {}), "import: the plan's history is the same");
+    // a second import of the same journal (another name): the uids are taken, the rows get fresh ones — no duplicates inside a plan
+    C.importPlan(k2, local, { ...body, name: "rt3" });
+    assert.equal(k2.db.prepare("select count(*) n from promises").get().n, 8, "import: a repeated import does not duplicate the journal");
+    // a promise of a target not in the journal is simply not there: the others are written
+    C.importPlan(k2, local, { ...body, name: "rt4", promises: x.promises.filter((p, i) => i !== 2) });
+    assert.equal(k2.db.prepare("select count(*) n from promises where plan_uid = (select uid from plans where name = 'rt4')").get().n, 3, "import: the missing target's promise is not written, the others are");
+    // ── sync and the mirror: the cursor w carries the new rows, the mirror loads them ──
+    const mir = newStore("pmrt-mir.db");
+    const fs = async (c) => C.syncPlan(k, own, "rt", c);
+    await C.createMirror(mir, "rt", "http://srv", fs);
+    assert.equal(mir.db.prepare("select count(*) n from promises").get().n, 4, "mirror: the journal is loaded on create");
+    assert.deepEqual(C.promiseOf(mir, local, "rt", { key: "a" }), C.promiseOf(k, own, "rt", { key: "a" }), "mirror: the copy's stage promise is the server's");
+    C.promiseSet(k, own, "rt", { key: "a", hours: 5, why: "moved" }); // a new row on the server
+    await C.refreshMirror(mir, "rt", fs);
+    assert.equal(mir.db.prepare("select count(*) n from promises").get().n, 5, "mirror: the new row comes by sync");
+    assert.equal(C.promiseOf(mir, local, "rt", { key: "a" }).hours, 5, "mirror: the copy's current promise is the new one");
+    // the cursor w: only the rows after it
+    const sy = C.syncPlan(k, own, "rt", { w: 0 });
+    assert.equal(sy.promises.length, 5, "sync: after w=0 the whole journal");
+    assert.ok(sy.max.w >= 1 && sy.cursor.w === sy.max.w, "sync: max and cursor carry w");
+    assert.equal(C.syncPlan(k, own, "rt", { w: sy.max.w }).promises.length, 0, "sync: nothing new after the cursor");
+    k.db.close(); k2.db.close(); mir.db.close();
+}
 // acceptance (010): a stage that names a check reports instead of closing; its checker accepts (a done with the evidence) or rejects (back to work).
 // The dates: today for the reports (the fold compares the day of the done with the day the check was set, check_set_at) and 2020-01-02 for a close
 // recorded before the check was named. The columns of migration 010 are items.check_kind, items.checker, items.checker_uid, items.check_set_at.

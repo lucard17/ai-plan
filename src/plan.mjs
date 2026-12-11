@@ -24,6 +24,14 @@
 //                                                       add and kcard add creates the object with a reference — a retry returns the
 //                                                       existing one; one external id points to one target, forever (a removed target
 //                                                       stays referenced; export and sync carry the references)
+//   aiplan promise <target> [--hours N] [--due "<when>"] --why "…"   a promise of a plan, a stage (<plan>/<key>) or a question
+//                                                       (<plan>/Q-<n>): the effort in hours and a promised deadline (a date, a date
+//                                                       with time and zone, ISO with offset); the journal is append-only — the last
+//                                                       record is the promise, the earlier ones are its history; a field not given
+//                                                       keeps its value, --due none withdraws the due, --hours none the hours;
+//                                                       without --hours/--due — the current promise and its history (--json);
+//                                                       --hours and --due on init and add, --due on ask and review — the promise
+//                                                       at creation ("set at creation"); export, import and sync carry the journal
 //   aiplan snap <plan>[,<plan>…] "<name>" [--why "…"]      a named snapshot of the plan (or of each plan) at this moment: the structure
 //                                                       and the computed rows under a name — unique per plan forever, "now" is reserved;
 //                                                       several plans — one snapshot each, one transaction (the plans live in one place);
@@ -52,7 +60,7 @@
 //                                                      --all-agents — everything; --agent K — only agent K's stages; --own — only the session agent's stages; --plain — the same selection, output as lines for a hook
 //                                                      hanging across all plans: waits for a decision, waits for something external, deployed without closing, stale, late.
 //                                                      --plain — lines "plan/key<TAB>kind<TAB>date<TAB>title" for hooks and scripts
-//   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A] [--ref <kind>:<ext_id>]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
+//   aiplan init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--inbox] [--agent A] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"]   a new plan locally; --shared — right on the server; --goal — the old name of --milestone
 //                                                       --inbox — an "outside programs" plan (a log entry without a stage and without a mark — only in it)
 //                                                       --ref — with an external reference: a retry of the same reference returns the plan it already points at
 //   aiplan track <key> "<title>" [--color #hex] [--agent A|-]   a track (exists — rename/recolor); aiplan track <key> --rm — delete an empty one
@@ -60,7 +68,7 @@
 //                                                       work: a short name — an agent of your account (created), <account>.<name> — an existing
 //                                                       agent; "-" — remove. The most specific one applies: stage → track → plan; none — the agent
 //                                                       of the last start. The assignee (--who) is a person, the agent is separate
-//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--ref <kind>:<ext_id>] [--unplanned --why "…" [--from S]]
+//   aiplan add <key> <track> "<title>" <dur> [--note "…"] [--waits a,b] [--after D] [--mr repo!N] [--who P] [--agent A] [--card <id|Kaiten link>] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"] [--unplanned --why "…" [--from S]]
 //                                                       --ref — with an external reference: a retry of the same reference returns the stage it already points at
 //                                                       --card — in the same step link the stage to a Kaiten card (aiplan card link; the card
 //                                                       is created and linked, the stage is its first stage)
@@ -104,7 +112,7 @@
 //   aiplan now <plan>/<key> "<what remains>" [--by D] [--held "…"]   the stage's "remaining": free text, "when" (a date in the plan time zone) and "what holds it"
 //                                                       (<plan>/Q-<n> in the text — a link to the question); aiplan now <key> - — remove. Visible in "Hanging" (by
 //                                                       "when"), the panel, the Gantt tooltip, ls, show and the feed (--kind now)
-//   aiplan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner]
+//   aiplan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner] [--due "<when>"]
 //            [--part "<point>" [--title "…"] [--option "label[ :: explanation]"]… [--multi] [--rec N[,M]|"…"]]… | --parts-file f.json]
 //                                                       a question to a decider: prints the id <plan>/Q-<n>; stages 0..n; options, recommendation, cost
 //                                                       of waiting; the default addressee — the agent's owner (an agent asks) or the plan owner
@@ -121,7 +129,7 @@
 //   aiplan redirect <plan>/Q-<n> --to <person>|owner [--why "…"]   redirect (the addressee or the plan owner); the history — in show
 //   aiplan questions [--plan P] [--open|--answered|--dropped|--all] [--who K] [--to K|owner] [--mine] [--json]   questions of both places (by default —
 //                                                       open ones); show <plan>/Q-<n> or show <uuid> — the whole question; serve /questions — the window
-//   aiplan review <key> --why "…"                       compatibility: a question to this stage (ask <plan>/<key> "<why>")
+//   aiplan review <key> --why "…" [--due "<when>"]      compatibility: a question to this stage (ask <plan>/<key> "<why>")
 //   aiplan pilot <plan>/<key> "<name>" --where "…" --next "YYYY-MM-DD[ HH:MM]" [--criterion "…"] [--target N --unit "…"] [--threshold "<name><op>number"]…   a pilot inside a stage: prints the id
 //                                                       <plan>/P-<n>; an open pilot puts the stage under observation (as after deployed). Anyone who
 //                                                       can see the plan may create one; the next check — in the plan time zone (a date without a time — until the end of the day).
@@ -228,7 +236,7 @@
 //   aiplan sql "<SQL>"                                   SQL over the base (read-only) + a temporary table state (the fold:
 //                                                       status, start, end, base_start, base_end, slack, critical, effect)
 //   aiplan import <plan.json> [--events f.jsonl] --plan <name> [--shared]   move a plan from JSON: takes all journals of the file (events,
-//                                                       log entries, baseline snapshots, closes, parks, questions, "remaining", pilots, fixes);
+//                                                       log entries, baseline snapshots, closes, parks, questions, "remaining", pilots, fixes, promises);
 //                                                       --events — events also from jsonl (both inputs add up, a repeated uid — refusal);
 //                                                       --shared — to the server; the client reads the files
 //   aiplan export [--structure]                          the whole plan with all journals — JSON to stdout (a move: the input of aiplan import);
@@ -446,6 +454,11 @@ const REST = {
     refFind: (ref) => ["GET", `/api/refs${qs({ ref })}`],
     refList: (target) => ["GET", `/api/refs/ls${qs({ target })}`],
     refAdd: (target, ref) => ["POST", "/api/refs", { target, ref }],
+    // promise (009) — the names match the core's exports (executor local): one record of the promise journal (promiseSet) and the
+    // current promise with its history (promiseShow — GET ?key=|?question=). The body is not noNull: null withdraws a field, an
+    // absent one keeps the previous value; the meaning and the rights are the core's (promiseSet, promiseOf, promiseHistory)
+    promiseSet: (n, t) => ["POST", `${pp(n)}/promise`, t],
+    promiseShow: (n, t) => ["GET", `${pp(n)}/promise${qs(t)}`],
     // named snapshots (plan_snaps) — the names match the core's exports (executor local): a take, the list, one snapshot and
     // the difference of two moments; the meaning, the visibility and the rights are the core's (snapTake, snapList, snapShow, snapDiff)
     snapTake: (plans, name, { why } = {}) => ["POST", "/api/snaps", noNull({ plans, name, why })],
@@ -554,6 +567,11 @@ const notFound = (re) => (e) => e instanceof PlanError && e.code === "not_found"
 // the executor: the same operations (async) — local → the core, remote → REST. Where REST has no exact twin of a CLI operation — the glue is here
 function executor(place) {
     const x = Object.fromEntries(Object.keys(REST).map((op) => [op, place === "local" ? async (...a) => core[op](s, ctx, ...a) : (...a) => remote.request(...REST[op](...a))]));
+    if (place === "local") {
+        // promiseShow has no single core twin (the core reads it in two: promiseOf and promiseHistory): the local glue returns
+        // the same form as the REST GET — { current, history }
+        x.promiseShow = async (n, t) => ({ current: await core.promiseOf(s, ctx, n, t), history: await core.promiseHistory(s, ctx, n, t) });
+    }
     if (place === "remote") {
         // track: exists — edit, does not — create (REST tells PATCH from POST)
         x.upsertTrack = (n, t) => remote.request(...REST.upsertTrack(n, t, "update")).catch((e) => { if (notFound(/^no track/)(e)) return remote.request(...REST.upsertTrack(n, t, "create")); throw e; });
@@ -631,6 +649,24 @@ const agentFlag = (c) => (flags.agent === undefined ? undefined : flags.agent ==
 // --ref <kind>:<ext_id> (init, add, kcard add): an external reference for the created object — a retry of the same reference
 // returns the existing one (the core answers with existed: true, the line says so); null — no flag
 const refFlag = (c) => (flags.ref === undefined ? null : flags.ref === true ? die(`${c} --ref <kind>:<ext_id>`) : String(flags.ref));
+// --hours N / --due "<when>" (promise, init, add; ask and review — only --due): absent — undefined (the field is not written, promiseSet
+// keeps the previous value); "none" — null (withdraw); hours a number > 0 and ≤ 10000, due any string (the core's parseDue reads it)
+const hoursFlag = (c) => {
+    if (flags.hours === undefined) return undefined;
+    if (flags.hours === true) die(`${c} --hours <N> (a number > 0 and ≤ 10000; "none" — withdraw the hours)`);
+    const v = String(flags.hours);
+    if (v === "none") return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n <= 0 || n > 10000) die(`${c} --hours: a number > 0 and ≤ 10000 (got "${v}")`);
+    return n;
+};
+const dueFlag = (c) => {
+    if (flags.due === undefined) return undefined;
+    if (flags.due === true) die(`${c} --due "<when>" (a date, a date with time and zone, ISO with offset; "none" — withdraw the due)`);
+    return String(flags.due);
+};
+// the promise line of a current promise or a history record: "40 h · by 15.12 18:00 MSK" (by — the label of the moment, due — the ISO one)
+const promLine = (p) => [p.hours != null ? `${p.hours} h` : null, p.due ? `by ${p.by ?? p.due}` : null].filter(Boolean).join(" · ") || "—";
 // where the plan is. Without PLAN_URL — local (as before: the core will say "no plan"), but a published copy is written only to the server.
 // With PLAN_URL — routeOf by the local row and the server's list: found locally — the list from the cache (60 s) or a live request with a short
 // timeout; the server did not answer / is not configured — local, one warning per cache window (the ambiguity is not checked). Not found
@@ -850,7 +886,7 @@ if (cmd === "plans") {
 }
 if (cmd === "init") {
     const [name, title] = pos;
-    if (!name || !title) die('init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--ref <kind>:<ext_id>]');
+    if (!name || !title) die('init <name> "<title>" [--milestone K] [--baseline D] [--shared] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"]');
     const place = flags.shared ? "remote" : "local";
     // ambiguity is caught at creation: a name taken in the other place is not created
     if (place === "local" && !LOCAL) die(NO_LOCAL);
@@ -864,8 +900,9 @@ if (cmd === "init") {
     }
     const agent = agentFlag("init");
     const refArg = refFlag("init");
+    const h0 = hoursFlag("init"), d0 = dueFlag("init"); // the promise at creation (009): --hours / --due
     if (flags.goal !== undefined) die(`init --goal: the plan's milestone — --milestone ${flags.goal}`);
-    const r = await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, ...(flags.space && flags.space !== true ? { space: String(flags.space) } : {}), baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}), ...(refArg ? { ref: refArg } : {}) });
+    const r = await (place === "local" ? L : R).initPlan({ name, title, milestone: flags.milestone, ...(flags.space && flags.space !== true ? { space: String(flags.space) } : {}), baseline: flags.baseline, ...(flags.inbox ? { inbox: true } : {}), ...(agent ? { agent } : {}), ...(refArg ? { ref: refArg } : {}), ...(h0 !== undefined ? { hours: h0 } : {}), ...(d0 !== undefined ? { due: d0 } : {}) });
     if (place === "remote") remote.rememberName(r.name);
     // --ref: a retry of the same reference returns the plan it already points at (the arguments of the retry are ignored)
     console.log(r.existed ? `plan ${r.name} already exists (ref ${refArg})` : place === "local" ? `plan ${r.name} created (${core.dbLabel(DB_PATH)})` : `plan ${r.name} created [server] (${URL_})`);
@@ -919,6 +956,9 @@ if (cmd === "import") {
     // external references and named snapshots are not part of the file import: the transfer form has no place for them (the plan
     // structure's strict schema refuses them, like the journals above); a mirror carries them by sync. The keys are dropped from the structure
     delete src.refs; delete src.plan_snaps;
+    // promises from the dump — a journal of the plan (009): replayed by uid, the authorship as recorded (like the mirror's rows)
+    const prms = Array.isArray(src.promises) ? src.promises : [];
+    delete src.promises;
     // --events — the old input (jsonl); it adds up with the file's events, a repeated uid between the inputs — refusal with the record's name
     const evs = [...fileEvs, ...(flags.events ? readFileSync(flags.events, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])];
     const evSeen = new Set();
@@ -928,9 +968,9 @@ if (cmd === "import") {
         evSeen.add(e.uid);
     }
     if (flags.shared && LOCAL && core.planRow(s, flags.plan) && !core.planRow(s, flags.plan).published_to) throw new PlanError("conflict", `plan ${flags.plan} already exists locally — to move it to the server: aiplan publish ${flags.plan}`);
-    const r = await (flags.shared ? R : L).importPlan({ name: flags.plan, plan: src, events: evs.map(withVia(TRANSFER.events)), logs: logs.map(withVia(TRANSFER.logs)), baselines: baselines.map(TRANSFER.baselines), closes: closes.map(TRANSFER.closes), ...(parks.length ? { parks } : {}), ...(questions.length ? { questions, question_events } : {}), ...(nows.length ? { nows } : {}), ...(pilots.length ? { pilots, pilot_events, pilot_marks } : {}), ...(fixes.length ? { event_fixes: fixes } : {}), ...(cards.length ? { cards } : {}), ...(clinks.length ? { item_cards: clinks } : {}) });
+    const r = await (flags.shared ? R : L).importPlan({ name: flags.plan, plan: src, events: evs.map(withVia(TRANSFER.events)), logs: logs.map(withVia(TRANSFER.logs)), baselines: baselines.map(TRANSFER.baselines), closes: closes.map(TRANSFER.closes), ...(parks.length ? { parks } : {}), ...(questions.length ? { questions, question_events } : {}), ...(nows.length ? { nows } : {}), ...(pilots.length ? { pilots, pilot_events, pilot_marks } : {}), ...(fixes.length ? { event_fixes: fixes } : {}), ...(cards.length ? { cards } : {}), ...(clinks.length ? { item_cards: clinks } : {}), ...(prms.length ? { promises: prms } : {}) });
     if (flags.shared) remote.rememberName(flags.plan);
-    console.log(`imported ${flags.plan}${flags.shared ? " [server]" : ""}: stages ${r.items}, events ${r.events}${r.logs ? `, log entries ${r.logs}` : ""}`);
+    console.log(`imported ${flags.plan}${flags.shared ? " [server]" : ""}: stages ${r.items}, events ${r.events}${r.logs ? `, log entries ${r.logs}` : ""}${r.promises ? `, promises ${r.promises}` : ""}`);
     process.exit(0);
 }
 if (cmd === "publish") {
@@ -1352,7 +1392,7 @@ function answerParts() {
 }
 if (cmd === "ask") {
     // aiplan ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner] [--at D]
-    const USAGE = 'ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner]';
+    const USAGE = 'ask <plan>[/<stage>[,<stage>…]] "<question>" [--option "…"]… [--rec "…"] [--cost "…"] [--to <person>|owner] [--due "<when>"]';
     const addr = pos[0], text = pos.slice(1).join(" ");
     const parts = askParts();
     if (!addr || !text) die(parts ? PART_ASK : USAGE);
@@ -1362,7 +1402,8 @@ if (cmd === "ask") {
     if (text.length < core.WHY_MIN && !options.length && !flags.rec && !parts) console.error("⚠️ too short: question · options (--option) · recommendation (--rec) · cost of waiting (--cost)");
     const { name, place } = await locate(pl, "ask", keys[0] ? { key: keys[0] } : {});
     const body = parts ? { text, items: keys, parts } : { text, items: keys, ...(options.length ? { options } : {}), rec: flags.rec };
-    const r = await exec(place).askQuestion(name, { ...body, cost: flags.cost, to: flags.to, at: flags.at });
+    const due0 = dueFlag("ask"); // the question's "decide by" (009): a promise record with why "set at creation"
+    const r = await exec(place).askQuestion(name, { ...body, cost: flags.cost, to: flags.to, at: flags.at, ...(due0 !== undefined ? { due: due0 } : {}) });
     console.log(`recorded [${PLACE[place].tag}]: ${r.id}${r.items.length ? ` → ${r.items.map((k) => `${name}/${k}`).join(", ")}` : ""} · addressee ${r.to ?? "plan owner"}${r.total > 1 ? ` · points ${r.total}` : ""}`);
     process.exit(0);
 }
@@ -2532,6 +2573,38 @@ if (cmd === "ref") {
     console.log(`${v.kind}:${v.ext_id} → ${line(v)} [${PLACE[place].tag}] · ${v.recorded_at} · ${qWho(v.author)}`);
     process.exit(0);
 }
+// promises (009): promise <target> [--hours N] [--due "<when>"] --why "…" — one record of the promise journal of a plan, a stage
+// (<plan>/<key>) or a question (<plan>/Q-<n>); without --hours/--due — the current promise and its history. The target goes where
+// the plan is (locate, as ref add parses its target); the journal is append-only: the last record of a target is its promise,
+// a field not given keeps its value, --due none / --hours none withdraws; the right as for the structure (a question — its author,
+// addressee or the plan owner)
+if (cmd === "promise") {
+    const addr = pos[0];
+    const USAGE = 'promise <target> [--hours N] [--due "<when>"] --why "…"   (a target: <plan>, <plan>/<key> or <plan>/Q-<n>; without --hours/--due — the current promise and its history)';
+    if (!addr || pos.length > 1) die(USAGE);
+    const i = addr.indexOf("/"), rest = i < 0 ? "" : addr.slice(i + 1);
+    if (rest.includes("/")) die(USAGE);
+    const { name: pn, place } = await locate(i < 0 ? addr : addr.slice(0, i), "promise");
+    // a question by its number (Q-<n> or <n>, as needQuestion reads it), a stage by its key, nothing — the plan itself
+    const isQ = /^Q-[1-9]\d{0,8}$/i.test(rest) || /^[1-9]\d{0,8}$/.test(rest);
+    const target = isQ ? { question: rest } : rest ? { key: rest } : {};
+    const said = `${pn}${rest ? `/${rest}` : ""} [${PLACE[place].tag}]`;
+    const hours = hoursFlag("promise"), due = dueFlag("promise");
+    const why = flags.why === undefined ? undefined : flags.why === true ? die('promise --why "…" needs a value') : String(flags.why);
+    const X = executor(place);
+    // show: the current promise and its history (no --hours, no --due, no --why)
+    if (hours === undefined && due === undefined && why === undefined) {
+        const v = await X.promiseShow(pn, target);
+        if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+        console.log(`${said} — ${v.current ? `promise: ${promLine(v.current)}` : "no promise"} · ${v.history.length} record${v.history.length === 1 ? "" : "s"}`);
+        for (const r of v.history) console.log(`  ${r.recorded_at} · ${qWho(r.author)} — ${r.why} (${promLine(r)})`);
+        process.exit(0);
+    }
+    if (why === undefined) die('promise: --why "…" is required');
+    const r = await X.promiseSet(pn, { ...target, why, ...(hours !== undefined ? { hours } : {}), ...(due !== undefined ? { due } : {}) });
+    console.log(r.withdrawn ? `${said} — promise withdrawn` : `${said} — promise: ${promLine(r)}`);
+    process.exit(0);
+}
 // the text form of snap diff: one line per change (+ added, - removed, ~ renamed, a field change, a move in working days, a status)
 const snapDiffLines = (v) => {
     const val = (x) => (x == null ? "—" : Array.isArray(x) ? (x.length ? x.join(", ") : "—") : String(x));
@@ -2788,11 +2861,13 @@ switch (cmd) {
     }
     case "add": {
         const [key, track, title, dur] = pos;
-        if (!key || !track || !title || !dur) die('add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N] [--ref <kind>:<ext_id>]');
+        if (!key || !track || !title || !dur) die('add <key> <track> "<title>" <dur|-> [--waits a,b] [--after D] [--mr repo!N] [--ref <kind>:<ext_id>] [--hours N] [--due "<when>"]');
         const refArg = refFlag("add");
+        const h0 = hoursFlag("add"), d0 = dueFlag("add"); // the promise at creation (009): --hours / --due
         const item = { key, track, title, dur: dur === "-" ? null : Number(dur), ...(flags.note ? { note: String(flags.note) } : {}), ...(flags.waits ? { waits: String(flags.waits).split(",") } : {}),
             ...(flags.after ? { after: flags.after } : {}), ...(flags.mr ? { mr: [flags.mr] } : {}), ...(flags.who ? { who: String(flags.who) } : {}), ...(agentFlag("add") ? { agent: agentFlag("add") } : {}),
-            ...(flags.unplanned ? { unplanned: unplannedWhy("add") } : {}), ...(flags.from && flags.from !== true ? { unplanned_from: String(flags.from) } : {}), ...orderFlags("add"), ...(refArg ? { ref: refArg } : {}) };
+            ...(flags.unplanned ? { unplanned: unplannedWhy("add") } : {}), ...(flags.from && flags.from !== true ? { unplanned_from: String(flags.from) } : {}), ...orderFlags("add"), ...(refArg ? { ref: refArg } : {}),
+            ...(h0 !== undefined ? { hours: h0 } : {}), ...(d0 !== undefined ? { due: d0 } : {}) };
         // --card links in the same step: locally Kaiten is read before addItem (a refusal means no stage),
         // to the server goes the link (the server reads it); why defaults to "stage created from card <ref>"
         let cardArg = null;
@@ -2874,7 +2949,8 @@ switch (cmd) {
     case "review": {
         // compatible: a question to this stage (text in --why); options, recommendation, cost of waiting, addressee: aiplan ask
         if (flags.why && String(flags.why).length < core.WHY_MIN) console.error("⚠️ too short: question · options · recommendation · cost of waiting (more: aiplan ask … --option --rec --cost)");
-        const r = await X.addEvent(NAME, pos[0], { ev: "review", why: flags.why, at: flags.at });
+        const due0 = dueFlag("review"); // the question's "decide by" (009): a promise record with why "set at creation"
+        const r = await X.addEvent(NAME, pos[0], { ev: "review", why: flags.why, at: flags.at, ...(due0 !== undefined ? { due: due0 } : {}) });
         if (r.question) console.log(`recorded [${PLACE[place].tag}]: ${r.question} → ${NAME}/${r.key} · addressee ${r.to ?? "plan owner"}`);
         else said(place, r); // a server from before questions: as an event
         break;
