@@ -24,6 +24,15 @@
 //                                                       add and kcard add creates the object with a reference — a retry returns the
 //                                                       existing one; one external id points to one target, forever (a removed target
 //                                                       stays referenced; export and sync carry the references)
+//   aiplan snap <plan>[,<plan>…] "<name>" [--why "…"]      a named snapshot of the plan (or of each plan) at this moment: the structure
+//                                                       and the computed rows under a name — unique per plan forever, "now" is reserved;
+//                                                       several plans — one snapshot each, one transaction (the plans live in one place);
+//                                                       the right as rebaseline (take) and as show (ls, show, diff)
+//   aiplan snap ls <plan> [--json]                        the snapshots of a plan, by the moment
+//   aiplan snap show <plan> "<name>" [--json]             the Gantt rows of the snapshot: key, title, start, end, status
+//   aiplan snap diff <plan> "<a>" ["<b>"|now] [--json]    the difference of two moments (b defaults to now): + added, - removed,
+//                                                       ~ renamed, field changes (dur, who, track, waits, after, title), dates moved
+//                                                       in working days, status; the baseline stays as it is — a snapshot moves nothing
 //   aiplan space ls|show|add|grant|revoke|close|open|rename|move|rm …   the tree of spaces above plans (roles reader < DEV < PM < writer < admin; a closed space is seen by those with a role)
 //   aiplan move <plan> <space> --why "…"               move a plan to a space (PM in both, or the plan owner with DEV in the target) · init … --space <addr>
 //   aiplan park <plan>[/<key>] --why "…"              parked: a plan (plan owner) or a stage — without dates, out of "Hanging" (except questions), load
@@ -437,6 +446,12 @@ const REST = {
     refFind: (ref) => ["GET", `/api/refs${qs({ ref })}`],
     refList: (target) => ["GET", `/api/refs/ls${qs({ target })}`],
     refAdd: (target, ref) => ["POST", "/api/refs", { target, ref }],
+    // named snapshots (plan_snaps) — the names match the core's exports (executor local): a take, the list, one snapshot and
+    // the difference of two moments; the meaning, the visibility and the rights are the core's (snapTake, snapList, snapShow, snapDiff)
+    snapTake: (plans, name, { why } = {}) => ["POST", "/api/snaps", noNull({ plans, name, why })],
+    snapList: (n) => ["GET", `${pp(n)}/snaps`],
+    snapShow: (n, name) => ["GET", `${pp(n)}/snaps/${enc(name)}`],
+    snapDiff: (n, a, b) => ["GET", `${pp(n)}/snaps-diff${qs({ a, b: b ?? "now" })}`],
     spaceList: () => ["GET", "/api/spaces"],
     spaceShow: (a) => ["GET", `/api/spaces/show${qs({ space: a })}`],
     spaceAdd: (b) => ["POST", "/api/spaces", noNull(b)],
@@ -901,9 +916,9 @@ if (cmd === "import") {
     // the strict schema rejects them, in struct the core does not see them); empty — like an old file: the body without these fields
     const cards = Array.isArray(src.cards) ? src.cards : [], clinks = Array.isArray(src.item_cards) ? src.item_cards : [];
     delete src.cards; delete src.item_cards;
-    // external references are not part of the file import: the transfer form has no place for them (the plan structure's strict
-    // schema refuses them, like the journals above); a mirror carries them by sync. The key is dropped from the structure
-    delete src.refs;
+    // external references and named snapshots are not part of the file import: the transfer form has no place for them (the plan
+    // structure's strict schema refuses them, like the journals above); a mirror carries them by sync. The keys are dropped from the structure
+    delete src.refs; delete src.plan_snaps;
     // --events — the old input (jsonl); it adds up with the file's events, a repeated uid between the inputs — refusal with the record's name
     const evs = [...fileEvs, ...(flags.events ? readFileSync(flags.events, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [])];
     const evSeen = new Set();
@@ -2512,6 +2527,84 @@ if (cmd === "ref") {
     const v = await executor(place).refFind(sub);
     if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
     console.log(`${v.kind}:${v.ext_id} → ${line(v)} [${PLACE[place].tag}] · ${v.recorded_at} · ${qWho(v.author)}`);
+    process.exit(0);
+}
+// the text form of snap diff: one line per change (+ added, - removed, ~ renamed, a field change, a move in working days, a status)
+const snapDiffLines = (v) => {
+    const val = (x) => (x == null ? "—" : Array.isArray(x) ? (x.length ? x.join(", ") : "—") : String(x));
+    const out = [];
+    for (const k of v.added) out.push(`+ ${k}`);
+    for (const k of v.removed) out.push(`- ${k}`);
+    for (const r of v.renamed) out.push(`~ ${r.from} → ${r.to}`);
+    for (const c of v.changed) out.push(`${c.key}: ${c.field} ${val(c.from)} → ${val(c.to)}`);
+    for (const m of v.moved) {
+        const parts = [];
+        if (m.start) parts.push(`start ${m.start > 0 ? "+" : ""}${m.start} wd`);
+        if (m.end) parts.push(`end ${m.end > 0 ? "+" : ""}${m.end} wd`);
+        if (parts.length) out.push(`${m.key}: ${parts.join(", ")}`);
+    }
+    for (const st of v.status) out.push(`${st.key}: status ${val(st.from)} → ${val(st.to)}`);
+    return out;
+};
+// named snapshots (plan_snaps): snap <plan>[,<plan>…] "<name>" [--why "…"] — fix the plan at this moment under a name; snap ls,
+// snap show, snap diff — read. The plans of one command live in one place (a snapshot is made in one base, one transaction);
+// "now" is a reserved name (snap diff … now is the current state)
+if (cmd === "snap") {
+    const [sub, a1, a2, a3] = pos;
+    const USAGE = 'snap <plan>[,<plan>…] "<name>" [--why "…"] · snap ls <plan> [--json] · snap show <plan> "<name>" [--json] · snap diff <plan> "<a>" ["<b>"|now] [--json]';
+    let why;
+    if (flags.why !== undefined) { if (flags.why === true) die('snap: --why "…" needs a value'); why = String(flags.why); }
+    if (sub === "ls" || sub === "show" || sub === "diff") {
+        // pos includes the subcommand: ls/show are <sub> <plan> [<name>], diff is <sub> <plan> <a> [<b>]
+        if (!a1 || pos.length > (sub === "diff" ? 4 : 3)) die(USAGE);
+        // a read: as show (a mirror is read from its copy, a closed plan's snapshots stay readable)
+        const { name: pn, place } = await locate(a1, "show");
+        const X = executor(place), tag = PLACE[place].tag;
+        if (sub === "ls") {
+            const v = await X.snapList(pn);
+            if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+            console.log(`plan ${pn} [${tag}] — ${v.length} snapshot${v.length === 1 ? "" : "s"}`);
+            for (const r of v) console.log(`  ${r.name}  · ${r.at} · ${r.items} stage${r.items === 1 ? "" : "s"} · ${qWho(r.author)}${r.why ? ` — ${r.why}` : ""}`);
+            if (!v.length) console.log("  no snapshots");
+            process.exit(0);
+        }
+        if (!a2) die(USAGE);
+        if (sub === "show") {
+            const v = await X.snapShow(pn, a2);
+            if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+            console.log(`snapshot "${v.name}" of plan ${pn} [${tag}] — ${v.at}${v.why ? ` · ${v.why}` : ""}`);
+            const it = new Map(v.structure.items.map((i) => [i.uid, i]));
+            const ent = Object.entries(v.rows);
+            const w = Math.max(3, ...ent.map(([u]) => [...(it.get(u)?.key ?? "?")].length));
+            for (const [u, r] of ent) {
+                const i = it.get(u);
+                const title = [...(i?.title ?? "")].slice(0, 40).join("");
+                console.log(`  ${(i?.key ?? "?").padEnd(w)}  ${title.padEnd(30)}  ${r.start ?? "—"} → ${r.end ?? "—"}  ${r.status ?? "—"}`);
+            }
+            if (!ent.length) console.log("  no stages");
+            process.exit(0);
+        }
+        const v = await X.snapDiff(pn, a2, a3);
+        if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
+        const lines = snapDiffLines(v);
+        console.log(`${pn}: ${v.a} → ${v.b}`);
+        console.log(lines.length ? lines.join("\n") : "no changes");
+        process.exit(0);
+    }
+    // take: <plan>[,<plan>…] "<name>" — here pos[0] is the plan list, not a subcommand; the plans of one command
+    // live in one place (one snapshot per plan, the same name and moment, one transaction)
+    const [pls, nm] = pos;
+    if (!pls || !nm || pos.length > 2) die(USAGE);
+    const plans = [...new Set(pls.split(",").map((x) => x.trim()).filter(Boolean))];
+    if (!plans.length) die(USAGE);
+    let place = null; const names = [];
+    for (const n of plans) {
+        const r = await locate(n, "snap");
+        if (place && r.place !== place) die(`snap: the plans live in different places (${place} and ${r.place}): snapshot one place at a time`);
+        place = r.place; names.push(r.name);
+    }
+    const rs = await executor(place).snapTake(names, nm, { why });
+    for (const r of rs) console.log(`snapshot "${r.name}" taken [${PLACE[place].tag}]: plan ${r.plan} — ${r.items} stage${r.items === 1 ? "" : "s"}`);
     process.exit(0);
 }
 if (cmd === "park" || cmd === "unpark") {

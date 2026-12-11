@@ -132,6 +132,30 @@ removed stage stays referenced. `export` carries the plan's and its stages' refe
 `x`, and a mirror stores them (`ref` works on a mirror); file `import` does not carry them. Two concurrent creates with the same reference
 are serialised by the service's write lock: the second returns the first one's object. Migration `006` (additive).
 
+## Snapshots
+
+A snapshot fixes a plan at a moment under a name: its structure (tracks, stages with their uids, durations, who, "waits",
+"not before") and the computed rows (start, end, slack, critical, status, the baseline dates). The baseline stays as it
+is — slip is still counted from it, a snapshot moves nothing. Cross-plan links are kept as their nature: the stage waits
+for `<other plan>/<stage>`, the snapshot keeps the target's uid and the address at the moment; a wait into a plan the
+reader cannot see is returned without its address and plan (as unavailable, the same rule as for the plan itself).
+
+| Command | |
+| --- | --- |
+| `snap <plan>[,<plan>…] "<name>" [--why "…"]` | a snapshot of the plan (or of each plan) at this moment: one snapshot per plan, the same name and moment, one transaction — all or nothing, a name taken in any of the plans is a conflict naming it. The plans of one command live in one place. The right as `rebaseline` (the plan owner, a co-owner or a PM in its space) |
+| `snap ls <plan>` (`--json`) | the plan's snapshots by the moment: name, at, why, author, the stages counted |
+| `snap show <plan> "<name>"` (`--json`) | the snapshot's Gantt rows: key, title, start, end, status; `--json` — the whole answer (structure and rows) |
+| `snap diff <plan> "<a>" ["<b>"\|now]` (`--json`) | the difference of two moments (`b` defaults to `now` — the current structure and rows): stages added, removed, renamed; changed fields (`dur`, `who`, `track`, `waits`, `after`, `title`); start and end moved by N working days; status changes. Stages are matched by uid, a rename is a rename |
+
+REST: `GET /api/plans/<plan>/snaps`, `GET /api/plans/<plan>/snaps/<name>` (the name URL-encoded),
+`GET /api/plans/<plan>/snaps-diff?a=&b=`, `POST /api/snaps` (`{ plans: [..], name, why? }`).
+
+Semantics: the name is 1–80 characters without control characters, unique per plan forever (the same name in two plans
+is fine; a removed or misnamed snapshot is superseded by a new name — the journal is append-only); `now` is a reserved
+name (`snap diff … now` is the current state). The right to read is as for `show`: a closed plan's snapshots stay
+readable. `export` carries the plan's snapshots (`plan_snaps`), `sync` carries them after the cursor `y`, and a mirror
+stores them. Migration `007` (additive).
+
 ## Environment variables
 
 | Variable | Where | What |

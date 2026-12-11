@@ -302,6 +302,9 @@ const B = {
     // external references (ext_refs): attach a reference <kind>:<ext_id> to an existing target (<plan>, <plan>/<key> or K-<n>);
     // the meaning and the rights are the core's (the right to change the target; one external id points to one target, forever)
     refAdd: V.obj({ target: V.text, ref: V.text }),
+    // snap: a named snapshot of one or more plans at this moment (one snapshot per plan, one transaction); the name is 1…80
+    // characters without control characters and unique per plan forever, "now" is reserved — the meaning is the core's (snapTake)
+    snapTake: V.obj({ plans: V.arr(V.name, 50), name: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= 80 && !/[\p{Cc}]/u.test(v) ? v : bad(`${f}: string of 1…80 characters, without control characters`)), "why?": V.text }),
     // spaces: an address is root/team/…; a role is checked by the core
     spaceAdd: V.obj({ "parent?": V.text, key: V.text, "title?": V.text, "visibility?": V.text, "note?": V.text }),
     spaceGrant: V.obj({ space: V.text, person: V.text, "role?": V.text, why: V.text }),
@@ -361,8 +364,8 @@ const Q = {
     before: (v) => (core.FEED_CURSOR_RE.test(v) ? v : bad("before: feed page cursor (next of the previous page)")),
     limit: (v) => (/^\d{1,3}$/.test(v) && +v >= 1 && +v <= core.FEED_MAX ? +v : bad(`limit: integer 1…${core.FEED_MAX}`)),
     after: (v) => {
-        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s, x }"); }
-        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor, "x?": cursor })(a, "after");
+        let a; try { a = JSON.parse(v); } catch { bad("after: JSON { e, l, c, b, p, q, a, n, i, j, k, f, r, s, x, y }"); }
+        return V.obj({ "e?": cursor, "l?": cursor, "c?": cursor, "b?": cursor, "p?": cursor, "q?": cursor, "a?": cursor, "n?": cursor, "i?": cursor, "j?": cursor, "k?": cursor, "f?": cursor, "r?": cursor, "s?": cursor, "x?": cursor, "y?": cursor })(a, "after");
     },
     // questions: state, addressee (person key or owner), mine only; pilots: open | closed | all (the meaning per kind is checked by the core: 422);
     // goals states: goals are active | set | paused | reached | cancelled | all (one shared whitelist, meaning: core)
@@ -371,6 +374,9 @@ const Q = {
     // external references: <kind>:<ext_id> and a target (<plan>, <plan>/<key> or K-<n>); the format is the core's (parseRef, refTargetAt)
     ref: (v) => V.text(v, "ref"),
     target: (v) => V.text(v, "target"),
+    // snap diff: the two moments — a snapshot name, b may be "now"; the existence and the format are the core's (snapDiff)
+    a: (v) => V.text(v, "a"),
+    b: (v) => V.text(v, "b"),
 };
 // pilot list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const PILOTS_Q = ["plan", "state"];
@@ -420,6 +426,9 @@ function cursor(v, f) { return Number.isSafeInteger(v) && v >= 0 ? v : bad(`${f}
 const seg = (x) => { try { return decodeURIComponent(x); } catch { bad("path: broken percent-encoding"); } };
 const planParam = (x) => { const r = planSegment(x); if (r.error) throw new PlanError(...r.error); return r.name; };
 const keyParam = (x) => V.key(seg(x), "key in path");
+// a snapshot name in the path (/api/plans/<plan>/snaps/<name>): URL-encoded; 1…80 characters without control characters, as the core
+// takes them (the meaning — the name unique per plan, "now" reserved — is the core's, snapTake)
+const snapNameParam = (x) => { const a = seg(x); return a.length >= 1 && [...a].length <= 80 && !/[\p{Cc}]/u.test(a) ? a : bad("snap name: string of 1…80 characters, without control characters"); };
 
 // ── routes ──────────────────────────────────────────────────────────────────────────────────────────────
 // [method, path, { body?, query?: [names], html?, read? }, (s, ctx, { p, q, b }) → result]. p is the path segments: the plan is p[0]
@@ -461,6 +470,13 @@ const ROUTES = [
     ["GET", /^\/api\/refs$/, { query: ["ref"] }, (s, ctx, { q }) => core.refFind(s, ctx, q.ref)],
     ["GET", /^\/api\/refs\/ls$/, { query: ["target"] }, (s, ctx, { q }) => core.refList(s, ctx, q.target)],
     ["POST", /^\/api\/refs$/, { body: B.refAdd }, (s, ctx, { b }) => core.refAdd(s, ctx, b.target, b.ref)],
+    // named snapshots (plan_snaps): the snapshots of a plan (GET …/snaps), one of them (GET …/snaps/<name>, the name URL-encoded),
+    // the difference of two moments (GET …/snaps-diff?a=&b=, b defaults to now) and a take (POST /api/snaps { plans, name, why? });
+    // the meaning, the visibility and the rights are the core's (snapList, snapShow, snapDiff, snapTake)
+    ["GET", new RegExp(`^${P}/snaps$`), {}, (s, ctx, { p }) => core.snapList(s, ctx, p[0])],
+    ["GET", new RegExp(`^${P}/snaps/([^/]+)$`), {}, (s, ctx, { p }) => core.snapShow(s, ctx, p[0], p[1])],
+    ["GET", new RegExp(`^${P}/snaps-diff$`), { query: ["a", "b"] }, (s, ctx, { p, q }) => core.snapDiff(s, ctx, p[0], q.a, q.b)],
+    ["POST", /^\/api\/snaps$/, { body: B.snapTake }, (s, ctx, { b }) => core.snapTake(s, ctx, b.plans, b.name, { why: b.why })],
     // spaces: a tree above plans (the address is in the query or the body: it contains slashes)
     ["GET", /^\/api\/spaces$/, {}, (s, ctx) => core.spaceList(s, ctx)],
     ["GET", /^\/api\/spaces\/show$/, { query: ["space"] }, (s, ctx, { q }) => core.spaceShow(s, ctx, q.space ?? "root")],
@@ -619,7 +635,7 @@ function draftParam(s, ctx, [src, d]) {
 // /api/people/<key> is a key
 function params(path, raw) {
     if (path.startsWith("/api/resolve/")) return raw.map((x) => { const a = seg(x); return /^[\w.~:/-]{1,200}$/.test(a) ? a : bad("address: plan, plan/key, plan:track or uuid"); });
-    if (path.startsWith("/api/plans/")) return raw.map((x, n) => (n === 0 || (n === 1 && /^\/api\/plans\/[^/]+\/drafts\//.test(path)) ? planParam(x) : keyParam(x)));
+    if (path.startsWith("/api/plans/")) return raw.map((x, n) => (n === 0 || (n === 1 && /^\/api\/plans\/[^/]+\/drafts\//.test(path)) ? planParam(x) : n === 1 && /^\/api\/plans\/[^/]+\/snaps\//.test(path) ? snapNameParam(x) : keyParam(x)));
     if (path.startsWith("/api/off/")) return raw.map((x) => V.date(seg(x), "day in path"));
     // a share token: an unknown form is 404, like an unknown token (the answer does not tell a malformed link from a dead one)
     if (path.startsWith("/api/share/")) return raw.map((x) => { const a = seg(x); if (!core.SHARE_TOKEN_RE.test(a)) throw new PlanError("not_found", "no such link"); return a; });

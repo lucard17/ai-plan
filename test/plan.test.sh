@@ -467,6 +467,36 @@ expect "ref ls: the rows"         "jira:5" RF ref ls refp
 expect "ref ls: a stage"          "mm-post:201" RF ref ls refp/s1
 expect "ref: a bad reference"     "is lowercase letters" RF ref "MM:1"
 expect "ref of another type: conflict" "already refers to a plan" RF kcard add dept/sprint "X" --ref mm-post:101
+# named snapshots (plan_snaps), on their own base — snap: the plan fixed at this moment under a name (unique per plan forever,
+# "now" reserved); a duration change and an added stage are named by snap diff; snap ls lists, snap show prints the rows;
+# two plans in one command — one snapshot each
+SN() { PLAN_DB="$(newdb sn)" "$P" "$@"; }
+SN init sp "Snap" >/dev/null
+SN track T "Track" --plan sp >/dev/null
+SN add a T "A" 2 --plan sp >/dev/null
+SN add b T "B" 1 --waits a --plan sp >/dev/null
+expect "snap: taken"               'snapshot "s1" taken' SN snap sp "s1" --why "at the start"
+SN set a --dur 5 --plan sp >/dev/null
+SN add d T "D" 1 --plan sp >/dev/null
+expect "snap diff: the duration"   "a: dur 2 → 5" SN snap diff sp "s1"
+SN snap diff sp "s1" | grep -q "+ d" && ok "snap diff: the added stage" || bad "snap diff: the added stage is missing"
+SN snap diff sp "s1" | grep -q "a: end +3 wd" && ok "snap diff: the moved end" || bad "snap diff: the moved end is missing"
+expect "snap diff: no changes"     "no changes" SN snap diff sp "s1" "s1"
+SN snap diff sp "s1" --json | grep -q '"added"' && ok "snap diff: --json" || bad "snap diff: --json has no added"
+expect "snap ls: the count"        "1 snapshot" SN snap ls sp
+expect "snap ls: the row"          "at the start" SN snap ls sp
+expect "snap show: the header"     'snapshot "s1"' SN snap show sp "s1"
+SN snap show sp "s1" | grep -q "^  a " && ok "snap show: a row" || bad "snap show: no row for a"
+SN snap show sp "s1" --json | grep -q '"rows"' && ok "snap show: --json" || bad "snap show: --json has no rows"
+expect "snap: a taken name"        "already taken" SN snap sp "s1"
+expect "snap: now is reserved"     "reserved" SN snap sp "now"
+SN init sq "Other" >/dev/null
+SN track T "Track" --plan sq >/dev/null
+SN add z T "Z" 1 --plan sq >/dev/null
+# the take runs once and both lines are checked in the captured output: taking the same name a second time is refused
+two="$(SN snap sp,sq "both" 2>&1)"
+case "$two" in *'snapshot "both" taken [local]: plan sp'*) ok "snap: two plans";; *) bad "snap: two plans — missing in: $two";; esac
+case "$two" in *"plan sq — 1 stage"*) ok "snap: the second plan";; *) bad "snap: the second plan is missing — in: $two";; esac
 # the "Boards" page on the loopback serve (its own base): columns, ranks, WIP, overdue, labels; Alt+arrows and drag and drop, "+", the card panel,
 # filters; harmful text in titles and a comment stays text (lib/browser.mjs boards)
 if [ "$have_browser" = 1 ]; then

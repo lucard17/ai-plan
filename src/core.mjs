@@ -4138,9 +4138,11 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     const cx = exportCards(s.db, name), cds = logs || cx.item_cards.length ? cx : {};
     // external references like the others: with logs always, otherwise only when non-empty (a card's reference goes with the board, if one exists)
     const refs = exportRefs(s.db, name), rx = logs || refs.length ? { refs } : {};
+    // named snapshots like the others: with logs always, otherwise only when non-empty (the whole answer carries all of them)
+    const psns = exportSnaps(s.db, name), pxs = logs || psns.length ? { plan_snaps: psns } : {};
     return { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
         baselines: s.db.prepare(`select at, why, data, keymap from baselines where plan_uid = ${PU} order by id`).all(name),
-        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx };
+        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...pxs };
 }
 // records of the three journals and baseline snapshots newer than the cursor after = { e, l, c, b } and the new cursor; people: assignees the plan
 // refers to (stages, log entries): the mirror creates missing ones. The plan comes with its own uids and removed stages (removed); records carry
@@ -4168,14 +4170,16 @@ export function syncPlan(s, ctx, name, after = {}) {
         event_fixes: exportFixes(s.db, name, { authors: true, after }),
         // external references of the plan and its stages by cursor x (a card's go with the board, if one exists)
         refs: exportRefs(s.db, name, after.x ?? 0),
+        // named snapshots of the plan by cursor y (the structure and the rows as they were taken)
+        plan_snaps: exportSnaps(s.db, name, after.y ?? 0),
         // cards: link records by cursor r, the cards of those records and snapshots by cursor s
         ...exportCards(s.db, name, { authors: true, after }),
         people: peopleList(s).filter((p) => used.has(p.key) && p.kind === "human").map(({ key, name: n, color }) => ({ key, name: n, color })),
-        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name), x: extRefsMax(s.db, name) },
+        max: { e: maxOf("events"), l: maxOf("logs"), c: maxOf("plan_closes"), b: maxOf("baselines"), p: maxOf("plan_parks"), q: maxOf("questions"), a: maxOf("question_events"), n: maxOf("item_now"), i: maxOf("pilots"), j: maxOf("pilot_events"), k: maxOf("pilot_marks"), f: maxOf("event_fixes"), ...cardCursors(s.db, name), x: extRefsMax(s.db, name), y: snapsMax(s.db, name) },
         cursor: { e: Math.max(after.e ?? 0, maxOf("events")), l: Math.max(after.l ?? 0, maxOf("logs")), c: Math.max(after.c ?? 0, maxOf("plan_closes")), b: Math.max(after.b ?? 0, maxOf("baselines")),
             p: Math.max(after.p ?? 0, maxOf("plan_parks")), q: Math.max(after.q ?? 0, maxOf("questions")), a: Math.max(after.a ?? 0, maxOf("question_events")), n: Math.max(after.n ?? 0, maxOf("item_now")),
             i: Math.max(after.i ?? 0, maxOf("pilots")), j: Math.max(after.j ?? 0, maxOf("pilot_events")), k: Math.max(after.k ?? 0, maxOf("pilot_marks")), f: Math.max(after.f ?? 0, maxOf("event_fixes")),
-            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)) },
+            r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)), y: Math.max(after.y ?? 0, snapsMax(s.db, name)) },
     };
 }
 // checking the plan structure's "uid ⇔ key" links: the link is by uid, the text address must derive from it. A mismatch (the address
@@ -4783,8 +4787,8 @@ export function sharedView(s, ctx, token) {
 // mirror_actor: { id, key } of the account that created the mirror (hanging --mine without the server: its rows); mirror_lost_at: the server
 // answered 403/404: access lost, the mirror leaves the views, the copy is read only by explicit ls/show
 // r: the cursor of card link records (item_cards), s: the cursor of card snapshots (card_snaps),
-// x: the cursor of external references (ext_refs) of this plan's targets
-const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0, x: 0 };
+// x: the cursor of external references (ext_refs) of this plan's targets, y: the cursor of named snapshots (plan_snaps) of the plan
+const CURSOR0 = { e: 0, l: 0, c: 0, b: 0, p: 0, q: 0, a: 0, n: 0, i: 0, j: 0, k: 0, f: 0, r: 0, s: 0, x: 0, y: 0 };
 export const mirrorCursor = (row) => { try { return { ...CURSOR0, ...JSON.parse(row?.mirror_cursor ?? "{}") }; } catch { return { ...CURSOR0 }; } };
 export const mirrorActor = (row) => { try { const a = JSON.parse(row?.mirror_actor ?? "null"); return a && isStr(a.key) ? { id: a.id == null ? null : String(a.id), key: a.key } : null; } catch { return null; } };
 // mirrors (rows with mirror_of), with url only that one; lost: false excludes those that lost access
@@ -4796,7 +4800,7 @@ function syncShape(x) {
     if (!isObj(x) || !isObj(x.plan) || !isObj(x.cursor)) bad("expected { plan, events, logs, closes, cursor }");
     try { structureShape(x.plan, { tracksRequired: true }); } catch (e) { bad(e.message); }
     if (!isStr(x.plan.title) || !optStr(x.plan.baseline)) bad("title must be a string");
-    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
+    for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs", "plan_snaps"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
     const rec = (r) => isObj(r) && isStr(r.uid) && isStr(r.at) && isStr(r.recorded_at) && optStr(r.actor_user_id) && optStr(r.via) && optStr(r.actor_agent) && optStr(r.item_uid);
     for (const e of x.events ?? []) if (!rec(e) || !isStr(e.key) || !EVENTS.has(e.ev) || !optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !(e.ev === "hitch" && costOk(e.cost)))) bad("event");
     for (const l of x.logs ?? []) if (!rec(l) || !isStr(l.text) || !optStr(l.item) || !optStr(l.mr) || !optStr(l.who) || !optStr(l.unplanned_why) || !optStr(l.unplanned_from) || (l.id != null && !Number.isSafeInteger(l.id))) bad("log entry");
@@ -4884,6 +4888,12 @@ function applyMirror(s, name, x, { reset = false } = {}) {
         if (!here) { skipped++; continue; }
         db.prepare("insert into ext_refs (uid, kind, ext_id, target_type, target_uid, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
             .run(r.ref_uid, r.kind, r.ext_id, r.type, r.uid.toLowerCase(), r.recorded_at ?? new Date().toISOString(), r.actor_user_id ?? null, r.via ?? null, r.actor_agent ?? null);
+    }
+    // named snapshots of the plan by their own uid (a repeat is ignored, as the references); the structure and the rows are the stored JSON as is
+    for (const sn of x.plan_snaps ?? []) {
+        if (!isObj(sn) || !isStr(sn.uid) || !isStr(sn.name) || !isStr(sn.at) || !isStr(sn.structure) || !isStr(sn.rows) || !isStr(sn.recorded_at)) { skipped++; continue; }
+        db.prepare("insert into plan_snaps (uid, plan_uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict do nothing")
+            .run(sn.uid, pu, sn.name, sn.at, sn.why ?? null, sn.structure, sn.rows, sn.recorded_at, sn.actor_user_id ?? null, sn.via ?? null, sn.actor_agent ?? null);
     }
     const haveB = db.prepare("select 1 from baselines where plan_uid = ? and at = ? and why = ? and data = ?");
     const keys = new Map(p.items.map((i) => [i.key, i.uid?.toLowerCase()]).filter(([, u]) => u));
@@ -5101,6 +5111,14 @@ export function snapDiff(s, ctx, plan, a, b = "now") {
     }
     return { plan, a, b, added, removed, renamed, changed, moved, status };
 }
+// the plan's named snapshots for export and sync: { uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent }
+// (structure and rows — the stored JSON), in the order they were taken. after — the cursor (id), export passes 0 (all)
+function exportSnaps(db, name, after = 0) {
+    return db.prepare(`select uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent from plan_snaps
+        where plan_uid = (select uid from plans where name = ?) and id > ? order by id`).all(name, after);
+}
+// the plan's snapshot cursor (sync's max/cursor y): the id of the last snapshot of the plan
+const snapsMax = (db, name) => db.prepare("select coalesce(max(id), 0) m from plan_snaps where plan_uid = (select uid from plans where name = ?)").get(name).m;
 // full rebuild: the structure from structure, the journal is untouched; a missing stage with events is dropped (drop), without events it is removed
 // (the removed_at mark: the journal and baseline snapshots refer to it). A stage and a track are matched by uid (of this plan), without it by key;
 // another key with the same uid is a rename (renamed: [{ from, to }]), not "remove + add".

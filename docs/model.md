@@ -152,8 +152,8 @@ entity: all commands, views and the Gantt work on it with no special code.
 ## Sync and mirror
 
 Two properties of the model carry this: **journals are append-only** (events and their fixes, log entries, closings, parking, questions
-and their continuation, "remaining", pilots and their continuation, external references, baseline snapshots are immutable facts; triggers
-forbid `UPDATE`/`DELETE`) and **a plan has one place of writing** (the structure does not conflict). So there is no two-way sync of
+and their continuation, "remaining", pilots and their continuation, external references, named snapshots, baseline snapshots are immutable
+facts; triggers forbid `UPDATE`/`DELETE`) and **a plan has one place of writing** (the structure does not conflict). So there is no two-way sync of
 structure: it is not needed.
 
 - **The uid of an entry** — every journal row has a UUID with a unique index: a repeat or a catch-up gives no duplicates, a transfer
@@ -161,6 +161,9 @@ structure: it is not needed.
 - **External references** (`ext_refs`) — an id in another system (`<kind>:<ext_id>`) that points at one target (a plan, a stage, a
   K-card): one id points to at most one target forever, a removed stage stays referenced, a create with a reference is idempotent.
   `export` and `sync` carry them like the other journals — `sync` by the cursor `x`.
+- **Named snapshots** (`plan_snaps`) — a plan fixed at a moment under a name: its structure (stage and track uids, so a rename is
+  seen as a rename) and the computed rows at that moment; the name is unique per plan forever, `now` is reserved, the baseline is
+  untouched. `export` and `sync` carry them like the other journals — `sync` by the cursor `y`.
 - **The cursor** is the last ids of the journals on the server; `GET /api/plans/<p>/sync?after=` returns the whole structure and the
   entries newer than the cursor. If the server is behind the cursor (restored from a backup), the catch-up starts from zero.
 - **A mirror** (`aiplan mirror`) is a local **read-only** copy of a server plan: the structure is replaced as a whole, journals are

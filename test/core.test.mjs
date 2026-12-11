@@ -4242,6 +4242,44 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual(SN.snapDiff(k, own, "sp", "s1", "s2").changed, df.changed, "snap: a closed plan's snapshots stay diffable");
     k.db.close();
 }
+// named snapshots in the transfer (export, sync by the cursor y, the mirror): export carries all of them, sync only the rows
+// after the cursor (as the references of ext_refs by the cursor x), the mirror stores them by their own uid (a repeat is ignored)
+{
+    const EX = await import("../src/core.mjs");
+    const k = newStore("snapsync.db");
+    const mk = (id, key) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key }), via: "cli" });
+    const own = mk("80", "sexp");
+    EX.initPlan(k, own, { name: "sex", title: "S" });
+    EX.upsertTrack(k, own, "sex", { key: "T", title: "T" });
+    EX.addItem(k, own, "sex", { key: "a", track: "T", title: "A", dur: 2 });
+    EX.snapTake(k, own, ["sex"], "s1", { why: "w1" });
+    // export: all the snapshots of the plan, the structure and the rows as the stored JSON, the author as in the journal
+    const ex = EX.exportPlan(k, own, "sex", { logs: true });
+    assert.equal(ex.plan_snaps.length, 1, "snap transfer: the export carries the snapshots");
+    const e1 = ex.plan_snaps[0];
+    assert.deepEqual([e1.name, e1.why, e1.actor_user_id, e1.via], ["s1", "w1", own.actor.id, "cli"], "snap transfer: an export snapshot is { uid, name, at, why, structure, rows, recorded_at, author }");
+    assert.ok(EX.UUID_RE.test(e1.uid) && typeof e1.at === "string" && typeof e1.structure === "string" && typeof e1.rows === "string" && typeof e1.recorded_at === "string",
+        "snap transfer: uid, at, structure, rows and recorded_at are there (structure and rows — the stored JSON)");
+    assert.deepEqual(JSON.parse(e1.structure).items.map((i) => i.key), ["a"], "snap transfer: the structure is the plan's structure at the moment");
+    // sync: the rows after the cursor y, the cursor follows the last snapshot id of the plan
+    const sy = EX.syncPlan(k, own, "sex", {});
+    assert.deepEqual(sy.plan_snaps.map((r) => r.name), ["s1"], "snap transfer: sync carries the snapshots from the cursor");
+    assert.equal(sy.cursor.y, sy.max.y, "snap transfer: the sync cursor is the last snapshot id");
+    assert.deepEqual(EX.syncPlan(k, own, "sex", { y: sy.cursor.y }).plan_snaps, [], "snap transfer: sync after the cursor — no rows");
+    EX.snapTake(k, own, ["sex"], "s2");
+    const sy2 = EX.syncPlan(k, own, "sex", { y: sy.cursor.y });
+    assert.deepEqual(sy2.plan_snaps.map((r) => r.name), ["s2"], "snap transfer: sync after the cursor — only the new row");
+    assert.equal(sy2.cursor.y, sy2.max.y, "snap transfer: the cursor follows");
+    // the mirror stores them (by their own uid, a repeat is ignored)
+    const mir = newStore("snapsync-mir.db");
+    await EX.createMirror(mir, "sex", "http://srv", async (cur) => JSON.parse(JSON.stringify(EX.syncPlan(k, own, "sex", cur))));
+    const namesOf = (db) => db.prepare("select name from plan_snaps where plan_uid = (select uid from plans where name = 'sex') order by name").all().map((r) => r.name);
+    assert.deepEqual(namesOf(mir.db), ["s1", "s2"], "snap transfer: the mirror stores the snapshots");
+    await EX.refreshMirror(mir, "sex", async (cur) => JSON.parse(JSON.stringify(EX.syncPlan(k, own, "sex", cur))));
+    assert.deepEqual(namesOf(mir.db), ["s1", "s2"], "snap transfer: a repeated sync stores nothing twice");
+    mir.db.close();
+    k.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }
