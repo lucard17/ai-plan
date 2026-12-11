@@ -41,7 +41,8 @@ export const EVENT_CMDS = new Set(["start", "review", "wait", "mr", "deployed", 
 // not run on the server: reading/writing the server's files and access to the database past visibility. The client (plan.mjs), by the same set,
 // does not send them to the server: for a server plan sql/serve/migrate-identity/publish are refused, build makes the page itself from the server's view
 export const REMOTE_DENY = new Set(["serve", "sql", "build", "migrate-identity", "publish"]);
-export const isAdmin = (actor) => !!actor && (actor.roles ?? []).some((r) => r === "admin");
+// a bot is never an admin of ai-plan, whatever its roles say (actorOf strips admin from a bot's roles; this keeps it so for any actor)
+export const isAdmin = (actor) => !!actor && !actor.bot && (actor.roles ?? []).some((r) => r === "admin");
 // co-owners (the plan_owner_marks journal): plan.co_owners is the list of accounts whose last entry for the plan is "grant", a comma-separated
 // string (from SQL) or an array; a row loaded without the column has none, and then the plan has its single owner, as before
 export const coOwnerIds = (plan) => { const c = plan?.co_owners; return Array.isArray(c) ? c.map(String) : typeof c === "string" && c ? c.split(",") : []; };
@@ -56,8 +57,9 @@ export function authorize(actor, cmd, plan, ctx = {}) {
     if (plan && !visible(actor, plan)) return `no plan ${plan.name}`;
     // roles of the plan's space (plan-spaces): ctx.spaceRole is the actor's role there; undefined = the space model is not asked (local mode, a caller
     // without a space), and the rights are as before the roles (DEV). A role only NARROWS: what the owner checks below allow, a role that lacks the flag still refuses
-    // a closed space with no role on the path does not exist for the actor, but the plan's owner sees their plan anyway
-    if (plan && ctx.spaceRole === null && !ownsPlan(plan, actor)) return `no plan ${plan.name}`;
+    // a closed space with no role on the path does not exist for the actor, but the plan's owner sees their plan anyway — EXCEPT a bot:
+    // a bot's role is the lower of its own and its lead's (spaces.mjs roleIn), and a bot that sees nothing sees no plan, even the one it created
+    if (plan && ctx.spaceRole === null && (!ownsPlan(plan, actor) || actor.bot)) return `no plan ${plan.name}`;
     if (plan && ctx.spaceRole !== undefined) {
         const role = ctx.spaceRole, no = (what, right) => `no rights: ${what} in plan ${plan.name} needs the space role with "${right}" (now: ${role ?? "none"})`;
         if (EVENT_CMDS.has(cmd) && !can(role, "event")) return no(cmd, "event");

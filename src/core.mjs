@@ -2,7 +2,7 @@
 // State lives only in store (base + calendars + assignees); who acts is ctx = { actor, via, agent? }. Every operation and every view
 // checks rights itself (authz.mjs). A refusal is PlanError(code, text): bad_request · forbidden · not_found · conflict · invalid;
 // a refusal writes nothing. The CLI (plan.mjs) parses argv and prints on top of these functions; so does the shared service.
-import { roleIn, loadSpaceModel, spaceChain, ROOT_UID } from "./spaces.mjs";
+import { roleIn, loadSpaceModel, loadGrants, spaceChain, ROOT_UID } from "./spaces.mjs";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1060,7 +1060,15 @@ function warmQuestions(db, uids) {
 // the people directory in one set of rows per scope (peopleRows) and the former addresses in one (aliasesRows): the pplMap/pplByKey indexes
 // are derived from them, so entry authors, "agent keys" and a stage's agent do not call the base once per call site
 // color/sort are here too: peopleList builds its list from the same rows (one query per view instead of two)
-const peopleRows = (db) => smemo(db, "prows", () => db.prepare("select key, name, kind, owner_key, account_id, uid, color, sort from people order by sort").all());
+// and with it — folded into the same statement — whether an account ever acted as a bot (bot_leads, 008): the views are counted against a
+// query budget, so a store without bots must not pay a second query for the lead journal. The flag is kept apart, the rows keep their shape
+const ANY_BOT = new WeakMap(); // db → boolean, set whenever peopleRows runs in the current scope
+const peopleRows = (db) => smemo(db, "prows", () => {
+    const rows = db.prepare(`select key, name, kind, owner_key, account_id, uid, color, sort,
+        (select b.bot_user_id from bot_leads b where b.bot_user_id = people.account_id limit 1) as bot_of from people order by sort`).all();
+    ANY_BOT.set(db, rows.some((r) => r.bot_of != null));
+    return rows.map(({ bot_of, ...r }) => r);
+});
 const pplByKey = (db) => smemo(db, "pky", () => new Map(peopleRows(db).map((p) => [p.key, p])));
 const aliasesRows = (db) => smemo(db, "alrw", () => db.prepare(`select slug, uid from names where kind = 'person' and place = 'local' and current = 0 and until is null order by seen_at, seq`).all());
 const pplMap = (db) => smemo(db, "pplm", () => new Map(peopleRows(db).map((p) => [p.uid, p])));
@@ -2261,6 +2269,17 @@ export function bridgeActor(s, email) {
     if (!r) return null;
     return { id: String(r.account_id), email: e, name: r.name ?? "", roles: [] };
 }
+// the lead journal of a bot (bot_leads, migration 008): a bot comes with its lead (shared.mjs actorOf), and a row is appended when the last
+// row of this bot names another lead or there is none yet. One statement, idempotent: the same lead twice writes nothing, a change is a new row.
+// Views name the lead of an entry as of the entry's time (the last row with since <= the entry's recorded_at), see authorsRows.
+export function noteBotLead(s, actor) {
+    const bot = actor?.bot ? String(actor.id) : null, lead = actor?.lead?.id != null ? String(actor.lead.id) : null;
+    if (!bot || !lead) return;
+    const now = nowIso();
+    s.db.prepare(`insert into bot_leads (bot_user_id, lead_user_id, since, recorded_at)
+        select ?::text, ?::text, ?::text, ?::text where not exists (select 1 from bot_leads b where b.bot_user_id = ? and b.lead_user_id = ?
+            and b.id = (select max(x.id) from bot_leads x where x.bot_user_id = b.bot_user_id))`).run(bot, lead, now, now, bot, lead);
+}
 // an account's agent: in the directory it has a compound key "<owner key>.<name>" (ivan.claude), the client sends the short name (claude).
 // An unknown one is created as an agent of this account (kind=agent, owner_key) on first write; a compound key of another owner or a row
 // that is not an agent is refused. actor = null (a local base without PLAN_ACTOR, its owner): the name is only written to the journal, the directory is not touched.
@@ -2441,9 +2460,17 @@ function warmPlanRows(s, names) {
 }
 // the right to command cmd (command names are in authz.mjs); "no plan X" is an invisible plan, which for the service does not exist
 // the spaces and the actor's grants (spaces.mjs), through the readScope cache: they depend on the actor and on the base generation
-// whether the actor sees the plan row: the plan's own visibility and the closed spaces on the path of its space (the owner sees their plan anyway)
-const vis = (s, ctx, row) => { const a = ctx?.actor; if (!visible(a, row)) return false; if (!a || !row || ownsPlan(row, a)) return true; return roleIn(spaceModel(s, ctx), a, row.space_uid) != null; };
-const spaceModel = (s, ctx) => smemo(s.db, `sm|${actorKey(ctx)}`, () => loadSpaceModel(s.db, ctx.actor));
+// whether the actor sees the plan row: the plan's own visibility and the closed spaces on the path of its space (the owner sees their plan
+// anyway — a BOT does not: its role is the lower of its own and its lead's, so a bot that sees nothing sees no plan, even the one it created;
+// the same holds in authz.authorize, where the plan's space role comes from roleIn through spaceModel)
+const vis = (s, ctx, row) => { const a = ctx?.actor; if (!visible(a, row)) return false; if (!a || !row) return true; if (ownsPlan(row, a) && !a.bot) return true; return roleIn(spaceModel(s, ctx), a, row.space_uid) != null; };
+// the spaces and the actor's grants, in the readScope cache (the model depends on the actor and on the base generation). A bot's model also
+// carries its lead's grants as model.lead: roleIn takes the lower of the two roles, so the cap of a bot is in one place (spaces.mjs)
+const spaceModel = (s, ctx) => smemo(s.db, `sm|${actorKey(ctx)}`, () => {
+    const m = loadSpaceModel(s.db, ctx.actor);
+    if (ctx.actor?.bot && ctx.actor.lead?.id != null) m.lead = { spaces: m.spaces, grants: loadGrants(s.db, { id: ctx.actor.lead.id }) };
+    return m;
+});
 export function allow(s, ctx, cmd, name = null, extra = {}) {
     const row = name ? planRow(s, name) : null;
     // the actor's role in the plan's space (a plan without a space is in the root); no actor (local mode): roles are not asked
@@ -3360,20 +3387,35 @@ const logId = (l, logSuffix) => (l.remote_id != null ? `L-${l.remote_id}` : `L-$
 // a stage's log entries: outside a scope, a query per stage, as before; inside a scope, the plan's whole journal once (logsRaw) and a selection by the stage's uid
 const logsRaw = (s, plan) => smemo(s.db, `lgr|${plan}`, () => {
     const m = new Map();
-    for (const r of s.db.prepare(`select id, remote_id, at, text, mr, actor_user_id, via, actor_agent, item_uid iu from logs where plan_uid = ${PU} order by id`).all(plan)) if (r.iu != null) (m.get(r.iu) ?? m.set(r.iu, []).get(r.iu)).push(r);
+    for (const r of s.db.prepare(`select id, remote_id, at, text, mr, actor_user_id, via, actor_agent, recorded_at, item_uid iu from logs where plan_uid = ${PU} order by id`).all(plan)) if (r.iu != null) (m.get(r.iu) ?? m.set(r.iu, []).get(r.iu)).push(r);
     return m;
 });
 function logsOf(s, plan, key, logSuffix, A = authors(s)) {
     const map = scache(s.db) ? logsRaw(s, plan) : null;
     const rows = map ? map.get(loadPlan(s.db, plan).items.find((i) => i.key === key)?.uid ?? "") ?? []
-        : s.db.prepare(`select id, remote_id, at, text, mr, actor_user_id, via, actor_agent from logs where plan_uid = ${PU} and item_uid = (select uid from items where plan = ? and key = ? and removed_at is null) order by id`).all(plan, plan, key);
+        : s.db.prepare(`select id, remote_id, at, text, mr, actor_user_id, via, actor_agent, recorded_at from logs where plan_uid = ${PU} and item_uid = (select uid from items where plan = ? and key = ? and removed_at is null) order by id`).all(plan, plan, key);
     return rows.map(({ iu, ...l }) => ({ at: l.at, ev: "log", why: `${logId(l, logSuffix)}: ${l.text}`, ...(l.mr ? { mr: l.mr } : {}), ...A.of(l) }));
 }
 // ── a record's author in views ──
 // { actor, via } on every event and log entry. actor is who wrote it: a person (account → people by account_id) or an agent (actor_agent;
 // the owner is the agent's owner_key, otherwise the record's account): { key, name, kind: human|agent, owner_key }. via: ui|cli|agent|legacy;
 // legacy and a row without via (written before authors were recorded, or transferred by publish/import, where the author is not the original) are "before the move", actor null.
-// A local record without an account (the owner's base, PLAN_ACTOR not set) has actor null with via ≠ legacy: "the base's owner"
+// A local record without an account (the owner's base, PLAN_ACTOR not set) has actor null with via ≠ legacy: "the base's owner".
+// A BOT author (an account with rows in bot_leads, migration 008) also carries its lead: { key, name, id } — the lead of the last bot_leads
+// row with since <= the entry's recorded_at, so an old entry keeps the lead it was written under (text views print "<bot>, lead <person>").
+// the lead journal by the bot's account id, in journal order. Read only when the directory says an account ever acted as a bot (the flag
+// comes with peopleRows, in the same statement): a store without bots does not pay this query at all
+const botLeads = (db) => {
+    peopleRows(db);
+    if (!ANY_BOT.get(db)) return new Map();
+    return smemo(db, "botleads", () => {
+        const m = new Map();
+        for (const r of db.prepare("select bot_user_id, lead_user_id, since from bot_leads order by id").all()) (m.get(r.bot_user_id) ?? m.set(r.bot_user_id, []).get(r.bot_user_id)).push(r);
+        return m;
+    });
+};
+// the lead of an entry: the last row with since <= the entry's recorded_at; without a recorded_at (a row read without it) — the last row
+const leadOf = (rows, at) => { let out = null; for (const r of rows ?? []) if (at == null || r.since <= at) out = r; return out; };
 function authors(s) {
     return smemo(s.db, "authors", () => authorsRows(s));
 }
@@ -3383,6 +3425,7 @@ function authorsRows(s) {
     // the agent's key in the journal is as of the write: if it changed (the owner's key was changed), go by the former key (names) to the current row
     const byPuid = new Map(ps.map((p) => [p.uid, p]));
     const was = new Map(aliasesRows(s.db).map((r) => [r.slug, byPuid.get(r.uid)]));
+    const leads = botLeads(s.db); // the lead journal of the bots (once per view, as the rest of the directory)
     const of = (r) => {
         const via = VIAS.has(r?.via) ? r.via : "legacy";
         if (via === "legacy") return { actor: null, via };
@@ -3394,12 +3437,17 @@ function authorsRows(s) {
             return { actor: { key: a?.key ?? r.actor_agent, name, kind: "agent", owner_key: a?.kind === "agent" ? a.owner_key ?? null : human?.key ?? null }, via };
         }
         if (r.actor_user_id == null) return { actor: null, via };
-        return { actor: { key: human?.key ?? null, name: human?.name ?? `account ${r.actor_user_id}`, kind: "human", owner_key: null }, via };
+        // a bot writes as itself: its lead is named next to it, as of the entry's time (bot_leads)
+        const lead = leadOf(leads.get(String(r.actor_user_id)), r.recorded_at);
+        const lp = lead ? byUid.get(String(lead.lead_user_id)) : null;
+        return { actor: { key: human?.key ?? null, name: human?.name ?? `account ${r.actor_user_id}`, kind: "human", owner_key: null,
+            ...(lead ? { lead: { id: String(lead.lead_user_id), key: lp?.key ?? null, name: lp?.name ?? `account ${lead.lead_user_id}` } } : {}) }, via };
     };
     return { of };
 }
-// authors of the plan's journal records by uid (the fold carries events without them: the journal is read without the author for export/publish too)
-const journalAuthors = (s, table, plan) => smemo(s.db, `ja|${table}|${plan}`, () => new Map(s.db.prepare(`select uid, actor_user_id, via, actor_agent from ${table} where plan_uid = ${PU}`).all(plan).map((r) => [r.uid, r])));
+// authors of the plan's journal records by uid (the fold carries events without them: the journal is read without the author for export/publish too);
+// recorded_at is carried too: the lead of a bot entry is as of the entry's time
+const journalAuthors = (s, table, plan) => smemo(s.db, `ja|${table}|${plan}`, () => new Map(s.db.prepare(`select uid, actor_user_id, via, actor_agent, recorded_at from ${table} where plan_uid = ${PU}`).all(plan).map((r) => [r.uid, r])));
 // MR link template, e.g. https://gitlab.example.com/group/{repo}/-/merge_requests/{n}; not set — MRs are shown as repo!N without a link (D7)
 const MR_URL = String(process.env.PLAN_MR_URL ?? "").trim() || null;
 // the list comes from peopleRows (the same query per scope; the order is set there too): the row shape is as before, without service columns
@@ -5502,7 +5550,7 @@ const foldFixes = (e, fixes) => {
 // the stage view takes its own subset: the same id order as a single query
 const planEventsRaw = (db, plan) => smemo(db, `evx|${plan.uid}`, () => {
     const by = new Map();
-    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent, item_uid iu from events where plan_uid = ? order by id").all(plan.uid);
+    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent, recorded_at, item_uid iu from events where plan_uid = ? order by id").all(plan.uid);
     for (const r of rows) (by.get(r.iu) ?? by.set(r.iu, []).get(r.iu)).push(r);
     return { by, fx: eventFixes(db, rows.map((r) => r.uid)) };
 });
@@ -5521,7 +5569,7 @@ const buildEventViews = (rows, fx, itemKey, A, canFix) => rows.map((r, n) => {
     });
 const itemEventViews = (db, plan, itemUid, itemKey, A, canFix) => {
     if (scache(db)) { const { by, fx } = planEventsRaw(db, plan); return buildEventViews(by.get(itemUid) ?? [], fx, itemKey, A, canFix); }
-    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent from events where item_uid = ? and plan_uid = ? order by id").all(itemUid, plan.uid);
+    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent, recorded_at from events where item_uid = ? and plan_uid = ? order by id").all(itemUid, plan.uid);
     return buildEventViews(rows, eventFixes(db, rows.map((r) => r.uid)), itemKey, A, canFix);
 };
 // fixes in a move (export, publish, import) and in sync/mirror: the same fields as in the base; sync also has id (cursor f), write time and author

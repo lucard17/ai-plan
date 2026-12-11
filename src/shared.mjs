@@ -24,14 +24,26 @@ import { shellRoute, planSegment, plansParam } from "./ui/route.mjs";
 const { PlanError, PLAN_NAME_RE, EVENTS, isDate } = core;
 export const keyOk = (a, b) => { const x = Buffer.from(typeof a === "string" ? a : ""), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 const ID_RE = /^[\w-]{1,64}$/;
-// identity from the gateway; a malformed id means no identity (401), not a write under someone else's key
+// identity from the gateway; a malformed id means no identity (401), not a write under someone else's key.
+// A BOT (role bot) acts through its lead (plan-bot-reader): the gateway sends x-acting-lead-id/-name/-email. Without a valid lead id there is
+// no identity (null, as for a missing identity): a bot never acts on its own. Its roles never carry admin — it is dropped here, so a bot is
+// never an admin of ai-plan whatever the gateway sent (authz.isAdmin keeps it so too).
 export function actorOf(req) {
     const id = req.headers["x-acting-user-id"];
     if (typeof id !== "string" || !ID_RE.test(id)) return null;
     let name = "";
     try { name = decodeURIComponent(req.headers["x-acting-user-name"] ?? ""); } catch { /* broken name: no name */ }
     const email = typeof req.headers["x-acting-user-email"] === "string" ? req.headers["x-acting-user-email"].slice(0, 254) : null;
-    return { id, email, name: name.slice(0, 200), roles: String(req.headers["x-acting-roles"] ?? "").split(",").map((r) => r.trim()).filter(Boolean).slice(0, 50) };
+    const roles = String(req.headers["x-acting-roles"] ?? "").split(",").map((r) => r.trim()).filter(Boolean).slice(0, 50);
+    if (roles.includes("bot")) {
+        const leadId = typeof req.headers["x-acting-lead-id"] === "string" ? req.headers["x-acting-lead-id"] : "";
+        if (!ID_RE.test(leadId)) return null; // a bot without a lead: no identity (401/403 as for a missing one)
+        let leadName = "";
+        try { leadName = decodeURIComponent(req.headers["x-acting-lead-name"] ?? ""); } catch { /* broken name: no name */ }
+        const leadEmail = typeof req.headers["x-acting-lead-email"] === "string" ? req.headers["x-acting-lead-email"].slice(0, 254) : null;
+        return { id, email, name: name.slice(0, 200), roles: roles.filter((r) => r !== "admin"), bot: true, lead: { id: leadId, name: leadName.slice(0, 200), email: leadEmail } };
+    }
+    return { id, email, name: name.slice(0, 200), roles };
 }
 // /healthz: the database backup is external (pg_dump by a host timer, deploy/plan-pg-backup.*):
 // the service cannot see it and does not judge freshness; the answer says so (backup: external, backup_at: null)
@@ -790,6 +802,9 @@ export function createHandler({ s, key, bridgeKey = null, hookSecret = null }) {
 
         // in the bridge branch via = chat always, x-plan-via/x-plan-agent are not read: the write is the person's, the bridge has no agent
         const ctx = { actor: core.withActor(s, actor), via: bridge ? "chat" : ["cli", "agent", "chat"].includes(req.headers["x-plan-via"]) ? req.headers["x-plan-via"] : "ui" };
+        // a bot acts through its lead: the lead journal (bot_leads) is written before the route runs — a change of the lead only, one
+        // statement, nothing when the lead is the one of the last row (core.noteBotLead). Before sync(), so this request sees its own write
+        core.noteBotLead(s, ctx.actor);
         // x-plan-agent: the name of the account's agent (writes only): an unknown one is created as its agent at write time, someone else's is 403 (core.withAgent)
         const agent = bridge ? undefined : req.headers["x-plan-agent"];
         if (method !== "GET" && agent !== undefined) core.withAgent(s, ctx, agent);

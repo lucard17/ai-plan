@@ -15,7 +15,7 @@ import { openPgSync } from "../src/pgsync.mjs";
 const url = process.env.PLAN_TEST_PG_URL;
 if (!url) { console.log("pgschema SKIP: PLAN_TEST_PG_URL is not set"); process.exit(0); }
 
-const TABLES = ["access_grants", "access_marks", "baselines", "board_marks", "boards", "card_links", "card_snaps", "cards", "days_off", "draft_shares", "event_fixes", "events", "ext_refs", "item_cards",
+const TABLES = ["access_grants", "access_marks", "baselines", "board_marks", "boards", "bot_leads", "card_links", "card_snaps", "cards", "days_off", "draft_shares", "event_fixes", "events", "ext_refs", "item_cards",
     "item_mr", "item_now", "items", "kcard_comments", "kcard_marks", "kcards", "logs", "names", "outcome_marks", "outcome_points", "outcome_state_marks", "outcome_unit_marks", "outcome_units",
     "outcomes", "people", "people_off", "pilot_events", "pilot_marks", "pilots", "plan_closes", "plan_gen", "plan_owner_marks", "plan_parks", "plan_schema", "plan_snaps", "plans",
     "question_events", "questions", "space_grants", "space_marks", "spaces", "tracks", "waits"];
@@ -26,7 +26,7 @@ const JOURNALS = {
     plan_closes: NO("plan_closes"), logs: NO("logs"), baselines: ["baselines_no_update", null], events: NO("events"), plan_parks: NO("plan_parks"),
     questions: NO("questions"), question_events: NO("question_events"), item_now: NO("item_now"), pilots: NO("pilots"), pilot_events: NO("pilot_events"),
     ...Object.fromEntries(["pilot_marks", "outcomes", "outcome_marks", "outcome_points", "outcome_units", "outcome_unit_marks", "outcome_state_marks",
-        "event_fixes", "access_grants", "access_marks", "plan_owner_marks", "plan_snaps", "space_grants", "space_marks", "cards", "card_snaps", "item_cards", "card_links", "boards", "board_marks", "kcards", "kcard_marks", "kcard_comments", "ext_refs"].map((t) => [t, APPEND(t)])),
+        "event_fixes", "access_grants", "access_marks", "plan_owner_marks", "plan_snaps", "space_grants", "space_marks", "cards", "card_snaps", "item_cards", "card_links", "boards", "board_marks", "kcards", "kcard_marks", "kcard_comments", "ext_refs", "bot_leads"].map((t) => [t, APPEND(t)])),
 };
 const MSG = (t) => (t === "baselines" ? "baselines: append-only" : `${t}: journal is append-only`);
 
@@ -82,7 +82,10 @@ try {
             and is_nullable = 'NO' and column_default is null and is_identity = 'NO' order by ordinal_position`).all(t);
         const vals = cols.map((c) => cv[c.n] ?? (/int|double|numeric|real/.test(c.ty) ? 1 : `x${++probe}`));
         const id = db.prepare(`insert into ${t} (${cols.map((c) => `"${c.n}"`).join(", ")}) values (${cols.map(() => "?").join(", ")}) returning id`).get(...vals).id;
-        const upd = db.prepare(`select column_name n from information_schema.columns where table_schema = 'public' and table_name = ? and is_nullable = 'YES' and data_type = 'text' order by ordinal_position limit 1`).get(t).n;
+        // the column the update tries: the first text one, a nullable one first (a journal may have none nullable — bot_leads; the append-only
+        // trigger is a BEFORE trigger, so it refuses the update before the NOT NULL check of the same row)
+        const upd = db.prepare(`select column_name n from information_schema.columns where table_schema = 'public' and table_name = ? and data_type = 'text'
+            order by (is_nullable = 'YES') desc, ordinal_position limit 1`).get(t)?.n;
         const [up, de] = JOURNALS[t];
         const eu = errOf(() => db.prepare(`update ${t} set "${upd}" = null where id = ?`).run(id));
         assert.equal(up ? eu : null, up ? MSG(t) : null, `pgschema: journal ${t}: update ${up ? "refused with the same text" : "allowed"}`);
