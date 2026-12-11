@@ -4207,6 +4207,29 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => SN.snapTake(k, reader, ["sp"], "rx"), code("forbidden"), "snap: a reader cannot take a snapshot (the right as rebaseline)");
     assert.deepEqual(SN.snapList(k, reader, "sp").map((x) => x.name), ["s1", "s2"], "snap: a reader can list the snapshots");
     assert.equal(SN.snapShow(k, reader, "sp", "s1").name, "s1", "snap: a reader can show a snapshot");
+    // "now" is reserved; a plan named twice is one snapshot; the length is in characters, not UTF-16 units
+    assert.throws(() => SN.snapTake(k, own, ["sq"], "now"), code("invalid"), "snap: the name now is reserved");
+    assert.equal(SN.snapTake(k, own, ["sq", "sq"], "twice").length, 1, "snap: a plan named twice is one snapshot, not a conflict");
+    assert.equal(SN.snapTake(k, own, ["sq"], "\u{1F600}".repeat(80))[0].items, 2, "snap: 80 emoji are 80 characters");
+    // a cross-plan wait into a plan the reader stopped seeing (its space closed after the snapshot): the reader gets neither its
+    // address nor its plan uid (as in export); the taker still sees it in full
+    SN.spaceAdd(k, adm, { parent: "root", key: "snaphid", title: "Hidden" });
+    SN.upsertPerson(k, adm, { key: "swn", name: "swn", email: "swn@x.ru", account_id: own.actor.id });
+    SN.spaceGrant(k, adm, "root/snaphid", { person: "swn", role: "writer", why: "owns a hidden plan" });
+    SN.initPlan(k, own, { name: "sh", title: "Hidden", space: "root/snaphid" });
+    SN.upsertTrack(k, own, "sh", { key: "T", title: "T" });
+    SN.addItem(k, own, "sh", { key: "h", track: "T", title: "H", dur: 1 });
+    SN.patchItem(k, own, "sp", "c", { waits: ["sq/z2", "sh/h"] });
+    SN.snapTake(k, own, ["sp"], "s3");
+    SN.spaceSetVisibility(k, adm, "root/snaphid", "closed", { why: "hide after the snapshot" });
+    const hu = k.db.prepare("select uid from items where plan = 'sh' and key = 'h'").get().uid;
+    const cOwn = SN.snapShow(k, own, "sp", "s3").structure.items.find((i) => i.key === "c");
+    assert.ok(cOwn.waits.includes("sh/h") && cOwn.waits_x.some((x) => x.addr === "sh/h" && x.plan_uid), "snap: the taker sees the hidden plan's wait in full");
+    const outsider = mk("73", "sout");   // no role anywhere: sees the open root, not the closed space
+    const cRd = SN.snapShow(k, outsider, "sp", "s3").structure.items.find((i) => i.key === "c");
+    assert.deepEqual([cRd.waits, cRd.waits_unavailable, cRd.waits_x.find((x) => x.item_uid === hu)], [["sq/z2"], [hu], { plan_uid: null, item_uid: hu, addr: null }],
+        "snap: a person without the hidden plan gets the wait as unavailable, without address or plan uid");
+    assert.ok(!JSON.stringify(SN.snapDiff(k, outsider, "sp", "s2", "s3")).includes("sh/h"), "snap diff: the hidden address does not reach the reader");
     // append-only: the triggers refuse update and delete (as the other journals); (plan_uid, name) is unique
     assert.throws(() => k.db.prepare("update plan_snaps set why = 'x'").run(), /append-only/, "snap: update of plan_snaps is refused");
     assert.throws(() => k.db.prepare("delete from plan_snaps").run(), /append-only/, "snap: delete of plan_snaps is refused");
@@ -4214,7 +4237,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
         "snap: a name is unique per plan by the index");
     // a closed plan's snapshots stay readable
     SN.closePlan(k, own, "sp", { why: "frozen for the snapshot check", force: true });
-    assert.deepEqual(SN.snapList(k, own, "sp").map((x) => x.name), ["s1", "s2"], "snap: a closed plan's snapshots stay listed");
+    assert.deepEqual(SN.snapList(k, own, "sp").map((x) => x.name), ["s1", "s2", "s3"], "snap: a closed plan's snapshots stay listed");
     assert.equal(SN.snapShow(k, own, "sp", "s1").name, "s1", "snap: a closed plan's snapshot stays shown");
     assert.deepEqual(SN.snapDiff(k, own, "sp", "s1", "s2").changed, df.changed, "snap: a closed plan's snapshots stay diffable");
     k.db.close();

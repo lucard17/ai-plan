@@ -5007,17 +5007,35 @@ function snapParts(s, ctx, name) {
     const us = [...new Set(st.items.flatMap(cross).map((x) => x.u))];
     const pu = new Map(us.length ? s.db.prepare(`select i.uid u, p.uid pu from items i join plans p on p.name = i.plan where i.uid in (${us.map(() => "?").join(", ")})`).all(...us).map((r) => [r.u, r.pu]) : []);
     for (const i of st.items) {
-        const wx = cross(i).map((x) => ({ plan_uid: pu.get(x.u) ?? null, item_uid: x.u, addr: x.addr }));
+        // an unavailable target's plan is not named (neither its address nor its uid: the taker does not see that plan)
+        const wx = cross(i).map((x) => ({ plan_uid: x.addr === null ? null : pu.get(x.u) ?? null, item_uid: x.u, addr: x.addr }));
         if (wx.length) i.waits_x = wx;
     }
     return { structure: st, rows: Object.fromEntries(rows(s, ctx, name).rows.map((r) => [r.uid, r])) };
+}
+// a stored structure as the reader ctx may see it: a cross-plan wait into a plan the reader does not see loses its address and plan
+// (it becomes waits_unavailable, as in export), the same rule as for the plan itself — the snapshot was taken with the taker's eyes
+function snapSeen(s, ctx, st) {
+    const seen = new Set(planNames(s, ctx)), hid = (w) => isCross(w) && !seen.has(splitAddr(w)[0]);
+    for (const i of st.items ?? []) {
+        const gone = (i.waits ?? []).filter(hid);
+        if (!gone.length && !(i.waits_x ?? []).some((x) => x.addr && hid(x.addr))) continue;
+        const na = new Set(i.waits_unavailable ?? []);
+        for (const w of gone) { if (i.waits_uid?.[w]) na.add(i.waits_uid[w]); if (i.waits_uid) delete i.waits_uid[w]; }
+        i.waits = i.waits.filter((w) => !hid(w));
+        if (na.size) i.waits_unavailable = [...na];
+        if (i.waits_x) i.waits_x = i.waits_x.map((x) => x.addr && hid(x.addr) ? { plan_uid: null, item_uid: x.item_uid, addr: null } : x);
+    }
+    return st;
 }
 // take: the right as rebaseline (openPlan "rebaseline"): the plan owner, a co-owner or a PM in its space; a closed plan and a mirror
 // are refused as for it. The name: 1–80 characters, no control characters. A name already used for any of the plans — conflict
 // naming that plan, and nothing is written (one transaction for all the plans)
 function snapTakeTx(s, ctx, plans, name, { why } = {}) {
     if (!Array.isArray(plans)) fail("invalid", "snap: plans is a list of plan names");
-    if (typeof name !== "string" || !name.length || name.length > 80 || /[\p{Cc}]/u.test(name)) fail("invalid", "snap: the name is 1–80 characters, without control characters");
+    if (typeof name !== "string" || !name.length || [...name].length > 80 || /[\p{Cc}]/u.test(name)) fail("invalid", "snap: the name is 1–80 characters, without control characters");
+    if (name === "now") fail("invalid", 'snap: "now" is reserved (snap diff … now is the current state)');
+    plans = [...new Set(plans)];   // a plan named twice is one snapshot
     const at = new Date().toISOString(), a = authorOf(ctx), out = [];
     for (const planName of plans) {
         const { plan } = openPlan(s, ctx, "rebaseline", planName);
@@ -5042,7 +5060,7 @@ export function snapShow(s, ctx, plan, name) {
     openPlan(s, ctx, "show", plan);
     const r = s.db.prepare("select name, at, why, structure, rows from plan_snaps where plan_uid = ? and name = ?").get(planUid(s.db, plan), name);
     if (!r) fail("not_found", `snap: no snapshot "${name}" in plan ${plan}`);
-    return { name: r.name, at: r.at, why: r.why, structure: JSON.parse(r.structure), rows: JSON.parse(r.rows) };
+    return { name: r.name, at: r.at, why: r.why, structure: snapSeen(s, ctx, JSON.parse(r.structure)), rows: JSON.parse(r.rows) };
 }
 // the difference of two moments of the plan: a snapshot against another one or against now (b defaults to "now" — the current
 // structure and rows, built as in snapTake, without writing). Stages are matched by uid; the "waits" are compared by the target's
@@ -5054,7 +5072,7 @@ export function snapDiff(s, ctx, plan, a, b = "now") {
     const one = (x) => {
         const r = s.db.prepare("select structure, rows from plan_snaps where plan_uid = ? and name = ?").get(pu, x);
         if (!r) fail("not_found", `snap: no snapshot "${x}" in plan ${plan}`);
-        return { structure: JSON.parse(r.structure), rows: JSON.parse(r.rows) };
+        return { structure: snapSeen(s, ctx, JSON.parse(r.structure)), rows: JSON.parse(r.rows) };
     };
     const A = one(a), B = b === "now" ? snapParts(s, ctx, plan) : one(b);
     const ia = new Map(A.structure.items.map((i) => [i.uid, i])), ib = new Map(B.structure.items.map((i) => [i.uid, i]));
