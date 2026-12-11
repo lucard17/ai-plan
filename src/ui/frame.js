@@ -10,7 +10,7 @@
 //   tracks: [{ key, title, color }],
 //   items:  [{ key, track, title, status, start, end, baseStart?, baseEnd?, waits?: [key…], critical?, slack?,
 //              who?, waitingExternal?, days? (forecast effort, working days), est? (original estimate; null — no estimate, the measure is the actual), shift?, waitingOwner?, why?, mr?: ["repo!N"…], effect?, note? (stage description), events?: [{ at, ev, mr?, why?, effect?, days?, actor, via }] }],
-//              actor — { key, name, kind: human|agent, owner_key } | null (before the move — via legacy; without an account — the base owner)
+//              actor — { key, name, kind: human|agent, owner_key, lead? } | null (before the move — via legacy; without an account — the base owner)
 //   mrUrl?: "https://host/group/{repo}/-/merge_requests/{n}"      MR link template
 //   daysOff?: ["YYYY-MM-DD"…]                                  days off beyond Sat/Sun
 //   area?: the program area of the plan (menu "⋯")
@@ -196,8 +196,10 @@ function authorText(view, r) {
     const a = r.actor;
     const ppl = (view._people ??= new Map((view.people ?? []).map((p) => [p.key, p])));
     if (a?.kind === "agent") { const o = a.owner_key && ppl.get(a.owner_key); return `${T("agent ")}${a.name}${o ? `${T(" · owner ")}${o.name}` : ""}`; }
-    if (r.via === "agent") return `${T("agent · ")}${a?.name ?? T("base owner")}`;
-    return a?.name ?? T("base owner");
+    // a bot is shown with its lead as of the entry's time (bot_leads): "pm-bot, lead Sam"
+    const lead = a?.lead ? `${T(", lead ")}${a.lead.name}` : "";
+    if (r.via === "agent") return `${T("agent · ")}${a?.name ?? T("base owner")}${lead}`;
+    return `${a?.name ?? T("base owner")}${lead}`;
 }
 // the label "author · via what": via is shown when it is known and does not repeat "agent"
 const authorLine = (view, r) => { const t = authorText(view, r); return !r?.via || r.via === "legacy" || r.via === "agent" ? t : `${t} · ${VIA_LABEL[r.via] ?? r.via}`; };

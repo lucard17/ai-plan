@@ -2275,6 +2275,10 @@ export function bridgeActor(s, email) {
 export function noteBotLead(s, actor) {
     const bot = actor?.bot ? String(actor.id) : null, lead = actor?.lead?.id != null ? String(actor.lead.id) : null;
     if (!bot || !lead) return;
+    // read first: an insert of no rows still fires the statement trigger plan_gen_bump, which would drop every connection's cached views on
+    // every request of a bot. Two first requests at once may both append the same lead — harmless, views read the last row by time
+    const last = s.db.prepare("select lead_user_id from bot_leads where bot_user_id = ? order by id desc limit 1").get(bot);
+    if (last?.lead_user_id === lead) return;
     const now = nowIso();
     s.db.prepare(`insert into bot_leads (bot_user_id, lead_user_id, since, recorded_at)
         select ?::text, ?::text, ?::text, ?::text where not exists (select 1 from bot_leads b where b.bot_user_id = ? and b.lead_user_id = ?
@@ -4167,6 +4171,17 @@ export const pilotsQuery = (query) => pilotsQueryOf(query);
 export const logList = (s, ctx, { since = "0000-00-00", plan, logSuffix = "" } = {}) => doneRows(s, ctx, since, plan, logSuffix).filter((r) => r.kind === "log");
 // a plan with its journal; structure: only the structure (input to applyStructure); logs: with log entries (as they are in the base)
 // logs: also log entries and baseline snapshots (moving a whole plan: publish, service export)
+// the lead journal (bot_leads, 008) of the bots among the authors of an export or sync answer: the rows carry a bot's account id only, and a
+// reader names the lead of a bot entry by the last row of that bot with since <= the entry's recorded_at, as the views do. Only the bots the
+// answer itself names: the pairs of other bots are not shown. A store without bots pays one cheap query (an empty list)
+function botLeadsFor(db, out) {
+    const ids = new Set(), walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) k === "actor_user_id" && x != null ? ids.add(String(x)) : walk(x); };
+    walk(out);
+    if (!ids.size) return [];
+    const list = [...ids];
+    return db.prepare(`select bot_user_id, lead_user_id, since from bot_leads where bot_user_id in (${list.map(() => "?").join(", ")}) order by id`).all(...list);
+}
+const withBotLeads = (db, out) => { const bl = botLeadsFor(db, out); return bl.length ? { ...out, bot_leads: bl } : out; };
 export function exportPlan(s, ctx, name, { structure = false, logs = false } = {}) {
     const { plan, events } = openPlan(s, ctx, "export", name);
     if (structure) return { title: plan.title, note: plan.note, milestone: plan.milestone ?? plan.goal, goal: plan.goal ?? plan.milestone, ...(plan.agent ? { agent: plan.agent } : {}), tracks: plan.tracks, items: withRefs(s.db, plan, live(plan, fold(plan, events)).items) };
@@ -4188,9 +4203,9 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     const refs = exportRefs(s.db, name), rx = logs || refs.length ? { refs } : {};
     // named snapshots like the others: with logs always, otherwise only when non-empty (the whole answer carries all of them)
     const psns = exportSnaps(s, ctx, name), pxs = logs || psns.length ? { plan_snaps: psns } : {};
-    return { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
+    return withBotLeads(s.db, { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
         baselines: s.db.prepare(`select at, why, data, keymap from baselines where plan_uid = ${PU} order by id`).all(name),
-        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...pxs };
+        closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...pxs });
 }
 // records of the three journals and baseline snapshots newer than the cursor after = { e, l, c, b } and the new cursor; people: assignees the plan
 // refers to (stages, log entries): the mirror creates missing ones. The plan comes with its own uids and removed stages (removed); records carry
@@ -4209,7 +4224,8 @@ export function syncPlan(s, ctx, name, after = {}) {
     // people the plan refers to: assignees, log entries, question addressees (the mirror creates missing ones)
     const used = new Set([...plan.items.map((i) => i.who), ...s.db.prepare("select distinct coalesce(w.key, l.who) who from logs l left join people w on w.uid = l.who_uid where l.plan_uid = ?").all(pu).map((r) => r.who),
         ...s.db.prepare("select distinct coalesce(w.key, x.to_key) who from (select to_uid, to_key from questions where plan_uid = ? union all select to_uid, to_key from question_events where plan_uid = ? and ev = 'redirect') x left join people w on w.uid = x.to_uid").all(pu, pu).map((r) => r.who)].filter((k) => k && k !== OWNER_TO));
-    return {
+    // bot_leads: the whole lead journal of the bots among the authors of this answer (not by cursor: it is small, and a reader needs it whole)
+    return withBotLeads(s.db, {
         plan: { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}) },
         events, logs: logsAfter, closes: s.db.prepare("select * from plan_closes where plan_uid = ? and id > ? order by id").all(pu, after.c ?? 0),
         parks: parkRows(s.db, name, after.p ?? 0).map(({ gone, plan_uid, ...r }) => r),
@@ -4228,7 +4244,7 @@ export function syncPlan(s, ctx, name, after = {}) {
             p: Math.max(after.p ?? 0, maxOf("plan_parks")), q: Math.max(after.q ?? 0, maxOf("questions")), a: Math.max(after.a ?? 0, maxOf("question_events")), n: Math.max(after.n ?? 0, maxOf("item_now")),
             i: Math.max(after.i ?? 0, maxOf("pilots")), j: Math.max(after.j ?? 0, maxOf("pilot_events")), k: Math.max(after.k ?? 0, maxOf("pilot_marks")), f: Math.max(after.f ?? 0, maxOf("event_fixes")),
             r: Math.max(after.r ?? 0, cardCursors(s.db, name).r), s: Math.max(after.s ?? 0, cardCursors(s.db, name).s), x: Math.max(after.x ?? 0, extRefsMax(s.db, name)), y: Math.max(after.y ?? 0, snapsMax(s.db, name)) },
-    };
+    });
 }
 // checking the plan structure's "uid ⇔ key" links: the link is by uid, the text address must derive from it. A mismatch (the address
 // rewritten bypassing uid by old code or by hand, a uid pointing nowhere, a link without uid) is an error: views read uid, and the text lies to whoever reads
@@ -4289,7 +4305,7 @@ export function offList(s, ctx, { who } = {}) {
 }
 export function me(s, ctx) {
     if (!ctx.actor) return null;
-    return { id: ctx.actor.id, key: ctx.actor.key, email: ctx.actor.email ?? null, owns: s.db.prepare(`select name from plans p where owner_user_id = ? or (${coCol("p").replace(/ as co_owners$/, "")}) like ?`).all(ctx.actor.id, `%${ctx.actor.id}%`).map((r) => r.name).filter((n) => ownsPlan(planRow(s, n), ctx.actor)) };
+    return { id: ctx.actor.id, key: ctx.actor.key, email: ctx.actor.email ?? null, owns: s.db.prepare(`select name from plans p where owner_user_id = ? or (${coCol("p").replace(/ as co_owners$/, "")}) like ?`).all(ctx.actor.id, `%${ctx.actor.id}%`).map((r) => r.name).filter((n) => { const row = planRow(s, n); return ownsPlan(row, ctx.actor) && vis(s, ctx, row); }) };
 }
 
 // ── write operations ───────────────────────────────────────────────────────────────────────────────────────

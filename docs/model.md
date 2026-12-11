@@ -37,6 +37,13 @@ HTTP one to one: `bad_request` 400 · `forbidden` 403 · `not_found` 404 · `con
   On the server an agent is a `people` row with `kind = agent` and `owner_key`, key `<account>.<name>`; naming someone else's agent is
   refused (403). An agent is never the assignee of a stage: a person answers for a stage, and what the agent did is visible in the `via`
   of the events.
+- **A bot is a participant working for a person, its lead** (`plan-bot-reader`). It has its own account and writes as itself, but
+  the gateway sends its lead with every request (`x-acting-roles: bot`, `x-acting-lead-*`), and its right is never more than the
+  lead's: in every space `roleIn` (`spaces.mjs`) takes the lower of the bot's role and the lead's, and none if either has none; a
+  closed space the lead cannot see hides even a plan the bot created; a private plan is seen only if both see it (`visible`); a bot
+  is never `admin`. A plan the bot created is the bot's own (owner rights over it) while its lead still sees it. The journal
+  `bot_leads` (migration 008, append-only) records the bot's lead when it changes; a bot entry is shown with the lead as of the
+  entry's time (the last row with `since` ≤ the entry's `recorded_at`), and export and sync carry the rows of the bots among their authors.
 - **Every journal entry carries its author** (`actor_user_id`, `via`, `actor_agent`): "who did it" is the question the shared service
   exists for. `legacy` is only a transfer under someone else's authorship (`publish`, an import to the server): the journal is not
   rewritten, and a write cannot be attributed to another account.

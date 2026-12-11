@@ -99,7 +99,31 @@ aiplan plans
 ```
 
 Agents (Claude Code sessions) write as their owner's account, with `PLAN_VIA=agent` and their session name as the agent
-([agents.md](agents.md)): they use their owner's token. Bots get no token, and the plugin does not let bots in.
+([agents.md](agents.md)): they use their owner's token.
+
+### Bots
+
+A Mattermost bot can take part in plans as itself — a participant working for a person, its **lead**. Its rights are never more
+than its lead's: in every space the bot's role is the lower of its own role and its lead's role, a closed space the lead cannot
+see does not exist for the bot (not even a plan the bot created), and a private plan is seen only if both see it. A bot is never
+an aiplan admin, even if it is listed in *aiplan admins*. Its entries are shown as "<bot>, lead <person>".
+
+- `/plan token for @<bot>` — a CLI token for the bot, with you as its lead. Allowed for the bot's Mattermost owner and for plugin
+  admins. `/plan token for @<bot> lead @<person>` names another lead (plugin admins only). With no lead named, the lead is the
+  bot's Mattermost owner if that is an active person, else you. The reply is ephemeral, like your own token.
+- Issuing a new token for the bot (by anyone allowed) moves the lead and ends the bot's older tokens.
+- `/plan token revoke @<bot>` ends all of the bot's tokens. Deactivating the bot ends them too; a deactivated lead makes every
+  request of the bot fail (401) until a new token is issued with an active lead.
+- The bot's own Mattermost session and a person's token in a bot's hands are still refused: a bot acts only with a bot token.
+- Give the bot its own role in a space as for a person (`aiplan space grant <space> <bot key> <role> --why "…"`); a role bot made by a
+  person usually needs nothing more than the right Mattermost owner.
+
+The service keeps the lead of each bot in an append-only journal (`bot_leads`): a lead change is recorded once, and old entries
+keep the lead they were written under. Export and sync carry this journal for the bots among their authors.
+
+Check on a stand: give the bot `reader` in one space, run `aiplan plans` and `aiplan show <plan>` with its token (the plans of
+that space and their rows are shown), then `aiplan log <plan> "x"` (refused, 403); give it `DEV` and write the log again — `aiplan feed
+<plan>` shows the entry as "<bot>, lead <person>".
 
 ## Try it on a disposable stand
 

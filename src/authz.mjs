@@ -50,7 +50,11 @@ export const coOwnerIds = (plan) => { const c = plan?.co_owners; return Array.is
 export const isPlanOwner = (plan, actor) => !plan?.owner_user_id || !actor || plan.owner_user_id === actor.id || coOwnerIds(plan).includes(String(actor.id));
 // whether the account is the plan's owner or a co-owner by name (a plan without an owner belongs to nobody: unlike isPlanOwner, which lets everyone in)
 export const ownsPlan = (plan, actor) => !!actor && plan?.owner_user_id != null && isPlanOwner(plan, actor);
-export const visible = (actor, plan) => !actor || !plan || plan.visibility !== "private" || ownsPlan(plan, actor);
+const sees = (actor, plan) => !actor || !plan || plan.visibility !== "private" || ownsPlan(plan, actor);
+// the lead of a bot as an actor of its own (plan-bot-reader): a person with no roles from the gateway (the service does not know them)
+export const leadActor = (actor) => (actor?.bot && actor.lead?.id != null ? { id: String(actor.lead.id), email: actor.lead.email ?? null, name: actor.lead.name ?? "", roles: [] } : null);
+// a plan's own visibility; for a bot both the bot and its lead must see it (a private plan the bot owns and its lead does not is hidden from the bot)
+export const visible = (actor, plan) => sees(actor, plan) && (!actor?.bot || sees(leadActor(actor) ?? { id: "", roles: [] }, plan));
 export function authorize(actor, cmd, plan, ctx = {}) {
     if (!actor) return null;
     if (REMOTE_DENY.has(cmd)) return `${cmd} does not run on the server`;

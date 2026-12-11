@@ -3760,6 +3760,14 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(SP.planNames(k, pm).includes("dp"), false, "bots: a bot sees nothing in a closed space its lead is not in");
     assert.equal(resolvePlan(k, pm, "dp"), null, "bots: … nor by name");
     assert.throws(() => SP.planView(k, pm, "dp"), code("not_found"), "bots: … nor by show, not even the plan it created");
+    assert.equal(SP.me(k, pm).owns.includes("dp"), false, "bots: … nor in the list of plans it owns (/api/me)");
+    // a private plan the bot owns and its lead does not: the lead does not see it, so neither does the bot (visible for both)
+    initPlan(k, pm, { name: "pv", title: "P", space: "team" });
+    assert.equal(SP.planNames(k, pm).includes("pv"), true, "bots: a plan of the bot in an open space of its lead is seen");
+    k.db.prepare("update plans set visibility = 'private' where name = 'pv'").run();
+    assert.equal(SP.planNames(k, sam).includes("pv"), false, "bots: the lead does not see the bot's private plan");
+    assert.equal(SP.planNames(k, pm).includes("pv"), false, "bots: … so the bot does not see it either");
+    assert.equal(SP.me(k, pm).owns.includes("pv"), false, "bots: … nor lists it as its own");
     // identity from the gateway: a bot without a lead has none; a bot's roles carry no admin, so it is no admin of ai-plan
     const head = (x) => ({ headers: x });
     assert.deepEqual(actorOf(head({ "x-acting-user-id": "83", "x-acting-roles": "bot,admin", "x-acting-lead-id": "81", "x-acting-lead-name": encodeURIComponent("bsam"), "x-acting-lead-email": "bsam@x.ru" })),
@@ -3771,11 +3779,17 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(actorOf(head({ "x-acting-user-id": "81", "x-acting-roles": "admin" })).roles[0], "admin", "identity: admin stays for a person");
     const gate = { actor: withActor(k, actorOf(head({ "x-acting-user-id": "87", "x-acting-user-name": encodeURIComponent("badm-bot"), "x-acting-roles": "bot,admin", "x-acting-lead-id": "81" }))), via: "cli" };
     assert.equal(isAdmin(gate.actor), false, "bots: a bot actor with admin in its roles is not an admin");
+    // the guard of isAdmin itself, not through actorOf (which already drops admin): an actor marked bot with admin in its roles is no admin
+    assert.equal(isAdmin({ id: "87", roles: ["bot", "admin"], bot: true, lead: { id: "81" } }), false, "bots: isAdmin refuses a bot whatever its roles");
     assert.throws(() => SP.spaceGrant(k, gate, "team", { person: "bsam", role: "reader", why: "x" }), code("forbidden"), "bots: such a bot grants no roles");
     assert.throws(() => SP.accessList(k, gate), code("forbidden"), "bots: … and the access list is for an admin only");
     // the lead journal (bot_leads): noteBotLead appends a row only when the lead of the bot changes, one statement per request
     SP.noteBotLead(k, pm.actor); SP.noteBotLead(k, pm.actor);
     assert.equal(k.db.prepare("select count(*) n from bot_leads where bot_user_id = '83'").get().n, 1, "bots: the same lead twice — one row");
+    // the same lead again writes nothing and does not bump the database generation (a statement trigger fires even on an empty insert)
+    const gen = () => k.db.prepare("select n from plan_gen where id = 1").get().n;
+    const g0 = gen(); SP.noteBotLead(k, pm.actor);
+    assert.equal(gen(), g0, "bots: a request of a bot under the same lead does not drop the cached views");
     assert.deepEqual(k.db.prepare("select bot_user_id, lead_user_id from bot_leads order by id").all(), [{ bot_user_id: "83", lead_user_id: "81" }], "bots: the row names the bot and its lead");
     addLog(k, pm, "tp", { text: "under sam", item: "s1" });
     // the moments of the journal are by the clock (a millisecond): the two leads must not share one, or the first entry would read the second
@@ -3792,6 +3806,10 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual(actorOfText("under sam").lead, { id: "81", key: "bsam", name: "bsam" }, "bots: an entry shows the lead it was written under");
     assert.deepEqual(actorOfText("under ann").lead, { id: "82", key: "bann", name: "bann" }, "bots: … and the new lead after the change");
     assert.equal(actorOfText("by a person").lead, undefined, "bots: a person's entry names no lead");
+    // export and sync carry the lead journal of the bots among the authors (bot_leads), so a reader names the lead as the views do
+    assert.deepEqual(SP.exportPlan(k, adm, "tp", { logs: true }).bot_leads?.map((r) => [r.bot_user_id, r.lead_user_id]), [["83", "81"], ["83", "82"]], "bots: export carries the leads of the bot authors");
+    assert.deepEqual(SP.syncPlan(k, adm, "tp").bot_leads?.map((r) => r.lead_user_id), ["81", "82"], "bots: … and so does sync");
+    assert.equal(SP.exportPlan(k, adm, "tp", { structure: true }).bot_leads, undefined, "bots: the structure export has no authors and no leads");
     k.db.close();
 }
 // boards: columns of their own, cards K-n, rank order, filters, rights by the role of the space

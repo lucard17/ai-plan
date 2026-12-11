@@ -18,8 +18,19 @@ browser / CLI ──► gateway (knows the person) ──► aiplan serve --shar
 | `x-acting-user-id` | yes | the account id, `[A-Za-z0-9_-]{1,64}`, opaque to aiplan and stable for the person |
 | `x-acting-user-name` | no | display name, percent-encoded (UTF-8) |
 | `x-acting-user-email` | no | email; the chat bridge finds people by it |
-| `x-acting-roles` | no | comma list; `admin` gives admin rights (people directory, calendar, access list) |
+| `x-acting-roles` | no | comma list; `admin` gives admin rights (people directory, calendar, access list); `bot` marks a bot acting for its lead (below) |
 | `x-acting-user-locale` | no | the person's language (`ru`, `ru-RU`, `en` …): the page is Russian for a Russian locale, otherwise English (the Mattermost plugin sends the language the person chose in its settings, else their Mattermost language) |
+
+For a bot (`x-acting-roles` contains `bot`), the `x-acting-user-*` headers name the bot and three more name its lead:
+
+| Header | Required | Meaning |
+| --- | --- | --- |
+| `x-acting-lead-id` | yes, for a bot | the lead's account id, same format as `x-acting-user-id`; without a valid one the bot has no identity (401) |
+| `x-acting-lead-name` | no | the lead's display name, percent-encoded |
+| `x-acting-lead-email` | no | the lead's email |
+
+A bot's right is the lower of its own and its lead's in every space, and the service drops `admin` from a bot's roles. The
+gateway is responsible for the pairing: it must send a lead only for a bot it has verified, and the lead must be an active person.
 
 The gateway must **remove** these headers from incoming requests before it sets its own. Otherwise a client could claim any
 identity.
