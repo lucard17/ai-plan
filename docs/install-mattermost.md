@@ -121,9 +121,12 @@ an aiplan admin, even if it is listed in *aiplan admins*. Its entries are shown 
 The service keeps the lead of each bot in an append-only journal (`bot_leads`): a lead change is recorded once, and old entries
 keep the lead they were written under. Export and sync carry this journal for the bots among their authors.
 
-Check on a stand: give the bot `reader` in one space, run `aiplan plans` and `aiplan show <plan>` with its token (the plans of
-that space and their rows are shown), then `aiplan log <plan> "x"` (refused, 403); give it `DEV` and write the log again — `aiplan feed
-<plan>` shows the entry as "<bot>, lead <person>".
+Check on a stand (done on the maintainer's server for 0.4.0): put a plan in a closed space, give the lead `DEV` there and the bot
+`reader`. With the bot's token `aiplan plans` lists the plan and `aiplan ls --plan <plan>` its rows; `aiplan start <plan>/<stage>` is
+refused (`reader` has no stage events; `log` and `ask` it may). Give the bot `PM`: it acts as `DEV` (the lead's role) — the event
+is written, the structure of another's plan is refused — and `aiplan feed <plan>` shows its entries as "<bot>, lead <person>".
+Revoke the lead's role: the plan disappears for the bot. `/plan token revoke @<bot>` ends the token (401). Run the bot's CLI
+outside a Claude Code session (or set `PLAN_AGENT`): inside one, the session name is sent as an agent of the bot's account.
 
 ## Try it on a disposable stand
 
