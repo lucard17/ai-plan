@@ -18,8 +18,8 @@ if (!baseUrl) { console.log("migrate SKIP (no PLAN_TEST_PG_URL)"); process.exit(
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIG1 = join(HERE, "../src/migrations/001_base.sql");
-// the port's working directory has eight migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares, 006 ext refs, 007 plan snaps, 008 bot leads): the code schema version is 8
-const CODE_VERSION = 8;
+// the port's working directory has nine migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares, 006 ext refs, 007 plan snaps, 008 bot leads, 009 promises): the code schema version is 9
+const CODE_VERSION = 9;
 const urlOf = (name) => { const u = new URL(baseUrl); u.pathname = "/" + name; return u.href; };
 const rand = () => Math.floor(Math.random() * 1e8).toString(36);
 const dbName = "plan_m_" + process.pid + "_" + rand();
@@ -65,7 +65,7 @@ const schemaRows = (conn) => rows(conn, "select version from plan_schema order b
 // ── pure functions: no live database, but under the same SKIP (one file) ──
 test("migrate: migrationsIn and codeSchemaVersion — working directory", () => {
     const files = migrationsIn();
-    eq(files.length, CODE_VERSION, "the port has exactly eight migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql, 006_ext_refs.sql, 007_plan_snaps.sql, 008_bot_leads.sql");
+    eq(files.length, CODE_VERSION, "the port has exactly nine migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql, 006_ext_refs.sql, 007_plan_snaps.sql, 008_bot_leads.sql, 009_promises.sql");
     eq(files[1].name, "co_owners", "the name of 002 is co_owners");
     eq(files[2].name, "spaces", "the name of 003 is spaces");
     eq(files[3].name, "boards", "the name of 004 is boards");
@@ -73,10 +73,11 @@ test("migrate: migrationsIn and codeSchemaVersion — working directory", () => 
     eq(files[5].name, "ext_refs", "the name of 006 is ext_refs");
     eq(files[6].name, "plan_snaps", "the name of 007 is plan_snaps");
     eq(files[7].name, "bot_leads", "the name of 008 is bot_leads");
+    eq(files[8].name, "promises", "the name of 009 is promises");
     eq(files[0].version, 1, "the first is version 1");
     eq(files[0].name, "base", "the name of 001 is base");
     eq(files[files.length - 1].version, codeSchemaVersion(), "codeSchemaVersion is the highest version");
-    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 8");
+    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 9");
 });
 
 test("migrate: a gap or a duplicate file number — refused with the names", () => {
@@ -233,10 +234,10 @@ test("migrate: working directory — a clean database reaches the code version (
     const w = openPgSync(urlOf(realName));
     try {
         const code = codeSchemaVersion();
-        eq(code, CODE_VERSION, "code version is 8");
+        eq(code, CODE_VERSION, "code version is 9");
         const r = migrate(w);
         eq(r.from, 0, "from"); eq(r.to, code, "to — the code version");
-        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads"], "applied — base, co_owners, spaces, boards, draft_shares, ext_refs, plan_snaps and bot_leads");
+        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises"], "applied — base, co_owners, spaces, boards, draft_shares, ext_refs, plan_snaps, bot_leads and promises");
         eqJson(migrate(w).applied, [], "repeat — nothing");
         eqJson(checkSchema(w), { db: code, code }, "checkSchema — current");
     } finally { w.close(); }
@@ -249,7 +250,7 @@ test("migrate: 001 → 002 (co-owners) on a database with data — additive, the
         eq(migrate(w, { dir: only1 }).to, 1, "the database is at 001");
         w.prepare("insert into plans (name, title, created_at, owner_user_id, uid) values ('epic', 'Epic', '2026-01-01', '7', 'aaaaaaaa-0000-4000-8000-000000000001')").run();
         const r = migrate(w);
-        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 8, applied: ["co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads"] }, "002, 003, 004, 005, 006, 007 and 008 applied on top of 001");
+        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 9, applied: ["co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises"] }, "002, 003, 004, 005, 006, 007, 008 and 009 applied on top of 001");
         eq(one(w, "select additive from plan_schema where version = 2").additive, true, "002 is recorded as additive");
         eq(one(w, "select count(*)::int as n from plan_owner_marks").n, 0, "the journal is empty: nothing changes for existing plans");
         eq(one(w, "select owner_user_id from plans where name = 'epic'").owner_user_id, "7", "the plan keeps its single owner");
@@ -275,6 +276,13 @@ test("migrate: 001 → 002 (co-owners) on a database with data — additive, the
         w.prepare("insert into bot_leads (bot_user_id, lead_user_id, since, recorded_at) values ('41', '31', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z')").run();
         assert(/append-only/.test(errOf(() => w.prepare("update bot_leads set lead_user_id = '32'").run())), "bot_leads update is refused");
         assert(/append-only/.test(errOf(() => w.prepare("delete from bot_leads").run())), "bot_leads delete is refused");
+        // 008 → 009 on a populated base: the promises journal is added, empty and append-only (the last record of a target wins)
+        eq(one(w, "select additive from plan_schema where version = 9").additive, true, "009 (promises) is recorded as additive");
+        eq(one(w, "select count(*)::int as n from promises").n, 0, "the promises journal is empty: nothing changes for existing rows");
+        w.prepare("insert into promises (uid, target_type, target_uid, plan_uid, hours, due, due_tz, why, recorded_at) values ('p1', 'plan', 'aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 6, '2026-12-15T18:00:00+03:00', 'Europe/Moscow', 'w', '2026-01-02T00:00:00.000Z')").run();
+        assert(/unique|duplicate/i.test(errOf(() => w.prepare("insert into promises (uid, target_type, target_uid, plan_uid, why, recorded_at) values ('p1', 'plan', 'x', 'y', 'w', '2026-01-02')").run())), "a promise uid is unique");
+        assert(/append-only/.test(errOf(() => w.prepare("update promises set why = 'x'").run())), "promises update is refused");
+        assert(/append-only/.test(errOf(() => w.prepare("delete from promises").run())), "promises delete is refused");
         eq(one(w, "select key, parent_uid from spaces").key, "root", "003 creates the root space");
         eq(one(w, "select space_uid from plans where name = 'epic'").space_uid, null, "an existing plan stays with space_uid null: it belongs to the root");
         assert(/append-only/.test(errOf(() => { w.prepare("insert into space_marks (uid, space_uid, ev, why, at, recorded_at) values ('m1', '00000000-0000-4000-8000-000000000001', 'close', 'w', 'a', 'b')").run(); w.prepare("update space_marks set why = 'x'").run(); })), "space journals are append-only");

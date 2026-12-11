@@ -16,7 +16,8 @@ export const ROLE_RIGHTS = { reader: READER_R, DEV: DEV_R, PM: PM_R, writer: WRI
 // whether the role has the flag; a null role (a closed space, no role) has none
 export const can = (role, right) => !!role && (ROLE_RIGHTS[role]?.includes(right) ?? false);
 // park / unpark: a parked plan (plan owner); a parked stage is park-item / unpark-item, like stage events (anyone who can see the plan)
-export const STRUCT_CMDS = new Set(["track", "add", "about", "describe", "set", "set-plan", "drop", "rm", "goal", "milestone", "area", "apply", "rebaseline", "close", "reopen", "park", "unpark", "rename", "rekey"]);
+// promise: the promise of a plan or a stage (the effort and the promised deadline, 009); of a question its author and its addressee too (below)
+export const STRUCT_CMDS = new Set(["track", "add", "about", "describe", "set", "set-plan", "drop", "rm", "goal", "milestone", "area", "apply", "rebaseline", "close", "reopen", "park", "unpark", "rename", "rekey", "promise"]);
 // questions: ask is like events; answer (and changing an answer) / redirect / drop-question / reopen-question go by the question (addressee,
 // plan owner, asker)
 export const QUESTION_CMDS = new Set(["ask", "answer", "redirect", "drop-question", "reopen-question"]);
@@ -69,6 +70,8 @@ export function authorize(actor, cmd, plan, ctx = {}) {
         if (EVENT_CMDS.has(cmd) && !can(role, "event")) return no(cmd, "event");
         if (cmd === "log" && !can(role, "log")) return no("log", "log");
         if (cmd === "ask" && !can(role, "ask")) return no("ask", "ask");
+        // promise of a question (ctx.question): like answer — the addressee, the author or the plan owner; the structure right also passes (a promise is a structure command)
+        if (cmd === "promise" && ctx.question && (isPlanOwner(plan, actor) || (ctx.to != null && String(ctx.to) === actor.id) || (ctx.askedBy != null && String(ctx.askedBy) === actor.id) || can(role, "structure"))) return null;
         if (STRUCT_CMDS.has(cmd) && (!isPlanOwner(plan, actor) || (plan.owner_user_id == null && role === "reader"))) { if (can(role, "structure")) return null; if (role === "reader") return no(cmd, "structure"); }
         // a PM may answer and redirect questions and fix events of others, like the owner
         const pm = (r) => can(role, r);
@@ -96,6 +99,12 @@ export function authorize(actor, cmd, plan, ctx = {}) {
         if (asker && ctx.askedBy != null && String(ctx.askedBy) === actor.id) return null;
         const what = { answer: "answering the question", redirect: "redirecting the question", "drop-question": "dropping the question", "reopen-question": "reopening the question" }[cmd];
         return `no rights: ${what} in plan ${plan?.name ?? ""} is for ${asker ? "the asker, " : ""}the addressee or the plan owner`;
+    }
+    // promise of a question (ctx.question): its author, its addressee or the plan owner (like answer); a plan or a stage goes by STRUCT_CMDS below
+    if (cmd === "promise" && ctx.question) {
+        if (isPlanOwner(plan, actor)) return null;
+        if ((ctx.to != null && String(ctx.to) === actor.id) || (ctx.askedBy != null && String(ctx.askedBy) === actor.id)) return null;
+        return `no rights: promising a question in plan ${plan?.name ?? ""} is for its author, its addressee or the plan owner`;
     }
     // ctx.performer is the account of the stage's assignee (a person of this database), ctx.openedBy is the account the pilot was opened under (for an agent, its owner).
     // A plan without an owner is like the structure: allowed to all

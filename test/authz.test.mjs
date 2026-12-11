@@ -214,3 +214,25 @@ console.log("authz ok");
     assert.equal(A(other, "answer", "PM", { to: "9" }), null, "PM answers for the addressee"); assert.match(A(other, "answer", "DEV", { to: "9" }), /no rights/);
     assert.equal(A(null, "add", "reader"), null, "local mode: no actor, no roles");
 }
+
+// ── promise (009): a plan or a stage goes by the structure right; a question by its author, its addressee or the plan owner ──
+{
+    const owner = { id: "1", key: "me", roles: [] }, other = { id: "2", key: "bob", roles: [] }, carl = { id: "5", key: "carl", roles: [] }, dave = { id: "7", key: "dave", roles: [] };
+    const pl = { name: "pm", owner_user_id: "1", visibility: "shared" };
+    assert.equal(authorize(owner, "promise", pl, {}), null, "the plan owner promises the plan");
+    assert.match(authorize(other, "promise", pl, {}), /no rights: promise in plan pm is for the owner/, "a stranger: the structure right");
+    assert.equal(authorize(other, "promise", { ...pl, owner_user_id: null }, {}), null, "a plan without an owner: allowed to all, like the structure");
+    const q = { to: "2", askedBy: "5", question: true };
+    assert.equal(authorize(carl, "promise", pl, q), null, "the question's author promises it");
+    assert.equal(authorize(other, "promise", pl, q), null, "the addressee promises it");
+    assert.equal(authorize(owner, "promise", pl, q), null, "the plan owner promises any question");
+    assert.match(authorize(dave, "promise", pl, q), /promising a question in plan pm is for its author, its addressee or the plan owner/, "a stranger of the question");
+    // the space role: a promise of a plan or a stage is structure; of a question the question's right passes too, the structure right passes too
+    assert.match(authorize(other, "promise", pl, { spaceRole: "reader" }), /needs the space role with "structure"/, "reader: no structure");
+    assert.equal(authorize(other, "promise", pl, { spaceRole: "PM" }), null, "PM: the structure right");
+    assert.equal(authorize(owner, "promise", pl, { spaceRole: "reader" }), null, "the owner keeps the structure of their own plan");
+    assert.equal(authorize(other, "promise", pl, { ...q, spaceRole: "reader" }), null, "a question: the addressee keeps the right even with a reader role");
+    assert.match(authorize(dave, "promise", pl, { to: "2", askedBy: "5", question: true, spaceRole: "reader" }), /needs the space role with "structure"/, "a stranger of a question with a reader role: the structure refusal");
+    assert.match(authorize(dave, "promise", pl, { to: "2", askedBy: "5", question: true, spaceRole: "DEV" }), /promising a question/, "a stranger of a question with DEV: refused");
+    assert.equal(authorize(null, "promise", pl, {}), null, "local: everything");
+}

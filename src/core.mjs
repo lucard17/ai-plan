@@ -11,8 +11,8 @@ import { ROLES, can, authorize, visible, isAdmin, isPlanOwner, ownsPlan, coOwner
 // the base is Postgres: a synchronous adapter and a schema version check; the schema is kept by migrations/*.sql + aiplan migrate
 import { openPgSync } from "./pgsync.mjs";
 import { checkSchema } from "./migrate.mjs";
-import { PLAN_TZ, todayTz, nowTzMinute, tzDay, tzMinute, tzMs } from "./tz.mjs";
-export { PLAN_TZ };
+import { PLAN_TZ, todayTz, nowTzMinute, tzDay, tzMinute, tzMs, parseDue, dueLabel } from "./tz.mjs";
+export { PLAN_TZ, parseDue, dueLabel };
 // address formats and shell page routes are shared with the page (ui/route.mjs, glued into it too): PLAN_NAME_RE is a plan name
 // (latin letters, digits, _ . ~ -, a draft is x~me, not starting with a dot or a hyphen, up to 64 characters, no paths); UUID_RE is an entity uid (a slug
 // of that form is forbidden, so an address cannot be mistaken for a uid); FEED_CURSOR_RE is a feed page cursor; isDate is a real calendar date
@@ -3492,6 +3492,7 @@ function warmReads(s, names) {
     const uids = list.map((n) => planUid(s.db, n));
     warmStarts(s.db, uids);
     warmNows(s.db, uids);
+    warmPromises(s.db, uids);
     warmQuestions(s.db, uids);
     warmPilots(s.db, uids);
     warmCross(s, list); // targets of cross-plan "waits" from the plans already read: the structure in a batch, not inside the crossNet rebuild
@@ -3543,6 +3544,9 @@ function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
         // rollout: the wave number on the row of an open pilot and the stage's rollout next to the row
         const rw = new Map([...pilotsByItem(pilotsOf(s.db, [p.uid]))].map(([u, ps]) => [u, rolloutWaves(ps)]));
         const rwp = new Map([...rw].map(([u, ch]) => [u, wavesOfPilot(ch)]));
+        // promises (009): the plan's current promises by target uid and the current moment; rules 1–4 of design "Hanging rows"
+        const proms0 = currentPromises(s.db, p.uid), nowMs = Date.now();
+        const dlbl = (pr) => { const loc = new Date(Date.parse(pr.due)).toLocaleString("sv-SE", { timeZone: pr.due_tz ?? PLAN_TZ, hourCycle: "h23" }); return `${loc.slice(8, 10)}.${loc.slice(5, 7)} ${loc.slice(11, 16)}`; };
         for (const { i, s: x, r, b, park } of rs) {
             if (x.status === "done") continue;
             // one's own: also a question of the stage that the account asked or that is addressed to it
@@ -3556,16 +3560,22 @@ function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
             const cuts = rs.cuts.get(i.uid);
             const dm = (v) => `${v.slice(8, 10)}.${v.slice(5, 7)}`; // "dd.mm" from an ISO day, for the "cut"
             const ag = AG(i);
+            const pif = promInfo(proms0.get(i.uid), nowMs); // the stage's promise against now and the forecast (rules 1–2); null without a due
             const row = (kind, since, why, extra = {}) => out.push({ plan: name, planTitle: p.title, key: i.key, title: i.title, status: x.status, who: i.who, kind, since, why, note: i.note, mr: x.mr, end: r ? iso(r.end) : null, ...(park ? { parked: park } : {}), planUid: p.uid, uid: i.uid, ...(nw ? { now: nowView(A, nw) } : {}), ...(ag ? { agent: ag } : {}), ...extra });
-            // waits for a decision: the stage's open questions; it hangs since the earliest one, the reason is the last one, the addressees are theirs
-            const owner = () => { const qs = x.questions; for (const q of qs) shown.add(q.uid); row("owner", qs.map((q) => q.at).sort()[0], x.why, { questions: qs.map((q) => q.id), to: [...new Map(qs.map((q) => [q.to.owner ? OWNER_TO : q.to.key, toView(q.to)])).values()] }); };
-            // a parked stage hangs only for a question, as a question; waiting, staleness and slip do not happen while parked
-            if (park) { if (x.waitingOwner) owner(); continue; }
+            // waits for a decision: the stage's open questions; it hangs since the earliest one, the reason is the last one, the addressees are theirs.
+            // rule 4: a question open with due < now — the row is overdue, the why is prefixed with the decide-by moment
+            const owner = () => { const qs = x.questions; for (const q of qs) shown.add(q.uid); const od = qs.map((q) => proms0.get(q.uid)).find((pr) => pr?.due && Date.parse(pr.due) < nowMs); row("owner", qs.map((q) => q.at).sort()[0], od ? `decide by ${dlbl(od)} — overdue. ${x.why ?? ""}`.trimEnd() : x.why, { ...(od ? { overdue: true } : {}), questions: qs.map((q) => q.id), to: [...new Map(qs.map((q) => [q.to.owner ? OWNER_TO : q.to.key, toView(q.to)])).values()] }); };
+            // a parked stage hangs only for a question, as a question; waiting, staleness and slip do not happen while parked.
+            // rule 1 applies to a parked stage too: a promise passed is late even while parked
+            if (park) { if (pif?.passed) row("late", pif.pday, `promised ${pif.by}, not done`, { promise: pif.extra }); if (x.waitingOwner) owner(); continue; }
             if (x.waitingOwner) owner();
             else if (x.waitingExternal) row("external", last, x.why);
             // observing with open pilots gives their rows (below), not "deployed, not closed"; the last pilot accepted: close with an effect
             else if (x.status === "observe") { if (!x.pilots?.length) row("observe", [x.deployed, x.observeSince].filter(Boolean).sort().at(-1), x.pilotAccepted ? `pilot ${x.pilotAccepted.id} accepted: close with an effect (aiplan done ${name}/${i.key} --effect "…")` : "deployed: close with an effect"); }
             else if (nw?.overdue) row("late", nw.by, `remaining by ${nw.by}: overdue by ${nw.overdue} days, no records after it`, { overdue: nw.overdue });
+            // rules 1–2 (009): the promise passed → late since the promised day; else the forecast end is later than the promised day → late since today
+            else if (pif?.passed) row("late", pif.pday, `promised ${pif.by}, not done`, { promise: pif.extra });
+            else if (pif && r && iso(r.end) > pif.pday) row("late", todayTz(), `forecast ${dm(iso(r.end))}, promised ${pif.by}`, { promise: pif.extra });
             // a cut: the stage ends earlier than its open inputs (plan-cut-lint): one late row per stage, the inputs in cut
             else if (cuts?.length) row("late", iso(r.end), `cut: waits for ${cuts[0].id} (forecast ${dm(cuts[0].end)}), but itself ends ${dm(iso(r.end))}${cuts.length > 1 ? ` and ${cuts.length - 1} more` : ""}`, { cut: cuts });
             else if (x.status === "progress" && last && workBetween(after(d(last)), today) >= 5) row("stale", last, `no events for ${workBetween(after(d(last)), today)} working days`);
@@ -3574,12 +3584,24 @@ function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
             // the stage's open pilots, one row per pilot: where, the next check (overdue; if none, "waits for a decision"), the criterion
             for (const pl of x.pilots ?? []) row("pilot", pl.at, pl.criterion, { pilot: { ...pilotBrief(pl, nowAt, rwp.get(i.uid)?.get(pl.uid)), where: pl.where, criterion: pl.criterion, since: pl.since, uid: pl.uid }, ...rolloutField(i, rw.get(i.uid)) });
         }
-        // an open question without a stage in the rows (a plan's question; the stages are dropped, done or removed) gets its own "waits for a decision" row: key null, question is the id
+        // an open question without a stage in the rows (a plan's question; the stages are dropped, done or removed) gets its own "waits for a decision" row: key null, question is the id.
+        // rule 4: an open question with due < now is overdue like a stage's owner row
         for (const q of questionsOf(s.db, [p.uid])) {
             if (q.state !== "open" || shown.has(q.uid)) continue;
             if (own && !toMe({ actor: { id: own.id } }, q) && !(own.id != null && q.author.actor_user_id === own.id)) continue;
-            out.push({ plan: name, planTitle: p.title, key: null, title: q.text.split("\n")[0].slice(0, 200), kind: "owner", since: q.at, why: qOpenWhy(q), question: q.id, questions: [q.id], to: [toView(q.to)], planUid: p.uid, uid: q.uid,
+            const qpr = proms0.get(q.uid), qod = qpr?.due && Date.parse(qpr.due) < nowMs;
+            out.push({ plan: name, planTitle: p.title, key: null, title: q.text.split("\n")[0].slice(0, 200), kind: "owner", since: q.at, why: qod ? `decide by ${dlbl(qpr)} — overdue. ${qOpenWhy(q)}` : qOpenWhy(q), ...(qod ? { overdue: true } : {}), question: q.id, questions: [q.id], to: [toView(q.to)], planUid: p.uid, uid: q.uid,
                 ...(q.items.length ? { items: q.items.map((i) => `${i.plan ?? name}/${i.key}`) } : {}) });
+        }
+        // rule 3 (009): the plan's own promise against the latest forecast end of its not-done stages — one plan-level row (key null, planLevel),
+        // shown on the page as a plan row; "For me" shows it to the plan owner and co-owners
+        const ppr = proms0.get(p.uid), ppif = promInfo(ppr, nowMs);
+        if (ppif && !closedOf(s, name)) {
+            const ends = rs.filter(({ s: x, r }) => x.status !== "done" && r).map(({ r }) => iso(r.end)).sort();
+            const lastEnd = ends.at(-1) ?? null;
+            if (ppif.passed ? ends.length > 0 : lastEnd != null && lastEnd > ppif.pday)
+                out.push({ plan: name, planTitle: p.title, key: null, title: p.title, kind: "late", since: ppif.passed ? ppif.pday : todayTz(),
+                    why: ppif.passed ? `plan promised ${ppif.by}, not done` : `plan forecast ${lastEnd.slice(8, 10)}.${lastEnd.slice(5, 7)}, promised ${ppif.by}`, planLevel: true, promise: ppif.extra, planUid: p.uid, uid: p.uid });
         }
     }
     // goals: rows of kind goal are the reader's open goals, overdue by measurement or by date (see goalHangRows)
@@ -3679,12 +3701,17 @@ function ganttView(s, ctx, p, evs, logSuffix) {
     // chain are the place in the chain without a calendar and "≈ N working days to the end of the stage if started"
     const items = rs.map(({ i, s: x, r, b, park, pos }) => {
         const na = crossOut(s, ctx, i), o = outOf(i.uid);
+        // promises (009): the stage's promise and promiseLate on its row — "forecast" (the forecast end is later than the promise's day)
+        // or "passed" (the promise has passed); a done stage keeps its promise, its lateness is history
+        const proms = currentPromises(s.db, p.uid), nowMs = Date.now();
+        const pr = proms.get(i.uid), pl = pr && x.status !== "done" ? promiseLateOf(pr, r ? iso(r.end) : null, nowMs) : null;
         return { key: i.key, track: i.track, title: i.title, status: x.status, start: r ? iso(r.start) : undefined, end: r ? iso(r.end) : undefined, baseStart: b ? iso(b.start) : undefined, baseEnd: b ? iso(b.end) : undefined,
             days: r ? Math.max(1, workBetween(r.start, r.end, i.who)) : undefined, est: i.dur, who: i.who, waitingExternal: x.waitingExternal, shift: x.shift || undefined, waits: i.waits, critical: r?.critical, slack: r?.slack, waitingOwner: x.waitingOwner, why: x.why, mr: x.mr, effect: x.effect, note: i.note, early: early.get(i.key),
             // the stage's journal is the same itemEventViews as in itemView: n, state, at_was, fixes and can.fix, the panel is drawn from it
             events: [...itemEventViews(s.db, p, i.uid, i.key, A, cf), ...logsOf(s, p.name, i.key, logSuffix, A), ...parkEventsOf(A, pk, i.key), ...qJournal(A, qi.get(i.uid) ?? [])].sort((a, b) => a.at.localeCompare(b.at)), uid: i.uid, ...unplannedField(un.get(i.key)),
             ...(qi.get(i.uid)?.length ? { questions: qi.get(i.uid).map((q) => qBrief(q, A)) } : {}), ...nowFields(A, rs.nows.get(i.uid)),
             ...(rs.cuts.get(i.uid)?.length ? { cut: rs.cuts.get(i.uid) } : {}), // "cut": open inputs later than the stage's end (plan-cut-lint)
+            ...(pr ? { promise: promiseView(pr) } : {}), ...(pl ? { promiseLate: pl } : {}), // the promise (009) and its risk against the forecast
             ...(outg.get(i.uid)?.length ? { goals: outg.get(i.uid) } : {}), // "works toward a goal"
             ...(cdo.get(i.uid) ? { card: cdo.get(i.uid) } : {}), // a Kaiten card
             ...(pi.get(i.uid)?.length ? { pilots: pi.get(i.uid).map((x) => pilotBrief(x, nowAt, rwp.get(i.uid)?.get(x.uid))) } : {}), ...rolloutField(i, rw.get(i.uid)),
@@ -3714,7 +3741,13 @@ function listPlans0(s, ctx, { all = false } = {}) {
 // a plan's Gantt; standalone: only the plan itself (build file), without closing, tabs and people's load
 function planView0(s, ctx, name, { logSuffix = "", standalone = false } = {}) {
     allow(s, ctx, "ls", name);
-    const v = ganttView(s, ctx, loadPlan(s.db, name), loadEvents(s.db, name), logSuffix);
+    const pl0 = loadPlan(s.db, name);
+    const v = ganttView(s, ctx, pl0, loadEvents(s.db, name), logSuffix);
+    // promises (009): the plan's own promise, and the sums of the stage hours — "open" (not-done stages that have hours) and "all"
+    const proms0 = currentPromises(s.db, pl0.uid), planPr = proms0.get(pl0.uid);
+    if (planPr) v.promise = promiseView(planPr);
+    const hs = v.items.map((it) => ({ st: it.status, h: it.promise?.hours })).filter((x) => x.h != null);
+    v.hours = { open: hs.filter((x) => x.st !== "done").reduce((a, x) => a + x.h, 0), all: hs.reduce((a, x) => a + x.h, 0) };
     if (standalone) return v;
     v.closed = closedOf(s, name) ?? undefined; v.area = planRow(s, name).area ?? null; v.plans = plansIndex(s, ctx); v.loadAll = loadAll(s, ctx);
     return v;
@@ -3839,8 +3872,9 @@ function meView0(s, ctx) {
     v.questions = questionsView0(s, ctx, { mine: true }).rows;
     const toMeIds = new Set(v.questions.map((r) => r.id));
     v.asked = questionsView0(s, ctx, { who: ctx.actor.key }).rows.filter((r) => !toMeIds.has(r.id));
+    // a plan-level promise row (key null, planLevel) is shown in "For me" only to the plan owner and co-owners (009, rule 3)
     v.stages = hangingRows(s, ctx, { mine: true, progress: true })
-        .filter((r) => r.key != null && ME_KINDS.has(r.kind) && !(r.kind === "owner" && (r.questions ?? []).every((id) => toMeIds.has(id))));
+        .filter((r) => (r.key != null || (r.planLevel && ownsPlan(planRow(s, r.plan), ctx.actor))) && ME_KINDS.has(r.kind) && !(r.kind === "owner" && (r.questions ?? []).every((id) => toMeIds.has(id))));
     return v;
 }
 // all plans in one Gantt: a plan is a group, a track is a lane inside it; keys with the plan prefix. plans is a set (?plans=a,b,c, ui/route.mjs
@@ -4309,7 +4343,7 @@ export function me(s, ctx) {
 }
 
 // ── write operations ───────────────────────────────────────────────────────────────────────────────────────
-export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null, space = null, ref = null } = {}) {
+export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox = false, agent = null, space = null, ref = null, hours = null, due = null } = {}) {
     if (!name || !title) fail("invalid", 'init <name> "<title>" [--milestone K] [--baseline D]');
     newPlanName(name);
     // milestone: goal is the former name of milestone, both are accepted during the transition (both and different: refused)
@@ -4331,6 +4365,8 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
     // --space: the plan is created in this space (the role needs plan-create); not given — the root (NULL), as before
     const sp = spaceFind(s, ctx, space ?? "root");
     spaceNeed(s, ctx, sp.uid, "plan-create", "creating a plan");
+    // the promise at creation (--hours / --due, 009): a promise record with why "set at creation", in the same transaction
+    const pv = creationPromise(hours, due, "init");
     return tx(s.db, () => {
         // the reference again under the write lock (every write transaction takes it): a concurrent creator with the same reference that
         // committed between the lookup above and this transaction is found here, so the second one returns its plan instead of a unique violation
@@ -4341,6 +4377,7 @@ export function initPlan(s, ctx, { name, title, goal, milestone, baseline, inbox
         s.db.prepare("insert into plans (name, title, goal, milestone, baseline, created_at, owner_user_id, uid, inbox, agent, agent_uid, space_uid) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(name, title, mv ?? null, mv ?? null, baseline ?? todayTz(), new Date().toISOString(), ctx.actor?.id ?? null, pu, inbox ? 1 : null, a?.key ?? null, a?.uid ?? null, sp && sp.parent_uid ? sp.uid : null);
         // the reference is written with the plan in the same transaction
         if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "plan", pu, authorOf(ctx));
+        if (pv) insertPromise(s.db, { type: "plan", uid: pu, pu, ...pv }, authorOf(ctx));
         return { name, title, ...(space != null ? { space: spaceAddr(s.db, sp.uid) } : {}), ...(inbox ? { inbox } : {}), ...(a ? { agent: a.key } : {}) };
     });
 }
@@ -5356,7 +5393,7 @@ function removeTrackTx(s, ctx, name, key) {
 // after a stage of the same track (reorder), without them at the end of the plan; ref <kind>:<ext_id> creates the stage with an external
 // reference (a retry of the same reference returns the existing stage, existed: true)
 function addItemTx(s, ctx, name, item0) {
-    const { before, after_item: afterItem, ref, ...item0rest } = item0 ?? {};
+    const { before, after_item: afterItem, ref, hours, due, ...item0rest } = item0 ?? {};
     let item = item0 ? item0rest : item0;
     if (before != null && afterItem != null) fail("invalid", "add: --before or --after-item, not both");
     const { plan, events } = openPlan(s, ctx, "add", name);
@@ -5376,10 +5413,13 @@ function addItemTx(s, ctx, name, item0) {
     crossCycle(s, ctx, name, [...plan.items, item]);
     unplannedOk("add", item);
     const ord = before != null || afterItem != null ? reorder("add", [...plan.items, item], item.key, { before: before != null ? orderKey(s, plan, before) : null, after: afterItem != null ? orderKey(s, plan, afterItem) : null }, DROPPED(fold(plan, events))) : null;
+    // the promise at creation (--hours / --due, 009): a promise record with why "set at creation", in the same transaction
+    const pv = creationPromise(hours, due, "add");
     tx(s.db, () => {
         const u = insertItem(s.db, name, item, { waits: true, created: new Date().toISOString() });
         // the reference is written with the stage in the same transaction (a unique violation aborts it, the caller retries once)
         if (rv) insertExtRef(s.db, rv.kind, rv.ext_id, "stage", u, authorOf(ctx));
+        if (pv) insertPromise(s.db, { type: "stage", uid: u, pu: planUid(s.db, name), ...pv }, authorOf(ctx));
         if (ord) writeSort(s.db, ord.order.map((i) => (i === item ? { uid: u } : i)));
     });
     return { plan: name, ...item, ...placedOf(ord) };
@@ -5743,7 +5783,7 @@ const qText = (what, x, { need = true } = {}) => {
 };
 const qAt = (at) => { if (at != null && !isDate(at)) fail("invalid", "--at: date YYYY-MM-DD"); return at ?? todayTz(); };
 const qOut = (q) => ({ id: q.id, plan: q.plan, n: q.n, uid: q.uid, state: q.state, to: q.to.owner ? null : q.to.key });
-function askTx(s, ctx, name, { text, items = [], options = [], parts = null, rec = null, cost = null, to = null, at = null } = {}, { cmd = "ask" } = {}) {
+function askTx(s, ctx, name, { text, items = [], options = [], parts = null, rec = null, cost = null, to = null, at = null, due = null } = {}, { cmd = "ask" } = {}) {
     const { plan, events } = openPlan(s, ctx, cmd, name, { auth: "ask" });
     qText(cmd === "review" ? "review --why" : "ask", text);
     if (!Array.isArray(items) || items.length > 50 || !items.every(isStr)) fail("invalid", "ask: stages are keys of the plan's stages (up to 50)");
@@ -5768,6 +5808,8 @@ function askTx(s, ctx, name, { text, items = [], options = [], parts = null, rec
     const dest = to != null ? questionTo(s, to) : defaultTo(s, ctx, name);
     const pu = planUid(s.db, name), n = s.db.prepare("select coalesce(max(n), 0) + 1 n from questions where plan_uid = ?").get(pu).n, uid = randomUUID(), day = qAt(at);
     insertQuestion(s.db, name, { uid, n, item_uids: keys.map((k) => plan.items.find((i) => i.key === k).uid), item_keys: keys, text, options: qOptions, parts: qParts, rec: qRec, cost, to_uid: dest.uid, to_key: dest.key, at: day }, authorOf(ctx));
+    // the question's "decide by" (--due, 009): a promise record with why "set at creation", in the same transaction; the hours are not for a question
+    if (due != null) { const pr = parseDueC(due, "ask --due"); if (pr) insertPromise(s.db, { type: "question", uid, pu, hours: null, due: pr.due, due_tz: pr.due_tz, why: CREATION_WHY }, authorOf(ctx)); }
     return { id: `${name}/Q-${n}`, plan: name, n, uid, items: keys, to: dest.key === OWNER_TO ? null : dest.key, at: day, total: qParts?.length ?? 1 };
 }
 // answer / drop / redirect / reopen: the plan is checked as for writing an event (visible, not a mirror, not closed), the question must be in a state where
@@ -7454,6 +7496,108 @@ function exportRefs(db, name, after = 0) {
 // the plan's reference cursor (sync's max/cursor x): the id of the last reference of the plan or of its stages
 const extRefsMax = (db, name) => db.prepare(`select coalesce(max(id), 0) m from ext_refs
     where target_type in ('plan', 'stage') and target_uid in (select uid from plans where name = ? union all select uid from items where plan = ?)`).get(name, name).m;
+
+// ── promises (promises journal, 009): the effort in hours and a promised deadline with its time zone, of a plan, a stage or a question ──
+// The last record of a target is its current promise; a record with both fields empty withdraws it; the earlier ones are its history
+// ("the promise was moved from 15.12 18:00 to 17.12 12:00, why: …"). A field not given keeps its value: promiseSet copies the previous
+// values into the new row, so the last row is always complete. The journal is append-only: a promise is never re-pointed, a mistake is
+// fixed by a new record. Hours never move the forecast (the calendar runs on dur); they are an estimate of work, shown and summed.
+const PROMISE_COLS = "uid, target_type, target_uid, hours, due, due_tz, why, recorded_at, actor_user_id, via, actor_agent";
+// the plan's promises, oldest first; a unit of the readScope cache like the other journals (a write drops the cache anyway)
+const promiseRowsOf = (db, pu) => smemo(db, `pm|${pu}`, () => db.prepare(`select ${PROMISE_COLS} from promises where plan_uid = ? order by id`).all(pu));
+// target uid → the current promise (the last record of the target); a withdrawal (both fields empty) removes the target
+function currentPromises(db, pu) {
+    const out = new Map();
+    for (const r of promiseRowsOf(db, pu)) { if (r.hours == null && r.due == null) out.delete(r.target_uid); else out.set(r.target_uid, r); }
+    return out;
+}
+const lastPromiseOf = (rows, targetUid) => { for (let i = rows.length - 1; i >= 0; i--) if (rows[i].target_uid === targetUid) return rows[i]; return null; };
+// the promise as a view or an answer shows it: the hours, the moment with its zone and the label of the moment ("15.12 18:00 MSK")
+const promiseView = (r) => ({ hours: r.hours, due: r.due, due_tz: r.due_tz, by: r.due ? dueLabel(r.due, r.due_tz) : null });
+// the promise against the forecast: "passed" (the promise has passed) or "forecast" (the forecast end day is later than the promise's day)
+const promiseLateOf = (r, endDay, nowMs) => (!r?.due ? null : Date.parse(r.due) < nowMs ? "passed" : endDay != null && endDay > tzDay(Date.parse(r.due)) ? "forecast" : null);
+// the promise's moment against now and the forecast end day, for the hanging rows (rules 1–2) and the question's "decide by" (rule 4)
+const promInfo = (r, nowMs) => (!r?.due ? null : { ms: Date.parse(r.due), pday: tzDay(Date.parse(r.due)), passed: Date.parse(r.due) < nowMs, by: dueLabel(r.due, r.due_tz), extra: { due: r.due, due_tz: r.due_tz, hours: r.hours, by: dueLabel(r.due, r.due_tz) } });
+const insertPromise = (db, { type, uid, pu, hours, due, due_tz, why }, who, { recordedAt = new Date().toISOString() } = {}) => {
+    db.prepare("insert into promises (uid, target_type, target_uid, plan_uid, hours, due, due_tz, why, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(randomUUID(), type, uid, pu, hours, due, due_tz, why, recordedAt, who.actor, who.via ?? null, who.agent);
+};
+// parseDue (tz.mjs) refuses with an Error of code "invalid"; the core refuses with its own PlanError
+const parseDueC = (text, what) => {
+    try { return parseDue(text); } catch (e) { if (e?.code === "invalid") fail("invalid", `${what}: ${e.message}`); throw e; }
+};
+// --hours / --due at creation (init, add, ask): the promise record with why "set at creation"; null when there is nothing to write
+const CREATION_WHY = "set at creation";
+function creationPromise(hours, due, what) {
+    if (hours == null && due == null) return null;
+    if (hours != null && (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0 || hours > 10000)) fail("invalid", `${what} --hours: a number more than 0 and not more than 10000`);
+    const pr = due == null ? null : parseDueC(due, `${what} --due`);
+    if (hours == null && !pr) return null; // nothing to write ("none" withdraws what was never set)
+    return { hours: hours ?? null, due: pr?.due ?? null, due_tz: pr?.due_tz ?? null, why: CREATION_WHY };
+}
+const hoursOk = (hours, what) => {
+    if (hours !== undefined && hours !== null && (typeof hours !== "number" || !Number.isFinite(hours) || hours <= 0 || hours > 10000)) fail("invalid", `${what} --hours: a number more than 0 and not more than 10000`);
+};
+// the target of a promise: the plan (neither key nor question), a stage by key, a question by its id (Q-<n>, <n>) or uid —
+// as answer/redirect resolve a question (needQuestion). The right is checked by the caller (promiseSet: the structure right or the
+// question's author/addressee; the reads below: as for show)
+function promiseTargetAt(s, ctx, name, { key = null, question = null } = {}) {
+    if (key != null && question != null) fail("invalid", "promise: the target is the plan, a stage (--key) or a question — not two at once");
+    const { plan } = openPlan(s, ctx, "show", name);
+    if (question != null) { const q = needQuestion(s, name, question); return { plan, uid: q.uid }; }
+    if (key != null) { const k = need(plan, key, s); return { plan, uid: plan.items.find((i) => i.key === k).uid }; }
+    return { plan, uid: plan.uid };
+}
+// promise <target> [--hours N] [--due "<when>"] --why "…": one record; a field not given keeps its value, --due none (or null)
+// withdraws the due, both fields empty withdraw the promise. The hours are not for a question. The right: the structure right for
+// a plan or a stage (STRUCT_CMDS, like set); for a question its author, its addressee or whoever may change the plan's structure (like answer)
+export const promiseSet = locked((s, ctx, name, { key = null, question = null, hours, due, why } = {}) => {
+    if (key != null && question != null) fail("invalid", "promise: the target is the plan, a stage (--key) or a question — not two at once");
+    qText("promise --why", why);
+    const isQ = question != null;
+    const { plan } = isQ ? openPlan(s, ctx, "promise", name, { auth: "ask" }) : openPlan(s, ctx, "promise", name);
+    let type, uid;
+    if (isQ) {
+        const q = needQuestion(s, name, question);
+        allow(s, ctx, "promise", name, { ...questionRights(q), question: true });
+        type = "question"; uid = q.uid;
+    } else if (key != null) {
+        type = "stage"; uid = plan.items.find((i) => i.key === need(plan, key, s)).uid;
+    } else { type = "plan"; uid = plan.uid; }
+    if (isQ && hours != null) fail("invalid", "promise: a question has no hours — the effort is a plan's or a stage's");
+    hoursOk(hours, "promise");
+    let dueIso, dueTz;
+    if (due !== undefined) { const pr = due == null ? null : parseDueC(due, "promise --due"); dueIso = pr?.due ?? null; dueTz = pr?.due_tz ?? null; }
+    const prev = lastPromiseOf(promiseRowsOf(s.db, plan.uid), uid);
+    const h = hours === undefined ? prev?.hours ?? null : hours;
+    const du = due === undefined ? prev?.due ?? null : dueIso;
+    const dz = due === undefined ? prev?.due_tz ?? null : dueTz;
+    insertPromise(s.db, { type, uid, pu: plan.uid, hours: h, due: du, due_tz: dz, why }, authorOf(ctx));
+    return { hours: h, due: du, due_tz: dz, ...(h == null && du == null ? { withdrawn: true } : {}) };
+});
+// the current promise of a target (as promiseSet's target): { hours, due, due_tz, by } | null; a withdrawn promise is null
+export function promiseOf(s, ctx, name, target = {}) {
+    const t = promiseTargetAt(s, ctx, name, target);
+    const r = currentPromises(s.db, t.plan.uid).get(t.uid);
+    return r ? promiseView(r) : null;
+}
+// the promise's history: every record of the target, oldest first, with the author of each (as refFind / snapList)
+export function promiseHistory(s, ctx, name, target = {}) {
+    const t = promiseTargetAt(s, ctx, name, target);
+    const A = authors(s);
+    return promiseRowsOf(s.db, t.plan.uid).filter((r) => r.target_uid === t.uid)
+        .map((r) => ({ uid: r.uid, hours: r.hours, due: r.due, due_tz: r.due_tz, why: r.why, recorded_at: r.recorded_at, author: A.of(r) }));
+}
+// the promises journal of a plan in a batch (warmReads): pm| is the same answer as the single query of promiseRowsOf
+function warmPromises(db, uids) {
+    const c = scache(db); if (!c) return;
+    const miss = [...new Set(uids)].filter((u) => u != null && !c.has(`pm|${u}`)); if (!miss.length) return;
+    const ph = miss.map(() => "?").join(", ");
+    const by = new Map(miss.map((u) => [u, []]));
+    for (const r of db.prepare(`select plan_uid pu, ${PROMISE_COLS} from promises where plan_uid in (${ph}) order by plan_uid, id`).all(...miss))
+        by.get(r.pu)?.push(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "pu")));
+    for (const u of miss) c.set(`pm|${u}`, by.get(u));
+}
 
 // ── cards: their own entity, for now a mirror of Kaiten cards ─────────────────────────────
 // The core does not call Kaiten: the caller brings the snapshot (the CLI via kaiten.mjs with ITS OWN key, the REST route in the body, Kaiten by webhook),

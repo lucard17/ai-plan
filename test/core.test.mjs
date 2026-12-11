@@ -3523,7 +3523,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     grow(11, 40);
     const n40 = measure(() => C.planView(qs, local, "big"));
     assert.ok(n40 - n10 <= 2,`queries: the plan view grows with the number of stages (${n10} → ${n40}, delta ${n40 - n10} > 2)`);
-    assert.ok(n40 <= 30, `queries: the plan view takes ${n40} queries, limit 30 (plan/stage dates, starts and the directory in a batch/memo)`);
+    assert.ok(n40 <= 31, `queries: the plan view takes ${n40} queries, limit 31 (plan/stage dates, starts, the promises journal and the directory in a batch/memo)`);
     // Hanging: 3 open plans against 9, growth of at most 3 queries per added plan
     const hs = newStore("hanging.db"); pgMeasure(hs);
     const mkP = (i) => { C.initPlan(hs, local, { name: `h${i}`, title: `P ${i}` }); C.upsertTrack(hs, local, `h${i}`, { key: "T", title: "T" }); C.addItem(hs, local, `h${i}`, { key: "a", track: "T", title: "stage", dur: 1 }); C.addEvent(hs, local, `h${i}`, "a", { ev: "start" }); };
@@ -3532,7 +3532,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     for (let i = 4; i <= 9; i++) mkP(i);
     const m9 = measure(() => C.hangingView(hs, local));
     assert.ok(m9 - m3 <= 18,`queries: Hanging grows by ${((m9 - m3) / 6).toFixed(1)} queries per plan (${m3} → ${m9}, limit 3 per plan)`);
-    assert.ok(m9 <= 40, `queries: Hanging on 9 plans takes ${m9} queries, limit 40 (plan dates and starts in a batch)`);
+    assert.ok(m9 <= 41, `queries: Hanging on 9 plans takes ${m9} queries, limit 41 (plan dates, starts and the promises journal in a batch)`);
     // Questions: an open question in each plan, 3 against 9: plans are read in a batch, growth ≤ 1 query per plan
     const xs = newStore("questions.db"); pgMeasure(xs);
     const mkQ = (i) => { C.initPlan(xs, local, { name: `q${i}`, title: `Plan ${i}` }); C.upsertTrack(xs, local, `q${i}`, { key: "T", title: "T" });
@@ -3543,7 +3543,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     for (let i = 4; i <= 9; i++) mkQ(i);
     const w9 = measure(() => C.questionsView(xs, local));
     assert.ok(w9 - w3 <= 6, `queries: Questions grow by ${((w9 - w3) / 6).toFixed(1)} queries per plan (${w3} → ${w9}, limit 1 per plan)`);
-    assert.ok(w9 <= 40, `queries: Questions on 9 plans take ${w9} queries, limit 40`);
+    assert.ok(w9 <= 41, `queries: Questions on 9 plans take ${w9} queries, limit 41 (the promises journal is part of the batch)`);
     // the stage view: the same plan grew from 10 to 40 stages (with a cross-plan wait the plan network is rebuilt, but not per stage)
     const ivs = newStore("itemview.db"); pgMeasure(ivs);
     const iGrow = (from, to) => { for (let n = from; n <= to; n++) { const k = `k${n}`;
@@ -3557,7 +3557,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     iGrow(11, 40);
     const v40 = measure(() => C.itemView(ivs, local, "big", "k3"));
     assert.ok(v40 - v10 <= 2, `queries: the stage view grows with the number of stages (${v10} → ${v40}, delta ${v40 - v10} > 2)`);
-    assert.ok(v40 <= 40, `queries: the stage view on 40 stages takes ${v40} queries, limit 40`);
+    assert.ok(v40 <= 41, `queries: the stage view on 40 stages takes ${v40} queries, limit 41 (the promises journal is part of the batch)`);
     // any write resets the readScope cache, not only tx: a direct exec/run inside an active scope must not leave old rows to a reader
     {
         const cs = newStore("scopeclear.db");
@@ -4397,6 +4397,192 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     await EX.refreshMirror(mir, "sex", async (cur) => JSON.parse(JSON.stringify(EX.syncPlan(k, own, "sex", cur))));
     assert.deepEqual(namesOf(mir.db), ["s1", "s2"], "snap transfer: a repeated sync stores nothing twice");
     mir.db.close();
+    k.db.close();
+}
+// promises (009): the effort in hours and a promised deadline of a plan, a stage or a question — parseDue of every <when> form,
+// the carry-over and the withdrawal, the rights, --hours/--due at creation, the hanging rules 1–4, the view fields, the
+// append-only journal. Hours never move the forecast. Fixed dates: 2020 (passed), 2030 (future), a 2030-01-07 start (a forecast).
+{
+    const C = await import("../src/core.mjs");
+    const { parseDue, dueLabel } = C;
+    const k = newStore("promises.db");
+    const mk = (id, key) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles: [] }), via: "cli" });
+    const own = mk("80", "pown"), bob = mk("81", "pbob"), carl = mk("82", "pcarl");
+    // ── parseDue: every form of the "Parsing <when>" table (the plan zone is Europe/Moscow, +03:00 all year) ──
+    assert.deepEqual(parseDue("2026-12-15 18:00"), { due: "2026-12-15T18:00:00+03:00", due_tz: "Europe/Moscow" }, "parseDue: a wall time in the plan zone");
+    assert.deepEqual(parseDue("2026-12-15 18:00 America/New_York"), { due: "2026-12-15T18:00:00-05:00", due_tz: "America/New_York" }, "parseDue: a wall time in a named zone");
+    assert.equal(Date.parse(parseDue("2026-12-15T18:00Z").due), Date.parse("2026-12-15T18:00Z"), "parseDue: an exact moment (Z) is the same instant");
+    assert.equal(parseDue("2026-12-15T18:00Z").due_tz, "Europe/Moscow", "parseDue: an exact moment is shown in the plan zone");
+    assert.equal(parseDue("2026-12-15T18:00+03:00").due, "2026-12-15T18:00:00+03:00", "parseDue: an exact moment with an offset");
+    assert.deepEqual(parseDue("2026-12-15"), { due: "2026-12-15T23:59:00+03:00", due_tz: "Europe/Moscow" }, "parseDue: a bare day is its end (23:59)");
+    assert.equal(parseDue("none"), null, "parseDue: none withdraws"); assert.equal(parseDue(" NONE "), null, "parseDue: none is case- and space-insensitive");
+    // DST: the offset is taken at the moment (America/New_York: EST −05:00 in January, EDT −04:00 in July, the fall-back day)
+    assert.equal(parseDue("2026-01-15 12:00 America/New_York").due, "2026-01-15T12:00:00-05:00", "parseDue: EST in January");
+    assert.equal(parseDue("2026-07-15 12:00 America/New_York").due, "2026-07-15T12:00:00-04:00", "parseDue: EDT in July");
+    // the fall-back day: 01:30 happens twice — the two-step correction settles on the first pass (EDT) deterministically;
+    // 03:30 happens once, after the clocks went back (EST)
+    assert.equal(parseDue("2026-11-01 01:30 America/New_York").due, "2026-11-01T01:30:00-04:00", "parseDue: the ambiguous fall-back hour takes the first pass (EDT)");
+    assert.equal(parseDue("2026-11-01 03:30 America/New_York").due, "2026-11-01T03:30:00-05:00", "parseDue: after the fall-back the offset is EST");
+    // refusals: garbage, an unknown zone, a day that does not exist, a moment before 2000 — an Error of code "invalid"
+    for (const bad of ["tomorrow", "", "  ", "2026-13-45 10:00", "2026-02-30 10:00", "1999-12-15 18:00", "2026-12-15 18:00 Mars/Olympus", "2026-12-15T18:00", "2026-12-15 99:99"]) {
+        assert.throws(() => parseDue(bad), (e) => e.code === "invalid", `parseDue refuses «${bad}»`);
+    }
+    // dueLabel: "dd.mm HH:MM <zone name>" — the short name from Intl, "UTC+3" style when there is none
+    assert.match(dueLabel("2026-12-15T18:00:00+03:00", "Europe/Moscow"), /^15\.12 18:00 (GMT\+3|MSK)$/, "dueLabel: the day, the time and the zone name");
+    assert.equal(dueLabel("2026-07-15T12:00:00-04:00", "America/New_York"), "15.07 12:00 EDT", "dueLabel: EDT in July");
+    assert.match(dueLabel("2026-12-15T18:00:00+03:00"), /^15\.12 18:00 /, "dueLabel: the plan zone by default");
+    // ── promiseSet / promiseOf / promiseHistory: the plan, the stage, the question ──
+    C.initPlan(k, own, { name: "pm", title: "Promises" });
+    C.upsertTrack(k, own, "pm", { key: "T", title: "T" });
+    C.addItem(k, own, "pm", { key: "a", track: "T", title: "A", dur: 1 });
+    const r1 = C.promiseSet(k, own, "pm", { hours: 6, due: "2030-01-10 18:00", why: "committed" });
+    assert.deepEqual([r1.hours, r1.due, r1.due_tz], [6, "2030-01-10T18:00:00+03:00", "Europe/Moscow"], "promiseSet: the answer carries the stored values");
+    const po = C.promiseOf(k, own, "pm");
+    assert.deepEqual([po.hours, po.due, po.due_tz], [6, "2030-01-10T18:00:00+03:00", "Europe/Moscow"], "promiseOf: the plan's current promise");
+    assert.match(String(po.by), /^10\.01 18:00 /, "promiseOf: the label of the moment");
+    C.promiseSet(k, own, "pm", { hours: 8, why: "more work" });
+    const po2 = C.promiseOf(k, own, "pm");
+    assert.deepEqual([po2.hours, po2.due], [8, "2030-01-10T18:00:00+03:00"], "promiseSet: a field not given keeps its value (the due carries over)");
+    C.promiseSet(k, own, "pm", { due: "none", why: "no deadline" });
+    const po3 = C.promiseOf(k, own, "pm");
+    assert.deepEqual([po3.hours, po3.due], [8, null], "promiseSet: due none withdraws the due, the hours stay");
+    const w = C.promiseSet(k, own, "pm", { hours: null, why: "nothing promised" });
+    assert.equal(w.withdrawn, true, "promiseSet: both fields empty withdraw the promise");
+    assert.equal(C.promiseOf(k, own, "pm"), null, "promiseOf: a withdrawn promise is null");
+    // why is required; the hours bounds; the hours are not for a question; one target at a time
+    assert.throws(() => C.promiseSet(k, own, "pm", { hours: 1 }), code("invalid"), "promiseSet: why is required");
+    assert.throws(() => C.promiseSet(k, own, "pm", { hours: 1, why: "" }), code("invalid"), "promiseSet: an empty why is refused");
+    for (const h of [0, -1, 10001, "6", NaN]) assert.throws(() => C.promiseSet(k, own, "pm", { hours: h, why: "x" }), code("invalid"), `promiseSet: hours ${h} is refused`);
+    assert.equal(C.promiseSet(k, own, "pm", { hours: 10000, why: "the bound" }).hours, 10000, "promiseSet: 10000 is the bound, kept");
+    C.promiseSet(k, own, "pm", { hours: null, due: "none", why: "again withdrawn" });
+    C.promiseSet(k, own, "pm", { key: "a", hours: 3, due: "2030-02-01 12:00", why: "stage promise" });
+    assert.deepEqual([C.promiseOf(k, own, "pm", { key: "a" }).hours, C.promiseOf(k, own, "pm", { key: "a" }).due], [3, "2030-02-01T12:00:00+03:00"], "promiseSet/promiseOf: a stage by key");
+    const qA = C.askQuestion(k, carl, "pm", { text: "who decides?", items: ["a"] });
+    C.promiseSet(k, own, "pm", { question: `Q-${qA.n}`, due: "2030-03-01 18:00", why: "decide by then" });
+    assert.equal(C.promiseOf(k, own, "pm", { question: qA.uid }).due, "2030-03-01T18:00:00+03:00", "promiseSet/promiseOf: a question by its uid");
+    assert.equal(C.promiseOf(k, own, "pm", { question: `Q-${qA.n}` }).due, "2030-03-01T18:00:00+03:00", "promiseOf: a question by its id Q-<n>");
+    assert.throws(() => C.promiseSet(k, own, "pm", { question: qA.uid, hours: 2, why: "x" }), code("invalid"), "a question has no hours");
+    assert.throws(() => C.promiseSet(k, own, "pm", { key: "a", question: qA.uid, why: "x" }), code("invalid"), "two targets at once are refused");
+    assert.throws(() => C.promiseSet(k, own, "pm", { question: "Q-99", why: "x" }), code("not_found"), "an unknown question");
+    // the history: every record, oldest first, with the author of each
+    C.promiseSet(k, own, "pm", { key: "a", due: "2030-02-05 12:00", why: "moved" });
+    const h = C.promiseHistory(k, own, "pm", { key: "a" });
+    assert.deepEqual(h.map((r) => r.why), ["stage promise", "moved"], "promiseHistory: every record of the target, oldest first");
+    assert.deepEqual([h[0].hours, h[0].due, h[1].hours, h[1].due], [3, "2030-02-01T12:00:00+03:00", 3, "2030-02-05T12:00:00+03:00"], "promiseHistory: the fields of each record (the hours carry over)");
+    assert.deepEqual([h[0].author.actor.key, h[0].author.via], ["pown", "cli"], "promiseHistory: the author of each record");
+    // the right: the structure right for a plan or a stage; for a question its author, its addressee or the plan owner
+    assert.throws(() => C.promiseSet(k, bob, "pm", { hours: 1, why: "x" }), code("forbidden"), "a stranger does not promise the plan");
+    assert.throws(() => C.promiseSet(k, bob, "pm", { key: "a", why: "x" }), code("forbidden"), "a stranger does not promise a stage");
+    assert.throws(() => C.promiseSet(k, bob, "pm", { question: qA.uid, why: "x" }), code("forbidden"), "a stranger of the question does not promise it");
+    assert.equal(C.promiseSet(k, carl, "pm", { question: qA.uid, due: "2030-03-02 18:00", why: "the asker moves it" }).due, "2030-03-02T18:00:00+03:00", "the question's author promises it");
+    assert.equal(C.promiseOf(k, own, "pm", { question: qA.uid }).due, "2030-03-02T18:00:00+03:00", "the plan owner (the addressee) sees the asker's record");
+    // ── --hours / --due at creation (init, add, ask): the promise with why "set at creation" ──
+    C.initPlan(k, own, { name: "pc", title: "Created", hours: 40, due: "2030-06-01 18:00" });
+    const hc = C.promiseHistory(k, own, "pc");
+    assert.deepEqual([hc.length, hc[0].hours, hc[0].due, hc[0].why, hc[0].author.actor.key], [1, 40, "2030-06-01T18:00:00+03:00", "set at creation", "pown"], "init: --hours/--due write the promise");
+    C.upsertTrack(k, own, "pc", { key: "T", title: "T" });
+    C.addItem(k, own, "pc", { key: "x", track: "T", title: "X", dur: 1, hours: 5, due: "2030-05-01 12:00" });
+    assert.deepEqual([C.promiseOf(k, own, "pc", { key: "x" }).hours, C.promiseHistory(k, own, "pc", { key: "x" })[0].why], [5, "set at creation"], "add: --hours/--due write the stage's promise");
+    const qC = C.askQuestion(k, own, "pc", { text: "when?", due: "2030-07-01 12:00" });
+    assert.equal(C.promiseOf(k, own, "pc", { question: qC.uid }).due, "2030-07-01T12:00:00+03:00", "ask: --due writes the question's promise");
+    assert.equal(C.promiseOf(k, own, "pc", { question: qC.uid }).hours, null, "ask: a question has no hours");
+    // a bad --due or --hours at creation: refused, nothing is written
+    assert.throws(() => C.addItem(k, own, "pc", { key: "y", track: "T", title: "Y", dur: 1, due: "sometime" }), code("invalid"), "add: a bad --due is refused");
+    assert.throws(() => C.addItem(k, own, "pc", { key: "z", track: "T", title: "Z", dur: 1, hours: 0 }), code("invalid"), "add: hours 0 is refused");
+    assert.throws(() => C.initPlan(k, own, { name: "pc2", title: "C2", hours: -1 }), code("invalid"), "init: hours -1 is refused");
+    assert.equal(k.db.prepare("select count(*) n from promises where plan_uid in (select uid from plans where name = 'pc2')").get().n, 0, "a refused creation writes no promise");
+    assert.equal(k.db.prepare("select count(*) n from items where plan = 'pc' and key in ('y','z')").get().n, 0, "a refused add writes no stage");
+    // ── the view: a stage carries promise and promiseLate; the plan carries promise and the hours sums ──
+    C.initPlan(k, own, { name: "pv", title: "View" });
+    C.upsertTrack(k, own, "pv", { key: "T", title: "T" });
+    C.addItem(k, own, "pv", { key: "f", track: "T", title: "F", dur: 3 });
+    C.addItem(k, own, "pv", { key: "d", track: "T", title: "D", dur: 1 });
+    C.addEvent(k, own, "pv", "f", { ev: "start", at: "2030-01-07" }); // a fixed future start: the forecast end is a working day of 2030-01
+    C.addEvent(k, own, "pv", "d", { ev: "start" });
+    C.addEvent(k, own, "pv", "d", { ev: "done", effect: "ok" });
+    C.promiseSet(k, own, "pv", { key: "f", hours: 9, due: "2030-01-07 18:00", why: "promised" });
+    C.promiseSet(k, own, "pv", { key: "d", hours: 4, due: "2020-01-02 18:00", why: "long passed" });
+    C.promiseSet(k, own, "pv", { hours: 20, due: "2030-01-07 18:00", why: "plan promise" });
+    const pv = C.planView(k, own, "pv");
+    const itF = pv.items.find((i) => i.key === "f"), itD = pv.items.find((i) => i.key === "d");
+    assert.deepEqual([itF.promise.hours, itF.promise.due], [9, "2030-01-07T18:00:00+03:00"], "view: the stage carries its promise");
+    assert.equal(itF.promiseLate, "forecast", "view: the forecast end is later than the promised day → forecast");
+    assert.equal(itD.promiseLate, undefined, "view: a done stage keeps its promise, its lateness is history");
+    assert.deepEqual([pv.promise.hours, pv.promise.due], [20, "2030-01-07T18:00:00+03:00"], "plan view: the plan carries its promise");
+    assert.deepEqual(pv.hours, { open: 9, all: 13 }, "plan view: the hours sums — open (not-done) and all stages that have hours");
+    // hours never move the forecast: the same stage with and without a promise ends on the same day
+    C.initPlan(k, own, { name: "pf1", title: "F1" }); C.upsertTrack(k, own, "pf1", { key: "T", title: "T" });
+    C.addItem(k, own, "pf1", { key: "a", track: "T", title: "A", dur: 2 });
+    C.addEvent(k, own, "pf1", "a", { ev: "start", at: "2030-01-07" });
+    C.initPlan(k, own, { name: "pf2", title: "F2" }); C.upsertTrack(k, own, "pf2", { key: "T", title: "T" });
+    C.addItem(k, own, "pf2", { key: "a", track: "T", title: "A", dur: 2, hours: 500, due: "2030-01-01 12:00" });
+    C.addEvent(k, own, "pf2", "a", { ev: "start", at: "2030-01-07" });
+    assert.equal(C.rows(k, own, "pf1").rows[0].end, C.rows(k, own, "pf2").rows[0].end, "hours never move the forecast");
+    // ── hanging rules 1–4 (design "Hanging rows") ──
+    C.initPlan(k, own, { name: "ph", title: "Hang" });
+    C.upsertTrack(k, own, "ph", { key: "T", title: "T" });
+    C.addItem(k, own, "ph", { key: "a", track: "T", title: "A", dur: 1 });
+    C.addItem(k, own, "ph", { key: "f", track: "T", title: "F", dur: 3 });
+    C.addItem(k, own, "ph", { key: "g", track: "T", title: "G", dur: 1 });
+    C.addItem(k, own, "ph", { key: "h", track: "T", title: "H", dur: 1 });
+    C.addEvent(k, own, "ph", "f", { ev: "start", at: "2030-01-07" });
+    // rule 1: a promise passed, the stage not done → late since the promised day
+    C.promiseSet(k, own, "ph", { key: "a", due: "2020-06-01 12:00", why: "late promise" });
+    let hr = C.hangingView(k, own).rows.find((r) => r.plan === "ph" && r.key === "a");
+    assert.equal(hr.kind, "late", "rule 1: a passed promise hangs");
+    assert.equal(hr.since, "2020-06-01", "rule 1: since the promised day");
+    assert.ok(hr.why.startsWith("promised 01.06 12:00 ") && hr.why.endsWith(", not done"), `rule 1: the why — ${hr.why}`);
+    assert.deepEqual([hr.promise.due, hr.promise.hours, hr.promise.due_tz], ["2020-06-01T12:00:00+03:00", null, "Europe/Moscow"], "rule 1: the promise is on the row");
+    // a withdrawal: the promise is gone, the row with it
+    C.promiseSet(k, own, "ph", { key: "a", due: "none", why: "withdrawn" });
+    assert.equal(C.hangingView(k, own).rows.some((r) => r.plan === "ph" && r.key === "a" && r.promise), false, "a withdrawn promise gives no late row");
+    // rule 2: the forecast end is later than the promised day (a fixed future start: 2030-01-07, dur 3)
+    C.promiseSet(k, own, "ph", { key: "f", due: "2030-01-07 18:00", why: "promised early" });
+    hr = C.hangingView(k, own).rows.find((r) => r.plan === "ph" && r.key === "f");
+    assert.equal(hr.kind, "late", "rule 2: the forecast is later than the promise → late");
+    assert.equal(hr.since, C.todayTz(), "rule 2: since today");
+    assert.ok(hr.why.startsWith("forecast ") && hr.why.includes(", promised 07.01 18:00 "), `rule 2: the why — ${hr.why}`);
+    // rule 3: the plan's promise against the latest forecast end of its not-done stages — one plan-level row
+    C.promiseSet(k, own, "ph", { due: "2030-01-07 18:00", why: "plan promise" });
+    let p3 = C.hangingView(k, own).rows.filter((r) => r.plan === "ph" && r.key == null && r.planLevel);
+    assert.equal(p3.length, 1, "rule 3: one plan-level row");
+    assert.equal(p3[0].kind, "late", "rule 3: kind late");
+    assert.ok(p3[0].why.startsWith("plan forecast ") && p3[0].why.includes(", promised 07.01 18:00 "), `rule 3: the why — ${p3[0].why}`);
+    C.promiseSet(k, own, "ph", { due: "2020-01-05 12:00", why: "plan promise passed" });
+    p3 = C.hangingView(k, own).rows.filter((r) => r.plan === "ph" && r.key == null && r.planLevel);
+    assert.equal(p3.length, 1, "rule 3 passed: one plan-level row");
+    assert.ok(p3[0].why.startsWith("plan promised 05.01 12:00 ") && p3[0].why.endsWith(", not done"), `rule 3 passed: the why — ${p3[0].why}`);
+    assert.equal(p3[0].since, "2020-01-05", "rule 3 passed: since the promised day");
+    // rule 4: an open question with due < now — its owner row is overdue, the why is prefixed with the decide-by moment
+    const q4 = C.askQuestion(k, own, "ph", { text: "decide now", items: ["a"], due: "2020-06-02 12:00" });
+    hr = C.hangingView(k, own).rows.find((r) => r.plan === "ph" && r.kind === "owner" && (r.questions ?? []).includes(q4.id));
+    assert.equal(hr.overdue, true, "rule 4: the owner row is overdue");
+    assert.ok(hr.why.startsWith("decide by 02.06 12:00 — overdue"), `rule 4: the why — ${hr.why}`);
+    // a plan question without a stage: the same on its own row; a future due is not overdue
+    const q5 = C.askQuestion(k, own, "ph", { text: "plan level", due: "2020-06-03 12:00" });
+    hr = C.hangingView(k, own).rows.find((r) => r.plan === "ph" && r.question === q5.id);
+    assert.equal(hr.overdue, true, "rule 4: a plan question's row is overdue");
+    assert.ok(hr.why.startsWith("decide by 03.06 12:00 — overdue"), `rule 4 plan: the why — ${hr.why}`);
+    const q6 = C.askQuestion(k, own, "ph", { text: "later", due: "2030-06-03 12:00" });
+    hr = C.hangingView(k, own).rows.find((r) => r.plan === "ph" && r.question === q6.id);
+    assert.equal(hr?.overdue ?? false, false, "rule 4: a future due is not overdue");
+    // a parked stage: only rule 1 (a promise passed) applies
+    C.promiseSet(k, own, "ph", { key: "g", due: "2020-01-02 18:00", why: "parked, promise passed" });
+    C.promiseSet(k, own, "ph", { key: "h", due: "2030-01-07 18:00", why: "parked, promise future" });
+    C.park(k, own, "ph", { key: "g", why: "waiting for hardware" });
+    C.park(k, own, "ph", { key: "h", why: "waiting for hardware" });
+    const parked = C.hangingView(k, own).rows.filter((r) => r.plan === "ph" && (r.key === "g" || r.key === "h"));
+    assert.deepEqual(parked.map((r) => r.key), ["g"], "a parked stage: only rule 1 — the passed promise hangs, the future one does not");
+    assert.ok(parked[0].parked, "the row says the stage is parked");
+    assert.ok(parked[0].why.startsWith("promised 02.01 18:00 "), `parked rule 1: the why — ${parked[0].why}`);
+    // "For me": the plan-level row is shown to the plan owner and co-owners only
+    const mvOwn = C.meView(k, own), mvBob = C.meView(k, bob);
+    assert.ok(mvOwn.stages.some((r) => r.plan === "ph" && r.planLevel), "For me: the owner sees the plan-level promise row");
+    assert.ok(!mvBob.stages.some((r) => r.plan === "ph" && r.planLevel), "For me: a stranger does not see it");
+    // the journal is append-only: an update and a delete of a promise are refused
+    const pu = k.db.prepare("select uid from promises limit 1").get().uid;
+    assert.throws(() => k.db.prepare("update promises set why = 'x' where uid = ?").run(pu), /journal is append-only/, "promises: update is refused");
+    assert.throws(() => k.db.prepare("delete from promises where uid = ?").run(pu), /journal is append-only/, "promises: delete is refused");
     k.db.close();
 }
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
