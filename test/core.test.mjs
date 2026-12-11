@@ -4127,6 +4127,98 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(sy2.cursor.x, sy2.max.x, "ext refs: the cursor follows");
     k.db.close();
 }
+// named snapshots (plan_snaps): a snapshot fixes the structure and the rows under a name; the diff names the changes (duration,
+// add, remove, rename, a cross-plan wait); the name is unique per plan (the same name in two plans is fine); several plans in
+// one transaction, a conflict writes nothing; the right as rebaseline; the journal is append-only; a closed plan's snapshots stay readable
+{
+    const SN = await import("../src/core.mjs");
+    const k = newStore("snaps.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const own = mk("70", "swn"), reader = mk("71", "sread");
+    // two plans and a cross-plan wait: sp/c waits for sq/z
+    SN.initPlan(k, own, { name: "sq", title: "Other" });
+    SN.upsertTrack(k, own, "sq", { key: "T", title: "T" });
+    SN.addItem(k, own, "sq", { key: "z", track: "T", title: "Z", dur: 3 });
+    SN.initPlan(k, own, { name: "sp", title: "Snap" });
+    SN.upsertTrack(k, own, "sp", { key: "T", title: "T" });
+    SN.addItem(k, own, "sp", { key: "a", track: "T", title: "A", dur: 2 });
+    SN.addItem(k, own, "sp", { key: "b", track: "T", title: "B", dur: 1, waits: ["a"] });
+    SN.addItem(k, own, "sp", { key: "e", track: "T", title: "E", dur: 1 });
+    SN.addItem(k, own, "sp", { key: "c", track: "T", title: "C", dur: 1, waits: ["sq/z"] });
+    // the snapshot: the answer, the structure (uids, the cross-plan wait as { plan_uid, item_uid, addr }, no journals) and the rows by uid
+    const t1 = SN.snapTake(k, own, ["sp"], "s1", { why: "at the start" });
+    assert.deepEqual([t1.length, t1[0].plan, t1[0].name, t1[0].items], [1, "sp", "s1", 4], "snap: one snapshot of the plan, the stages counted");
+    assert.ok(t1[0].uid && SN.UUID_RE.test(t1[0].uid) && /^\d{4}-\d{2}-\d{2}T/.test(t1[0].at), "snap: the answer is { plan, name, at, uid, items }");
+    const sh1 = SN.snapShow(k, own, "sp", "s1");
+    assert.equal(sh1.why, "at the start", "snap show: the why of the snapshot");
+    assert.equal(sh1.structure.events, undefined, "snap: the structure carries no journals");
+    const ai = sh1.structure.items.find((i) => i.key === "a");
+    assert.ok(SN.UUID_RE.test(ai.uid), "snap: the structure has stage uids (a rename is seen as a rename)");
+    const zu = k.db.prepare("select uid from items where plan = 'sq' and key = 'z'").get().uid;
+    const qu = k.db.prepare("select uid from plans where name = 'sq'").get().uid;
+    assert.deepEqual(sh1.structure.items.find((i) => i.key === "c").waits_x, [{ plan_uid: qu, item_uid: zu, addr: "sq/z" }],
+        "snap: a cross-plan wait keeps { plan_uid, item_uid, addr }");
+    const r1 = sh1.rows[ai.uid];
+    assert.ok(r1 && typeof r1.start === "string" && typeof r1.end === "string" && r1.status && "slack" in r1 && "days" in r1 && "baseStart" in r1,
+        "snap: the rows are keyed by stage uid and carry dates, days, slack, status and the baseline dates");
+    assert.throws(() => SN.snapShow(k, own, "sp", "nope"), code("not_found"), "snap show: an unknown name is not_found");
+    // the changes: a duration, an add, a remove, a rename and a cross-plan wait — the diff against "now" names each
+    SN.patchItem(k, own, "sp", "a", { dur: 5 });
+    SN.addItem(k, own, "sp", { key: "d", track: "T", title: "D", dur: 1 });
+    SN.removeItem(k, own, "sp", "b");
+    SN.rekeyItem(k, own, "sp", "e", "e2");
+    SN.addItem(k, own, "sq", { key: "z2", track: "T", title: "Z2", dur: 3 });
+    SN.patchItem(k, own, "sp", "c", { waits: ["sq/z2"] });
+    const df = SN.snapDiff(k, own, "sp", "s1");
+    assert.deepEqual([df.plan, df.a, df.b], ["sp", "s1", "now"], "snap diff: the plan and the two moments");
+    assert.deepEqual([df.added, df.removed, df.renamed], [["d"], ["b"], [{ from: "e", to: "e2" }]], "snap diff: add, remove and rename are named");
+    assert.deepEqual(df.changed, [{ key: "a", field: "dur", from: 2, to: 5 }, { key: "c", field: "waits", from: ["sq/z"], to: ["sq/z2"] }],
+        "snap diff: the duration and the cross-plan wait are named per field");
+    assert.ok(df.moved.some((m) => m.key === "a" && m.start === 0 && m.end === 3), "snap diff: the duration change moves the end by 3 working days");
+    assert.deepEqual(df.status, [], "snap diff: no status change without events");
+    // the diff of two snapshots: the same changes as against "now"
+    const t2 = SN.snapTake(k, own, ["sp"], "s2");
+    const df2 = SN.snapDiff(k, own, "sp", "s1", "s2");
+    assert.deepEqual([df2.added, df2.removed, df2.renamed, df2.changed], [df.added, df.removed, df.renamed, df.changed], "snap diff of two snapshots: the same changes");
+    assert.throws(() => SN.snapDiff(k, own, "sp", "nope"), code("not_found"), "snap diff: an unknown snapshot a is not_found");
+    assert.throws(() => SN.snapDiff(k, own, "sp", "s1", "nope"), code("not_found"), "snap diff: an unknown snapshot b is not_found");
+    // the list: by the moment, { name, at, why, author, items }
+    const ls = SN.snapList(k, own, "sp");
+    assert.deepEqual(ls.map((x) => x.name), ["s1", "s2"], "snap list: the snapshots by the moment");
+    assert.deepEqual([ls[0].why, ls[0].items, ls[1].items, ls[0].author.via], ["at the start", 4, 4, "cli"], "snap list: { name, at, why, author, items }");
+    // the name is unique per plan; the same name in two plans is fine
+    SN.snapTake(k, own, ["sq"], "s1");
+    assert.throws(() => SN.snapTake(k, own, ["sp"], "s1"), (e) => code("conflict")(e) && /already taken in plan sp/.test(e.message), "snap: a name is unique per plan");
+    // several plans in one transaction: a name taken in one of them — conflict naming it, and nothing is written
+    SN.initPlan(k, own, { name: "sr", title: "R" });
+    SN.upsertTrack(k, own, "sr", { key: "T", title: "T" });
+    SN.addItem(k, own, "sr", { key: "r1", track: "T", title: "R1", dur: 1 });
+    const n0 = k.db.prepare("select count(*) n from plan_snaps").get().n;
+    assert.throws(() => SN.snapTake(k, own, ["sr", "sp"], "s1"), (e) => code("conflict")(e) && /plan sp/.test(e.message), "snap: a name taken in one of the plans — conflict naming it");
+    assert.equal(k.db.prepare("select count(*) n from plan_snaps").get().n, n0, "snap: the conflict writes nothing (one transaction)");
+    const t3 = SN.snapTake(k, own, ["sr", "sq"], "both");
+    assert.deepEqual([t3.map((x) => x.plan), t3.map((x) => x.items), t3[0].at === t3[1].at], [["sr", "sq"], [1, 2], true], "snap: several plans — one snapshot per plan, the same moment");
+    // the name: 1–80 characters, no control characters
+    for (const bad of ["", "x".repeat(81), "a\nb", "a\tb"]) assert.throws(() => SN.snapTake(k, own, ["sq"], bad), code("invalid"), `snap: «${bad.length ? bad.slice(0, 4) : "empty"}» is an invalid name`);
+    // the right as rebaseline: a reader cannot take, but can list and show (the grant as in the spaces block: an admin grants a person of the directory)
+    const adm = mk("72", "swadm", ["admin"]);
+    SN.upsertPerson(k, adm, { key: "sread", name: "sread", email: "sread@x.ru", account_id: reader.actor.id });
+    SN.spaceGrant(k, adm, "root", { person: "sread", role: "reader", why: "ro" });
+    assert.throws(() => SN.snapTake(k, reader, ["sp"], "rx"), code("forbidden"), "snap: a reader cannot take a snapshot (the right as rebaseline)");
+    assert.deepEqual(SN.snapList(k, reader, "sp").map((x) => x.name), ["s1", "s2"], "snap: a reader can list the snapshots");
+    assert.equal(SN.snapShow(k, reader, "sp", "s1").name, "s1", "snap: a reader can show a snapshot");
+    // append-only: the triggers refuse update and delete (as the other journals); (plan_uid, name) is unique
+    assert.throws(() => k.db.prepare("update plan_snaps set why = 'x'").run(), /append-only/, "snap: update of plan_snaps is refused");
+    assert.throws(() => k.db.prepare("delete from plan_snaps").run(), /append-only/, "snap: delete of plan_snaps is refused");
+    assert.throws(() => k.db.prepare("insert into plan_snaps (uid, plan_uid, name, at, structure, rows, recorded_at) values ('dup', (select uid from plans where name = 'sp'), 's1', '2026-01-01', '{}', '{}', '2026-01-01')").run(), /unique|duplicate/i,
+        "snap: a name is unique per plan by the index");
+    // a closed plan's snapshots stay readable
+    SN.closePlan(k, own, "sp", { why: "frozen for the snapshot check", force: true });
+    assert.deepEqual(SN.snapList(k, own, "sp").map((x) => x.name), ["s1", "s2"], "snap: a closed plan's snapshots stay listed");
+    assert.equal(SN.snapShow(k, own, "sp", "s1").name, "s1", "snap: a closed plan's snapshot stays shown");
+    assert.deepEqual(SN.snapDiff(k, own, "sp", "s1", "s2").changed, df.changed, "snap: a closed plan's snapshots stay diffable");
+    k.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

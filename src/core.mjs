@@ -4991,6 +4991,98 @@ function rebaselineTx(s, ctx, name, { why } = {}) {
     insertBaseline(s.db, name, { at, why: String(why), data: JSON.stringify(snap), keymap: "uid" });
     return { name, at, items: Object.keys(snap).length };
 }
+// ── named snapshots (plan_snaps, 007): the plan as it is at a moment, under a name ────────────────────────────────────
+// A snapshot fixes the structure (the export form: stage and track uids, so a rename is seen as a rename) and the rows (the "ls"
+// answer keyed by stage uid) at one moment. The baseline stays as it is (slip is still counted from it), a snapshot moves nothing.
+// The name is unique per plan forever: a removed or misnamed snapshot is superseded by a new name (the journal is append-only).
+// Several plans in one call: one snapshot per plan with the same name and moment, all or nothing in one transaction.
+// the two halves of a snapshot at a moment: the structure (exportPlan's structure part, no journals) and the rows keyed by stage uid.
+// snapTake stores them, snapDiff compares them with "now" (the same way, without writing)
+function snapParts(s, ctx, name) {
+    const st = exportPlan(s, ctx, name, { structure: true });
+    // cross-plan "waits" as they are: { plan_uid, item_uid, addr } — the target's plan and stage by uid, the address at the moment
+    // (an unavailable target has no address any more: null). Only inside the snapshot: the export itself is not changed
+    const cross = (i) => Object.entries(i.waits_uid ?? {}).filter(([w]) => isCross(w)).map(([w, u]) => ({ u, addr: w }))
+        .concat((i.waits_unavailable ?? []).map((u) => ({ u, addr: null })));
+    const us = [...new Set(st.items.flatMap(cross).map((x) => x.u))];
+    const pu = new Map(us.length ? s.db.prepare(`select i.uid u, p.uid pu from items i join plans p on p.name = i.plan where i.uid in (${us.map(() => "?").join(", ")})`).all(...us).map((r) => [r.u, r.pu]) : []);
+    for (const i of st.items) {
+        const wx = cross(i).map((x) => ({ plan_uid: pu.get(x.u) ?? null, item_uid: x.u, addr: x.addr }));
+        if (wx.length) i.waits_x = wx;
+    }
+    return { structure: st, rows: Object.fromEntries(rows(s, ctx, name).rows.map((r) => [r.uid, r])) };
+}
+// take: the right as rebaseline (openPlan "rebaseline"): the plan owner, a co-owner or a PM in its space; a closed plan and a mirror
+// are refused as for it. The name: 1–80 characters, no control characters. A name already used for any of the plans — conflict
+// naming that plan, and nothing is written (one transaction for all the plans)
+function snapTakeTx(s, ctx, plans, name, { why } = {}) {
+    if (!Array.isArray(plans)) fail("invalid", "snap: plans is a list of plan names");
+    if (typeof name !== "string" || !name.length || name.length > 80 || /[\p{Cc}]/u.test(name)) fail("invalid", "snap: the name is 1–80 characters, without control characters");
+    const at = new Date().toISOString(), a = authorOf(ctx), out = [];
+    for (const planName of plans) {
+        const { plan } = openPlan(s, ctx, "rebaseline", planName);
+        if (s.db.prepare("select 1 from plan_snaps where plan_uid = ? and name = ?").get(plan.uid, name)) fail("conflict", `snap: the name "${name}" is already taken in plan ${planName}`);
+        const { structure, rows } = snapParts(s, ctx, planName);
+        const uid = randomUUID();
+        s.db.prepare("insert into plan_snaps (uid, plan_uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(uid, plan.uid, name, at, why == null ? null : String(why), JSON.stringify(structure), JSON.stringify(rows), nowIso(), a.actor, a.via ?? null, a.agent);
+        out.push({ plan: planName, name, at, uid, items: Object.keys(rows).length });
+    }
+    return out;
+}
+// the plan's snapshots by the moment: { name, at, why, author, items } (items — the stages in the snapshot). A closed plan's snapshots stay readable
+export function snapList(s, ctx, plan) {
+    openPlan(s, ctx, "show", plan);
+    const A = authors(s);
+    return s.db.prepare("select name, at, why, rows, actor_user_id, via, actor_agent from plan_snaps where plan_uid = ? order by at, id").all(planUid(s.db, plan))
+        .map((r) => ({ name: r.name, at: r.at, why: r.why, author: A.of(r), items: Object.keys(JSON.parse(r.rows)).length }));
+}
+// one snapshot: the structure and the rows as they were taken; an unknown name — not_found. A closed plan's snapshots stay readable
+export function snapShow(s, ctx, plan, name) {
+    openPlan(s, ctx, "show", plan);
+    const r = s.db.prepare("select name, at, why, structure, rows from plan_snaps where plan_uid = ? and name = ?").get(planUid(s.db, plan), name);
+    if (!r) fail("not_found", `snap: no snapshot "${name}" in plan ${plan}`);
+    return { name: r.name, at: r.at, why: r.why, structure: JSON.parse(r.structure), rows: JSON.parse(r.rows) };
+}
+// the difference of two moments of the plan: a snapshot against another one or against now (b defaults to "now" — the current
+// structure and rows, built as in snapTake, without writing). Stages are matched by uid; the "waits" are compared by the target's
+// uid (the address at the moment is not content, as in apply; a cross-plan target by its item_uid); moved — the shift of start
+// and end in working days (the difference as the slip from the baseline); status — planned → done …
+export function snapDiff(s, ctx, plan, a, b = "now") {
+    openPlan(s, ctx, "show", plan);
+    const pu = planUid(s.db, plan);
+    const one = (x) => {
+        const r = s.db.prepare("select structure, rows from plan_snaps where plan_uid = ? and name = ?").get(pu, x);
+        if (!r) fail("not_found", `snap: no snapshot "${x}" in plan ${plan}`);
+        return { structure: JSON.parse(r.structure), rows: JSON.parse(r.rows) };
+    };
+    const A = one(a), B = b === "now" ? snapParts(s, ctx, plan) : one(b);
+    const ia = new Map(A.structure.items.map((i) => [i.uid, i])), ib = new Map(B.structure.items.map((i) => [i.uid, i]));
+    const added = B.structure.items.filter((i) => !ia.has(i.uid)).map((i) => i.key);
+    const removed = A.structure.items.filter((i) => !ib.has(i.uid)).map((i) => i.key);
+    const renamed = [], changed = [], moved = [], status = [];
+    const { workBetween } = calendar(s);
+    // the shift of one date to another in working days (the common calendar, as the slip from the baseline): 0 when equal
+    const shift = (x, y) => (y > x ? workBetween(d(x), d(y)) - 1 : y < x ? -(workBetween(d(y), d(x)) - 1) : 0);
+    // the "waits" as a set of target uids: an own-plan one by the target's uid too (a rename of the target is not a change of the dependency)
+    const wset = (i) => [...new Set([...Object.values(i.waits_uid ?? {}), ...(i.waits_unavailable ?? [])])].sort();
+    for (const [u, x] of ia) {
+        const y = ib.get(u);
+        if (!y) continue;
+        const key = y.key; // the current address (a renamed stage under its new key)
+        if (x.key !== y.key) renamed.push({ from: x.key, to: y.key });
+        for (const f of ["dur", "who", "track"]) if ((x[f] ?? null) !== (y[f] ?? null)) changed.push({ key, field: f, from: x[f] ?? null, to: y[f] ?? null });
+        const wx = wset(x), wy = wset(y);
+        if (wx.join() !== wy.join()) changed.push({ key, field: "waits", from: x.waits ?? [], to: y.waits ?? [] });
+        for (const f of ["after", "title"]) if ((x[f] ?? null) !== (y[f] ?? null)) changed.push({ key, field: f, from: x[f] ?? null, to: y[f] ?? null });
+        const rx = A.rows[u], ry = B.rows[u];
+        if (!rx || !ry) continue;
+        const ms = rx.start && ry.start ? shift(rx.start, ry.start) : 0, me = rx.end && ry.end ? shift(rx.end, ry.end) : 0;
+        if (ms || me) moved.push({ key, start: ms, end: me });
+        if (rx.status !== ry.status) status.push({ key, from: rx.status, to: ry.status });
+    }
+    return { plan, a, b, added, removed, renamed, changed, moved, status };
+}
 // full rebuild: the structure from structure, the journal is untouched; a missing stage with events is dropped (drop), without events it is removed
 // (the removed_at mark: the journal and baseline snapshots refer to it). A stage and a track are matched by uid (of this plan), without it by key;
 // another key with the same uid is a rename (renamed: [{ from, to }]), not "remove + add".
@@ -5884,6 +5976,7 @@ ${boot}
 const locked = (fn) => function (s, ...a) { return tx(s.db, () => fn(s, ...a)); };
 export const patchPlan = locked(patchPlanTx);
 export const rebaseline = locked(rebaselineTx);
+export const snapTake = locked(snapTakeTx);
 export const applyStructure = locked(applyStructureTx);
 export const upsertTrack = locked(upsertTrackTx);
 export const removeTrack = locked(removeTrackTx);
