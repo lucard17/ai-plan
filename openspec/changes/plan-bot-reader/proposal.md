@@ -19,7 +19,7 @@ lead — and never able to do more than that lead.
   effective right everywhere is the lower of its own and its lead's: a bot granted `PM` where its lead is `DEV` acts as `DEV`; where the
   lead sees nothing, the bot sees nothing. A lead who loses access takes it from the bot at once.
 - **The bot writes as itself.** Journal entries are authored by the bot account; every view and export that names an author shows
-  the lead next to a bot ("pm-bot, lead sam_daniel"), as it was at the time of the entry.
+  the lead next to a bot ("pm-bot, lead sam"), as it was at the time of the entry.
 - **Never more than a person.** A bot is never an admin of ai-plan (even if named in `PlanAdmins`), never a lead of another bot, and a
   bot's own Mattermost session (not the token) stays refused. A deactivated bot or a deactivated lead — the bot is refused.
 - A read-only integration is the same thing with a `reader` role: a CRM bot with `reader` in `sales` reads plans of `sales` and

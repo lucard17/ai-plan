@@ -1233,7 +1233,7 @@ async function questionAddr(addr, what) {
     return die(`${what}: a question address — <plan>/Q-<n> or a uuid (aiplan questions — the list)`);
 }
 // via chat (an answer from a chat through the bridge) — the label "· via chat"
-// a bot author is shown with its lead (bot_leads): "pm-bot, lead sam_daniel" — the lead as of the entry's time (core.authors)
+// a bot author is shown with its lead (bot_leads): "pm-bot, lead sam" — the lead as of the entry's time (core.authors)
 const qWho = (r) => (!r?.via || r.via === "legacy" ? "before the move" : r.actor?.kind === "agent" ? `agent ${r.actor.name}` : `${r.actor?.name ?? "base owner"}${r.actor?.lead ? `, lead ${r.actor.lead.name}` : ""}${r.via === "chat" ? " · via chat" : ""}`);
 const qTo = (to, { gen = false } = {}) => (!to || to.owner ? (gen ? "the plan owner" : "plan owner") : to.name && to.name !== to.key ? `${to.key} (${to.name})` : to.key);
 // a stage's history in show: the event number (stable, n from itemView; a journal log entry has no number), an annulled one struck through and
@@ -1896,7 +1896,7 @@ if (cmd === "feed") {
     const author = (r, ppl) => {
         if (r.via === "legacy") return "before the move";
         const a = r.actor, o = a?.owner_key && ppl.find((p) => p.key === a.owner_key);
-        // a bot is shown with its lead (bot_leads), as of the entry's time: "pm-bot, lead sam_daniel"
+        // a bot is shown with its lead (bot_leads), as of the entry's time: "pm-bot, lead sam"
         const lead = a?.lead ? `, lead ${a.lead.name}` : "";
         const t = a?.kind === "agent" ? `agent ${a.name}${o ? ` · for ${o.name}` : ""}` : r.via === "agent" ? `agent · ${a?.name ?? "base owner"}${lead}` : `${a?.name ?? "base owner"}${lead}`;
         return r.via === "agent" ? t : `${t} · ${r.via}`;
