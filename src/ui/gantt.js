@@ -346,7 +346,9 @@ export function renderGantt(container, view, state = {}) {
     // load: how many open stages a person has on each of their working days (across all visible stages)
     // pinned — as a separate panel under the canvas (its own height, the horizontal scroll shared with the Gantt); otherwise — at the end of the canvas, as before
     // a parked plan — no load (its stages do not load people, there is no date axis)
-    const loadPeople = noAxis ? [] : [...people.values()].filter((p) => allItems.some((i) => i.who === p.key && i.s) || Object.keys(view.loadAll?.[p.key] ?? {}).length);
+    // a plan's load: only the people with a stage in this plan (loadAll covers every plan — it gives the "total", not the rows);
+    // "All plans": anyone loaded in the shown plans
+    const loadPeople = noAxis ? [] : [...people.values()].filter((p) => allItems.some((i) => i.who === p.key && i.s) || (view.groups && Object.keys(view.loadAll?.[p.key] ?? {}).length));
     const loadPin = !!LS.get("plan.loadPin", false) && loadPeople.length > 0;
     const lrows = [];
     let ly = L.head;

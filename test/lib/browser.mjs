@@ -698,6 +698,15 @@ try {
         const a = await evalJs("({ q: location.search, au: [...document.querySelectorAll('.done tr .au')].map((x) => x.textContent) })");
         a.q.includes("via=agent") && a.au.length && a.au.every((x) => x.startsWith("agent")) ? ok(`done: "via: agents" is in the address, ${a.au.length} records by agents`) : bad(`done: via agents — ${JSON.stringify(a)}`);
         if (errors.length) bad(`done: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "loadwho") {
+        // a plan's load lists only the people with a stage in this plan, not everyone loaded in other plans (loadAll gives the "total" only);
+        // args: path, plan, the name of someone loaded only in another plan. The load is pinned (a panel) to read its rows apart from the stage list.
+        const [path, plan, outsider] = args;
+        await go("/"); await evalJs("localStorage.setItem('tools.plan.loadPin', 'true')"); await go(path);
+        const lw = await evalJs(`(async () => { const v = await (await fetch('/api/p/${plan}')).json();
+            const mine = [...new Set(v.items.filter((i) => i.who && i.start).map((i) => v.people.find((p) => p.key === i.who)?.name))];
+            return { rows: [...document.querySelectorAll('.loadp .lrow .t')].map((x) => x.textContent), mine, outsiderLoaded: v.people.some((p) => p.name === ${JSON.stringify(outsider)} && v.loadAll?.[p.key]) }; })()`);
+        lw?.outsiderLoaded && lw.rows.length === lw.mine.length && lw.rows.every((n) => lw.mine.includes(n)) ? ok("load: a plan's load lists only its own people") : bad(`load people: ${JSON.stringify(lw)}`);
     } else if (mode === "areas") {
         const [path, area, plan] = args;
         await go(path); await evalJs("localStorage.setItem('tools.plan.sec', '\"areas\"'); localStorage.setItem('tools.plan.secOpen', 'true')"); await go(path);
