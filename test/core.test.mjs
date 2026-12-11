@@ -4230,6 +4230,11 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual([cRd.waits, cRd.waits_unavailable, cRd.waits_x.find((x) => x.item_uid === hu)], [["sq/z2"], [hu], { plan_uid: null, item_uid: hu, addr: null }],
         "snap: a person without the hidden plan gets the wait as unavailable, without address or plan uid");
     assert.ok(!JSON.stringify(SN.snapDiff(k, outsider, "sp", "s2", "s3")).includes("sh/h"), "snap diff: the hidden address does not reach the reader");
+    assert.throws(() => SN.snapDiff(k, own, "sp", undefined), code("invalid"), "snap diff: a missing first name is invalid, not an internal error");
+    // export and sync carry the snapshot as the reader may see it: the hidden address does not leave through the transfer either
+    assert.ok(JSON.stringify(SN.exportPlan(k, own, "sp").plan_snaps).includes("sh/h"), "snap transfer: the taker exports the hidden wait in full");
+    assert.ok(!JSON.stringify(SN.exportPlan(k, outsider, "sp").plan_snaps).includes("sh/h"), "snap transfer: export hides the wait the reader cannot see");
+    assert.ok(!JSON.stringify(SN.syncPlan(k, outsider, "sp", {}).plan_snaps).includes("sh/h"), "snap transfer: sync hides the wait the reader cannot see");
     // append-only: the triggers refuse update and delete (as the other journals); (plan_uid, name) is unique
     assert.throws(() => k.db.prepare("update plan_snaps set why = 'x'").run(), /append-only/, "snap: update of plan_snaps is refused");
     assert.throws(() => k.db.prepare("delete from plan_snaps").run(), /append-only/, "snap: delete of plan_snaps is refused");

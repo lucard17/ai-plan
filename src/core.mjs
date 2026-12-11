@@ -4139,7 +4139,7 @@ export function exportPlan(s, ctx, name, { structure = false, logs = false } = {
     // external references like the others: with logs always, otherwise only when non-empty (a card's reference goes with the board, if one exists)
     const refs = exportRefs(s.db, name), rx = logs || refs.length ? { refs } : {};
     // named snapshots like the others: with logs always, otherwise only when non-empty (the whole answer carries all of them)
-    const psns = exportSnaps(s.db, name), pxs = logs || psns.length ? { plan_snaps: psns } : {};
+    const psns = exportSnaps(s, ctx, name), pxs = logs || psns.length ? { plan_snaps: psns } : {};
     return { ...plan, items: withRefs(s.db, plan), ...(removed.length ? { removed } : {}), ...(planRow(s, name).area ? { area: planRow(s, name).area } : {}), events: allEvents(s.db, name), ...(logs ? { logs: allLogs(s.db, name),
         baselines: s.db.prepare(`select at, why, data, keymap from baselines where plan_uid = ${PU} order by id`).all(name),
         closes: s.db.prepare(`select at, ev, why, forced, uid from plan_closes where plan_uid = ${PU} order by id`).all(name), parks } : parks.length ? { parks } : {}), ...qs, ...nx, ...pls, ...fixs, ...cds, ...rx, ...pxs };
@@ -4171,7 +4171,7 @@ export function syncPlan(s, ctx, name, after = {}) {
         // external references of the plan and its stages by cursor x (a card's go with the board, if one exists)
         refs: exportRefs(s.db, name, after.x ?? 0),
         // named snapshots of the plan by cursor y (the structure and the rows as they were taken)
-        plan_snaps: exportSnaps(s.db, name, after.y ?? 0),
+        plan_snaps: exportSnaps(s, ctx, name, after.y ?? 0),
         // cards: link records by cursor r, the cards of those records and snapshots by cursor s
         ...exportCards(s.db, name, { authors: true, after }),
         people: peopleList(s).filter((p) => used.has(p.key) && p.kind === "human").map(({ key, name: n, color }) => ({ key, name: n, color })),
@@ -5078,6 +5078,9 @@ export function snapShow(s, ctx, plan, name) {
 // and end in working days (the difference as the slip from the baseline); status — planned → done …
 export function snapDiff(s, ctx, plan, a, b = "now") {
     openPlan(s, ctx, "show", plan);
+    if (typeof a !== "string" || !a) fail("invalid", "snap diff: the first snapshot name (a) is required");
+    b ??= "now";
+    if (typeof b !== "string" || !b) fail("invalid", "snap diff: the second moment (b) is a snapshot name or now");
     const pu = planUid(s.db, plan);
     const one = (x) => {
         const r = s.db.prepare("select structure, rows from plan_snaps where plan_uid = ? and name = ?").get(pu, x);
@@ -5112,10 +5115,12 @@ export function snapDiff(s, ctx, plan, a, b = "now") {
     return { plan, a, b, added, removed, renamed, changed, moved, status };
 }
 // the plan's named snapshots for export and sync: { uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent }
-// (structure and rows — the stored JSON), in the order they were taken. after — the cursor (id), export passes 0 (all)
-function exportSnaps(db, name, after = 0) {
-    return db.prepare(`select uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent from plan_snaps
-        where plan_uid = (select uid from plans where name = ?) and id > ? order by id`).all(name, after);
+// (structure and rows — the stored JSON), in the order they were taken. after — the cursor (id), export passes 0 (all).
+// The structure as the reader ctx may see it (snapSeen): a cross-plan wait into a plan the reader does not see goes out without its address
+function exportSnaps(s, ctx, name, after = 0) {
+    return s.db.prepare(`select uid, name, at, why, structure, rows, recorded_at, actor_user_id, via, actor_agent from plan_snaps
+        where plan_uid = (select uid from plans where name = ?) and id > ? order by id`).all(name, after)
+        .map((r) => ({ ...r, structure: JSON.stringify(snapSeen(s, ctx, JSON.parse(r.structure))) }));
 }
 // the plan's snapshot cursor (sync's max/cursor y): the id of the last snapshot of the plan
 const snapsMax = (db, name) => db.prepare("select coalesce(max(id), 0) m from plan_snaps where plan_uid = (select uid from plans where name = ?)").get(name).m;

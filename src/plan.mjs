@@ -2574,11 +2574,12 @@ if (cmd === "snap") {
             if (flags.json) { console.log(JSON.stringify(v, null, 2)); process.exit(0); }
             console.log(`snapshot "${v.name}" of plan ${pn} [${tag}] — ${v.at}${v.why ? ` · ${v.why}` : ""}`);
             const it = new Map(v.structure.items.map((i) => [i.uid, i]));
-            const ent = Object.entries(v.rows);
+            // in the order of the plan's stages (the structure), not of the stored rows; a long title is cut to keep the columns
+            const ent = [...v.structure.items.filter((i) => v.rows[i.uid]).map((i) => [i.uid, v.rows[i.uid]]), ...Object.entries(v.rows).filter(([u]) => !it.has(u))];
             const w = Math.max(3, ...ent.map(([u]) => [...(it.get(u)?.key ?? "?")].length));
             for (const [u, r] of ent) {
-                const i = it.get(u);
-                const title = [...(i?.title ?? "")].slice(0, 40).join("");
+                const i = it.get(u), t = [...(i?.title ?? "")];
+                const title = t.length > 30 ? `${t.slice(0, 29).join("")}…` : t.join("");
                 console.log(`  ${(i?.key ?? "?").padEnd(w)}  ${title.padEnd(30)}  ${r.start ?? "—"} → ${r.end ?? "—"}  ${r.status ?? "—"}`);
             }
             if (!ent.length) console.log("  no stages");

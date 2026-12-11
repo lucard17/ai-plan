@@ -304,7 +304,7 @@ const B = {
     refAdd: V.obj({ target: V.text, ref: V.text }),
     // snap: a named snapshot of one or more plans at this moment (one snapshot per plan, one transaction); the name is 1…80
     // characters without control characters and unique per plan forever, "now" is reserved — the meaning is the core's (snapTake)
-    snapTake: V.obj({ plans: V.arr(V.name, 50), name: (v, f) => (typeof v === "string" && v.length >= 1 && v.length <= 80 && !/[\p{Cc}]/u.test(v) ? v : bad(`${f}: string of 1…80 characters, without control characters`)), "why?": V.text }),
+    snapTake: V.obj({ plans: V.arr(V.name, 50), name: (v, f) => (typeof v === "string" && v.length >= 1 && [...v].length <= 80 && !/[\p{Cc}]/u.test(v) ? v : bad(`${f}: string of 1…80 characters, without control characters`)), "why?": V.text }),
     // spaces: an address is root/team/…; a role is checked by the core
     spaceAdd: V.obj({ "parent?": V.text, key: V.text, "title?": V.text, "visibility?": V.text, "note?": V.text }),
     spaceGrant: V.obj({ space: V.text, person: V.text, "role?": V.text, why: V.text }),
