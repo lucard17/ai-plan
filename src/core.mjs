@@ -428,8 +428,8 @@ function planGroups(db, names) {
         let l = G.tracks.get(r.g); if (!l) G.tracks.set(r.g, l = []);
         l.push(r.t);
     }
-    for (const r of db.prepare(`select i.plan g, i.key, i.uid, coalesce(case when t.removed_at is null then t.key end, i.track) track, i.title, i.dur, i.after, i.note, coalesce(w.key, i.who) who, i.unplanned, i.unplanned_why, i.unplanned_from, i.no_est, i.rollout_target, i.rollout_unit, ${AGENT_ADDR("i")} agent
-        from items i left join tracks t on t.uid = i.track_uid left join people w on w.uid = i.who_uid left join people a on a.uid = i.agent_uid where i.plan in (${ph}) and i.removed_at is null order by i.plan, i.sort, i.seq`).all(...names)) {
+    for (const r of db.prepare(`select i.plan g, i.key, i.uid, coalesce(case when t.removed_at is null then t.key end, i.track) track, i.title, i.dur, i.after, i.note, coalesce(w.key, i.who) who, coalesce(ck.key, i.checker) checker, i.check_kind, i.check_set_at, i.unplanned, i.unplanned_why, i.unplanned_from, i.no_est, i.rollout_target, i.rollout_unit, ${AGENT_ADDR("i")} agent
+        from items i left join tracks t on t.uid = i.track_uid left join people w on w.uid = i.who_uid left join people ck on ck.uid = i.checker_uid left join people a on a.uid = i.agent_uid where i.plan in (${ph}) and i.removed_at is null order by i.plan, i.sort, i.seq`).all(...names)) {
         let l = G.items.get(r.g); if (!l) G.items.set(r.g, l = []);
         l.push(r);
     }
@@ -455,6 +455,10 @@ function assemblePlan(db, name, G) {
         if (i.after) o.after = i.after;
         if (i.note) o.note = i.note;
         if (i.who) o.who = i.who;
+        // acceptance (010): how the result is confirmed and who accepts it; the moment the field was set is internal (checkSetAt): the fold
+        // compares a done event with it, and it does not go into a view or an export
+        if (i.check_kind) { o.check = i.check_kind; if (i.checker) o.checker = i.checker; }
+        if (i.check_set_at) hide(o, "checkSetAt", i.check_set_at);
         if (m.length) o.mr = m;
         if (i.unplanned != null) o.unplanned = i.unplanned ? i.unplanned_why || "—" : false;
         if (i.unplanned && i.unplanned_from) o.unplanned_from = i.unplanned_from;
@@ -513,7 +517,8 @@ const itemCreatedAt = (db, uid) => smemo(db, `ic|${uid}`, () => db.prepare("sele
 const ITEM_KEY = (i, snap) => `coalesce(case when ${i}.removed_at is null then ${i}.key else ${i}.removed_key end, ${snap})`;
 // a plan's journal for the fold: events of live stages with fixes (events_live: no annulled ones, at is the effective one), the key is the current one
 // (renaming a stage does not break history; a removed stage and the one that took its key are different entities)
-const EVENTS_ROWS = (ph) => `select e.plan_uid pu, e.at, i.key, e.ev, e.mr, e.why, e.effect, e.days, e.cost, e.uid from events_live e join items i on i.uid = e.item_uid and i.removed_at is null where e.plan_uid in (${ph}) order by e.plan_uid, e.id`;
+// actor_user_id is here too: the fold of the acceptance (010) names who accepted or rejected a report (verified.by, rejected.by)
+const EVENTS_ROWS = (ph) => `select e.plan_uid pu, e.at, i.key, e.ev, e.mr, e.why, e.effect, e.days, e.cost, e.uid, e.actor_user_id from events_live e join items i on i.uid = e.item_uid and i.removed_at is null where e.plan_uid in (${ph}) order by e.plan_uid, e.id`;
 // journals of several plans in one query: Map plan_uid → entries (within a plan, ordered by id, as before)
 function eventsFor(db, puids) {
     const out = new Map();
@@ -545,8 +550,8 @@ const freeUid = (db, t, u) => typeof u === "string" && UUID_RE.test(u) && !db.pr
 function insertItem(db, plan, i, { uid = i.uid, draftOf = null, sort = db.prepare("select coalesce(max(sort), 0) + 1 n from items where plan = ?").get(plan).n, waits = false, created = null } = {}) {
     const u = freeUid(db, "items", uid) ? uid.toLowerCase() : randomUUID();
     releaseSlug(db, "item", planUid(db, plan), i.key);
-    db.prepare("insert into items (plan, key, track, title, dur, after, note, sort, who, uid, draft_of_uid, track_uid, who_uid, unplanned, unplanned_why, unplanned_from, created_at, no_est, agent, agent_uid, rollout_target, rollout_unit) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(plan, i.key, i.track, i.title, durCol(i), i.after ?? null, i.note ?? null, sort, i.who ?? null, u, draftOf, trackUid(db, plan, i.track), personUid(db, i.who), ...unplannedCols(i), created, noEstCol(i), ...agentCols(db, i.agent, i.agent_uid), ...rolloutCols(i));
+    db.prepare("insert into items (plan, key, track, title, dur, after, note, sort, who, uid, draft_of_uid, track_uid, who_uid, unplanned, unplanned_why, unplanned_from, created_at, no_est, agent, agent_uid, rollout_target, rollout_unit, check_kind, checker, checker_uid, check_set_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(plan, i.key, i.track, i.title, durCol(i), i.after ?? null, i.note ?? null, sort, i.who ?? null, u, draftOf, trackUid(db, plan, i.track), personUid(db, i.who), ...unplannedCols(i), created, noEstCol(i), ...agentCols(db, i.agent, i.agent_uid), ...rolloutCols(i), ...checkCols(db, u, i));
     if (waits) linkWaits(db, plan, i.key, i.waits, crossOf(i));
     for (const m of i.mr ?? []) insertMr(db, u, m);
     return u;
@@ -566,6 +571,19 @@ function agentCols(db, key, uid = null) {
 const unplannedCols = (i) => (i.unplanned === false ? [0, null, null] : typeof i.unplanned === "string" ? [1, i.unplanned, i.unplanned_from ?? null] : [null, null, null]);
 // rollout target of a structure stage → columns: number and unit only together (the input is checked by set / structureShape), no target means nulls
 const rolloutCols = (i) => [i.rollout_target ?? null, i.rollout_unit ?? null];
+// acceptance (010): a stage's check → columns [check_kind, checker, checker_uid, check_set_at]; no kind means no check (all null).
+// keepAbsent: a field absent from the input (undefined) keeps what is in the base — an apply of a structure that does not name the check
+// (an export of a client that does not know it) must not wipe the acceptance of a stage. The moment of the setting stays while the kind
+// does not change (a rebuild of the structure does not move it: a done recorded before it stays a close) and is now when the kind is set
+// or changed; the checker goes by uid like the assignee (checker_uid), a kind the base refuses is checked by check / structureShape
+function checkCols(db, uid, i, keepAbsent = false) {
+    const cur = uid ? db.prepare("select check_kind, checker, check_set_at from items where uid = ?").get(uid) ?? null : null;
+    const kind = keepAbsent && i.check === undefined ? cur?.check_kind ?? null : i.check ?? null;
+    if (kind == null) return [null, null, null, null];
+    const ck = keepAbsent && i.checker === undefined ? cur?.checker ?? null : i.checker ?? null;
+    const at = cur && cur.check_kind === kind && cur.check_set_at ? cur.check_set_at : nowIso();
+    return [kind, ck ?? null, ck == null ? null : personUid(db, ck), at];
+}
 // estimate of a structure stage → columns: dur null means no estimate (in the row dur = 1 and no_est = 1)
 const durCol = (i) => i.dur ?? 1, noEstCol = (i) => (i.dur === null ? 1 : null);
 // stage duration in the date calculation (working days): the estimate with shift fixes; without an estimate, 1 day from the start (one in progress stretches to today
@@ -734,7 +752,12 @@ function memo(s, ctx, name, fn) {
 // ── journal fold ───────────────────────────────────────────────────────────────────────────────────────
 // "waits" (review/wait) is not the start of work: it does not touch the status or the start date, an unstarted stage with a question moves along with today
 const STATUS_BY_EVENT = { start: "progress", mr: "progress", deployed: "observe", done: "done" };
-export const LABEL = { plan: "planned", progress: "in progress", observe: "deployed", done: "done" };
+export const LABEL = { plan: "planned", progress: "in progress", observe: "deployed", reported: "reported", done: "done" };
+// acceptance (010): a stage that names a check does not close on done — it reports and waits for a check; "reported" is finished for the
+// schedule (the stages that wait for it may start, its end is the report's day) but it is not closed. isFinished is the one answer to
+// "the work is over" for the calculation, the load, the gaps and the reports
+const FINISHED = new Set(["done", "reported"]);
+export const isFinished = (x) => !!x && FINISHED.has(x.status);
 const DROPPED = (st) => new Set([...st].filter(([, s]) => s.dropped).map(([k]) => k));
 // the plan without dropped stages: what is counted and drawn
 const live = (plan, st) => { const gone = DROPPED(st); return gone.size ? { ...plan, items: plan.items.filter((i) => !gone.has(i.key)) } : plan; };
@@ -747,7 +770,10 @@ const live = (plan, st) => { const gone = DROPPED(st); return gone.size ? { ...p
 // a rollback and an extension do not hold the status (an extended one has the next one open). A pilot does not touch a done or dropped stage. observeSince is the day
 // observation by pilot began (creation of the first open one or the day of acceptance); pilots are the stage's open pilots
 function fold(plan, events, open = null, pilots = null) {
-    const st = new Map(plan.items.map((i) => [i.key, { status: "plan", mr: [...(i.mr ?? [])], shift: 0, waitingOwner: false, waitingExternal: false, events: [] }]));
+    // acceptance (010): a stage that names a check carries its kind and the moment the field was set (checkSetAt, an internal field of the
+    // stage): a done event is compared with it, so a done recorded before the check was named stays a close
+    const st = new Map(plan.items.map((i) => [i.key, { status: "plan", mr: [...(i.mr ?? [])], shift: 0, waitingOwner: false, waitingExternal: false, events: [],
+        ...(i.check ? { check: i.check, checkSetAt: i.checkSetAt ?? null } : {}) }]));
     for (const e of events) {
         const s = st.get(e.key);
         if (!s) continue;
@@ -757,6 +783,24 @@ function fold(plan, events, open = null, pilots = null) {
         if (!s.first || e.at < s.first) s.first = e.at.slice(0, 10);
         if (e.ev === "shift") { s.shift += e.days; continue; }
         if (e.ev === "drop") { s.dropped = e.at.slice(0, 10); s.why = e.why; s.waitingOwner = false; s.waitingExternal = false; continue; }
+        // acceptance (010), a stage that names a check: done reports (the work is over for the schedule, the stage waits for a check),
+        // accept closes it (verified: when, by whom, on what evidence), reject sends it back to work and a new done reports again.
+        // A done recorded before the check was set stays a close: the day of the event is compared with the day of the setting
+        if (s.check && (e.ev === "done" || e.ev === "accept" || e.ev === "reject")) {
+            const day = e.at.slice(0, 10);
+            if (e.ev === "done") {
+                s.done = day; s.effect = e.effect; s.waitingExternal = false;
+                if (e.mr && !s.mr.includes(e.mr)) s.mr.push(e.mr);
+                if (s.checkSetAt && day < s.checkSetAt.slice(0, 10)) s.status = "done";
+                else { s.reported = day; s.status = "reported"; s.verified = null; }
+                continue;
+            }
+            // an accept or a reject of what does not wait for a check: the write refuses it (conflict); a journal of another base folds as it is
+            if (s.status !== "reported") continue;
+            if (e.ev === "accept") { s.status = "done"; s.verified = { at: e.at, by: e.actor_user_id ?? null, evidence: e.effect ?? null }; }
+            else { s.status = "progress"; s.rejected = { at: e.at, by: e.actor_user_id ?? null, why: e.why ?? null }; s.done = null; s.reported = null; }
+            continue;
+        }
         if (STATUS_BY_EVENT[e.ev] && s.status !== "done") s.status = STATUS_BY_EVENT[e.ev];
         if (e.ev === "start") s.started ??= e.at.slice(0, 10);
         if (e.ev === "review") { s.waitingExternal = false; s.why = e.why; }
@@ -773,7 +817,7 @@ function fold(plan, events, open = null, pilots = null) {
     }
     if (pilots) for (const [k, x] of pilots) {
         const s = st.get(k);
-        if (!s || s.dropped || s.status === "done") continue;
+        if (!s || s.dropped || isFinished(s)) continue;
         if (x.open.length) { s.status = "observe"; s.pilots = x.open; s.observeSince = x.open.map((p) => p.at).sort()[0]; }
         else if (x.accepted) { s.status = "observe"; s.pilotAccepted = x.accepted; s.observeSince = x.accepted.end.at; }
         else continue;
@@ -2174,7 +2218,8 @@ function schedule(C, plan, state, today, ext = null) {
         return v;
     };
     for (const [k, r] of out) {
-        const done = state?.get(k)?.status === "done";
+        // reported counts as finished (acceptance, 010): the work is over, its date is not slack
+        const done = isFinished(state?.get(k));
         r.slack = anc.has(k) && !done ? Math.max(0, le(k) - idx(r.end)) : null;
         r.critical = r.slack === 0;
     }
@@ -2189,7 +2234,7 @@ function contextGaps(plan, st) {
     if (!plan.note || plan.note.length < NOTE_MIN) out.push(`plan ${plan.name}: no description (aiplan about "…")`);
     for (const i of plan.items) {
         const s = st.get(i.key);
-        if (!s || s.dropped || s.status === "done") continue;
+        if (!s || s.dropped || isFinished(s)) continue;
         if (!i.note || i.note.length < NOTE_MIN) out.push(`${i.key}: no context (describe: what, why, done when, where)`);
         // a question comes with options, a recommendation and the cost of waiting; waiting for something external comes with its reason
         const thin = s.waitingOwner ? (s.questions ?? []).some((q) => [q.text, ...q.options, q.rec, q.cost].filter(Boolean).join(" ").length < WHY_MIN) : s.waitingExternal && (s.why ?? "").length < WHY_MIN;
@@ -2205,7 +2250,7 @@ function earlyStarts(plan, st, X = null) {
     for (const i of plan.items) {
         const s = st.get(i.key);
         if (!s || s.dropped || s.status === "plan") continue;
-        for (const w of i.waits ?? []) { const p = isCross(w) ? X?.status(w) : st.get(w); if (p && !p.dropped && p.status !== "done" && p.status !== "observe") out.push({ key: i.key, waits: w }); }
+        for (const w of i.waits ?? []) { const p = isCross(w) ? X?.status(w) : st.get(w); if (p && !p.dropped && !isFinished(p) && p.status !== "observe") out.push({ key: i.key, waits: w }); }
     }
     return out;
 }
@@ -2229,6 +2274,9 @@ function check(s, plan, events) {
         // a cross-plan target (<plan>/<key>) is checked by the write (crossWrite / crossTransfer) against the base: here only our own plan
         for (const w of i.waits ?? []) if (!isCross(w) && !plan.items.some((x) => x.key === w)) errs.push(`${i.key}: waits for a non-existent ${w}`);
         if (i.who && !s.people.has(i.who)) errs.push(`${i.key}: no assignee ${i.who} (aiplan person)`);
+        // acceptance (010): the kind of the confirmation and the person who accepts it (a checker is a person of the directory, like an assignee)
+        if (i.check != null && !CHECK_KINDS.includes(i.check)) errs.push(`${i.key}: check ${i.check} is not one of ${CHECK_KINDS.join(" | ")}`);
+        if (i.checker && !s.people.has(i.checker)) errs.push(`${i.key}: no checker ${i.checker} (aiplan person)`);
     }
     if (plan.goal && !keys.has(plan.goal)) errs.push(`milestone ${plan.goal}: no such stage`);
     for (const e of events) if (!keys.has(e.key)) errs.push(`event ${e.at} ${e.ev}: no stage ${e.key}`);
@@ -2890,7 +2938,10 @@ function migrateIdentityTx(s, ctx, { map = [], merge = [], owner = null } = {}) 
 // a write by a uid taken at read time must touch exactly one row: 0 means the entity was renamed / removed between the read and the write
 const same = (r, what) => { if (r.changes !== 1) fail("conflict", `${what}: changed while the write was going on (renamed or removed): repeat the command`); return r; };
 // ── input shape: the plan name and the structure (import, apply), before calculation and write; a refusal is invalid ──────────────
-export const EVENTS = new Set(["start", "review", "wait", "mr", "deployed", "done", "shift", "drop", "hitch"]);
+export const EVENTS = new Set(["start", "review", "wait", "mr", "deployed", "done", "shift", "drop", "hitch", "accept", "reject"]);
+// acceptance (010): how a stage's result is confirmed (items.check_kind) and the evidence an accept carries (events.effect, 1…max)
+export const CHECK_KINDS = ["mr", "protocol", "schema", "research", "decision"];
+export const EVIDENCE_MAX = 2000;
 // the cost of a hitch (hitch --cost): working days, fractional, (0, HITCH_COST_MAX]
 export const HITCH_COST_MAX = 1000;
 export const costOk = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= HITCH_COST_MAX;
@@ -2953,6 +3004,10 @@ function structureShape(src, { tracksRequired }) {
         for (const f of ["waits", "mr"]) if (i[f] !== undefined && (!Array.isArray(i[f]) || !i[f].every(isStr))) bad(`${i.key}: ${f} is an array of strings`);
         if (!optUid(i.track_uid) || !optUid(i.who_uid) || !optUid(i.agent_uid)) bad(`${i.key}: track_uid, who_uid, agent_uid are uuids`);
         if (i.agent != null && !agentKeyOk(i.agent)) bad(`${i.key}: agent is an agent key`);
+        // acceptance (010): the kind of the confirmation and the person who accepts it (a key of the directory, like who)
+        if (i.check !== undefined && !CHECK_KINDS.includes(i.check)) bad(`${i.key}: check is one of ${CHECK_KINDS.join(" | ")}`);
+        if (!optStr(i.checker)) bad(`${i.key}: checker is a string`);
+        if (!optUid(i.checker_uid)) bad(`${i.key}: checker_uid is a uuid`);
         if (i.waits_uid !== undefined && (!isObj(i.waits_uid) || !Object.values(i.waits_uid).every((u) => typeof u === "string" && UUID_RE.test(u))))
             bad(`${i.key}: waits_uid is { target: uuid }`);
         if (i.waits_unavailable !== undefined && (!Array.isArray(i.waits_unavailable) || !i.waits_unavailable.every((u) => typeof u === "string" && UUID_RE.test(u))))
@@ -2973,7 +3028,7 @@ function structureShape(src, { tracksRequired }) {
 // fixed by hand (k is not E's address) beats a stale uid. Without a uid, by key, as before. The result is a structure with keys
 // (without *_uid): the write records the link by uid itself (track, assignee, targets by the keys of this plan after the write). cur is the aiplan now (apply)
 function resolveRefs(s, src, cur = null) {
-    const refs = src.items.some((i) => i.track_uid || i.who_uid || i.waits_uid) || (src.removed ?? []).some((r) => r.track_uid);
+    const refs = src.items.some((i) => i.track_uid || i.who_uid || i.checker_uid || i.waits_uid) || (src.removed ?? []).some((r) => r.track_uid);
     if (!refs) return src;
     const low = (u) => (typeof u === "string" ? u.toLowerCase() : null);
     const curI = new Map((cur?.items ?? []).map((i) => [i.uid, i.key])), curT = new Map((cur?.tracks ?? []).map((t) => [t.uid, t.key]));
@@ -2999,7 +3054,7 @@ function resolveRefs(s, src, cur = null) {
     };
     // uids of cross-plan targets (<plan>/<key>) stay in the input: the write (crossWrite / crossTransfer) resolves them against the base
     const crossUids = (wu) => (isObj(wu) ? Object.fromEntries(Object.entries(wu).filter(([k]) => isCross(k))) : {});
-    const one = ({ track_uid, who_uid, waits_uid, ...i }) => ({ ...i, track: track(i.track, track_uid, i.key), ...(i.who != null ? { who: who(i.who, who_uid) } : {}),
+    const one = ({ track_uid, who_uid, checker_uid, waits_uid, ...i }) => ({ ...i, track: track(i.track, track_uid, i.key), ...(i.who != null ? { who: who(i.who, who_uid) } : {}), ...(i.checker != null ? { checker: who(i.checker, checker_uid) } : {}),
         ...(i.waits ? { waits: i.waits.map((w) => (isCross(w) ? w : item(w, isObj(waits_uid) && Object.hasOwn(waits_uid, w) ? waits_uid[w] : null, i.key))) } : {}),
         ...(Object.keys(crossUids(waits_uid)).length ? { waits_uid: crossUids(waits_uid) } : {}) });
     return { ...src, items: src.items.map(one), ...(src.removed ? { removed: src.removed.map(({ track_uid, ...r }) => (r.track != null ? { ...r, track: track(r.track, track_uid) } : r)) } : {}) };
@@ -3009,12 +3064,13 @@ function resolveRefs(s, src, cur = null) {
 function withRefs(db, plan, items = plan.items) {
     const tu = new Map(plan.tracks.map((t) => [t.key, t.uid])), iu = new Map(plan.items.map((i) => [i.key, i.uid]));
     const wu = new Map(db.prepare("select uid, who_uid from items where plan = ? and removed_at is null").all(plan.name).map((r) => [r.uid, r.who_uid]));
+    const cu = new Map(db.prepare("select uid, checker_uid from items where plan = ? and removed_at is null and checker_uid is not null").all(plan.name).map((r) => [r.uid, r.checker_uid]));
     const au = new Map(db.prepare("select uid, agent_uid from items where plan = ? and removed_at is null and agent_uid is not null").all(plan.name).map((r) => [r.uid, r.agent_uid]));
     return items.map((i) => {
         // cross-plan targets: available ones with address and uid, unavailable ones with the uid only (waits_unavailable: the address of another's plan does not go out)
         const w = i.waits?.map((k) => [k, isCross(k) ? i.waitsX?.[k] : iu.get(k)]).filter(([, u]) => u);
         const na = (i.waitsNA ?? []).map((y) => y.uid);
-        return { ...i, ...(tu.get(i.track) ? { track_uid: tu.get(i.track) } : {}), ...(i.who && wu.get(i.uid) ? { who_uid: wu.get(i.uid) } : {}), ...(i.agent && au.get(i.uid) ? { agent_uid: au.get(i.uid) } : {}), ...(w?.length ? { waits_uid: Object.fromEntries(w) } : {}),
+        return { ...i, ...(tu.get(i.track) ? { track_uid: tu.get(i.track) } : {}), ...(i.who && wu.get(i.uid) ? { who_uid: wu.get(i.uid) } : {}), ...(i.checker && cu.get(i.uid) ? { checker_uid: cu.get(i.uid) } : {}), ...(i.agent && au.get(i.uid) ? { agent_uid: au.get(i.uid) } : {}), ...(w?.length ? { waits_uid: Object.fromEntries(w) } : {}),
             ...(na.length ? { waits_unavailable: na } : {}) };
     });
 }
@@ -3198,7 +3254,7 @@ function rowsOf(s, p, evs) {
             const w = stack.pop();
             if (isCross(w)) {
                 const xs = X?.status(w);
-                if (isUn(w) || !xs || xs.dropped || xs.status === "done" || xs.status === "observe") continue;
+                if (isUn(w) || !xs || xs.dropped || isFinished(xs) || xs.status === "observe") continue;
                 const e = X?.end(w);
                 if (e) cand.push({ id: w, end: e });
                 continue;
@@ -3207,7 +3263,7 @@ function rowsOf(s, p, evs) {
             seen.add(w);
             const j = itByKey.get(w), sw = st.get(w);
             // finished, deployed (observing, as in "waits for an unclosed one"), dropped, parked: not an input, the closure does not go through it
-            if (!j || !sw || sw.status === "done" || sw.status === "observe" || sw.dropped || un.has(w)) continue;
+            if (!j || !sw || isFinished(sw) || sw.status === "observe" || sw.dropped || un.has(w)) continue;
             const e = sch.get(w)?.end;
             if (e) cand.push({ id: w, end: e });
             stack.push(...(j.waits ?? []));
@@ -3223,7 +3279,7 @@ function rowsOf(s, p, evs) {
         const lastLog = new Map(s.db.prepare("select item_uid, max(at) at from logs where plan_uid = ? and item_uid is not null group by item_uid").all(p.uid).map((r) => [r.item_uid, r.at.slice(0, 10)]));
         for (const i of lp.items) {
             const n = out.nows.get(i.uid)?.cur, x = st.get(i.key);
-            if (!n?.by || n.by >= today || !x || x.status === "done") continue;
+            if (!n?.by || n.by >= today || !x || isFinished(x)) continue;
             const last = [n.at.slice(0, 10), x.events.at(-1)?.at.slice(0, 10), lastLog.get(i.uid)].filter(Boolean).sort().at(-1);
             if (last <= n.by) n.overdue = Math.round((d(today) - d(n.by)) / DAY);
         }
@@ -3553,7 +3609,10 @@ function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
             const myQ = own && (x.questions ?? []).some((q) => toMe({ actor: { id: own.id } }, q) || (own.id != null && q.author.actor_user_id === own.id));
             // one's own: also a pilot of the stage that the account created
             const myP = own && own.id != null && ([...(x.pilots ?? []), ...(x.pilotAccepted ? [x.pilotAccepted] : [])].some((pl) => pl.author.actor_user_id === own.id) || x.pilotAccepted?.end.actor_user_id === own.id);
-            if (own && !myQ && !myP && !own.set.has(i.who) && !(own.key && i.who?.startsWith(`${own.key}.`)) && (own.id == null || lastBy.get(i.key) !== own.id)) continue;
+            // acceptance (010): a reported stage is one's own for its checker (by account); without a checker, for the plan owner and co-owners
+            const chkP = i.checker ? pplByKey(s.db).get(i.checker)?.account_id ?? null : null;
+            const myChk = own && x.status === "reported" && (i.checker ? chkP != null && own.id != null && String(chkP) === String(own.id) : ownsPlan(pr, ctx.actor));
+            if (own && !myQ && !myP && !myChk && !own.set.has(i.who) && !(own.key && i.who?.startsWith(`${own.key}.`)) && (own.id == null || lastBy.get(i.key) !== own.id)) continue;
             // a hitch is not a move of the work: "the last event" (staleness, one's own by --mine) does not count it, nor does the fold
             const last = x.events.filter((e) => e.ev !== "hitch").at(-1)?.at.slice(0, 10);
             const nw = rs.nows.get(i.uid)?.cur;
@@ -3572,6 +3631,13 @@ function hangingRows(s, ctx, { mine = false, progress = false } = {}) {
             else if (x.waitingExternal) row("external", last, x.why);
             // observing with open pilots gives their rows (below), not "deployed, not closed"; the last pilot accepted: close with an effect
             else if (x.status === "observe") { if (!x.pilots?.length) row("observe", [x.deployed, x.observeSince].filter(Boolean).sort().at(-1), x.pilotAccepted ? `pilot ${x.pilotAccepted.id} accepted: close with an effect (aiplan done ${name}/${i.key} --effect "…")` : "deployed: close with an effect"); }
+            // acceptance (010): a reported stage waits for a check — one row of kind "check" since the report, before the late checks (the work
+            // is over, what hangs is the check); the addressee is the checker, or the plan owner when the stage names none
+            else if (x.status === "reported") {
+                const ck = i.checker ? pplByKey(s.db).get(i.checker) ?? null : null;
+                row("check", x.reported, `reported ${dm(x.reported)}, waits for a check by ${ck?.name ?? i.checker ?? "plan owner"}`,
+                    { check: i.check ?? null, checker: i.checker ?? null, to: [toView(ck ? { key: ck.key, name: ck.name } : { owner: true, name: "plan owner" })] });
+            }
             else if (nw?.overdue) row("late", nw.by, `remaining by ${nw.by}: overdue by ${nw.overdue} days, no records after it`, { overdue: nw.overdue });
             // rules 1–2 (009): the promise passed → late since the promised day; else the forecast end is later than the promised day → late since today
             else if (pif?.passed) row("late", pif.pday, `promised ${pif.by}, not done`, { promise: pif.extra });
@@ -3622,7 +3688,7 @@ function loadAllRows(s, ctx, names) {
     for (const name of names) {
         const p = loadPlan(s.db, name);
         for (const { i, s: x, r } of rowsOf(s, p, loadEvents(s.db, name))) {
-            if (!i.who || x.status === "done" || !r) continue; // parked is not in the load
+            if (!i.who || isFinished(x) || !r) continue; // parked and finished (done, reported — the work is over, the check is another's) are not in the load
             const per = (out[i.who] ??= {});
             for (let t = new Date(+r.start); t <= r.end; t = new Date(+t + DAY)) if (isWork(t, i.who)) (per[iso(t)] ??= []).push(`${name}/${i.key} — ${i.title}`);
         }
@@ -3666,8 +3732,16 @@ function doneRows(s, ctx, since, only, logSuffix) {
         if (only && name !== only) continue;
         const p = loadPlan(s.db, name), evs = loadEvents(s.db, name), st = fold(p, evs), ja = journalAuthors(s, "events", name);
         const titles = new Map(p.items.map((i) => [i.key, i.title]));
-        // the milestone's author is whoever recorded its done (the last one)
-        for (const i of p.items) { const x = st.get(i.key); if (x.done && x.done >= since && !x.dropped) out.push({ kind: "milestone", at: x.done, id: `${name}/${i.key}`, plan: name, planTitle: p.title, key: i.key, title: i.title, effect: x.effect, mr: x.mr, note: i.note, who: i.who, ...A.of(ja.get(x.events.filter((e) => e.ev === "done").at(-1)?.uid)) }); }
+        // the milestone's author is whoever recorded its done (the last one). Acceptance (010): a stage that reported and waits for a check is
+        // not a milestone yet — its row is "reported" (with the kind of the check and who accepts); an accepted one is a milestone, with the evidence
+        for (const i of p.items) {
+            const x = st.get(i.key);
+            if (!x.done || x.done < since || x.dropped) continue;
+            const au = A.of(ja.get(x.events.filter((e) => e.ev === "done").at(-1)?.uid));
+            const base = { at: x.done, id: `${name}/${i.key}`, plan: name, planTitle: p.title, key: i.key, title: i.title, effect: x.effect, mr: x.mr, note: i.note, who: i.who };
+            if (x.status === "reported") out.push({ kind: "reported", ...base, check: i.check ?? null, checker: i.checker ?? null, ...au });
+            else out.push({ kind: "milestone", ...base, ...(x.verified ? { verified: x.verified } : {}), ...au });
+        }
         // the stage and the assignee of a log entry are current addresses (a rename does not break them; a removed stage gives its last key)
         for (const l of s.db.prepare(`select l.*, ${ITEM_KEY("i", "l.item")} ikey, i.title ititle, coalesce(w.key, l.who) wkey from logs l left join items i on i.uid = l.item_uid left join people w on w.uid = l.who_uid where l.plan_uid = ${PU} and l.at >= ? order by l.id`).all(name, since))
             out.push({ kind: "log", at: l.at, id: logId(l, logSuffix), plan: name, planTitle: p.title, item: l.ikey ? `${name}/${l.ikey}` : undefined, itemTitle: l.ikey ? l.ititle || titles.get(l.ikey) : undefined, title: l.text, mr: l.mr ? l.mr.split(",") : [], who: l.wkey, ...A.of(l) });
@@ -3716,7 +3790,10 @@ function ganttView(s, ctx, p, evs, logSuffix) {
             ...(cdo.get(i.uid) ? { card: cdo.get(i.uid) } : {}), // a Kaiten card
             ...(pi.get(i.uid)?.length ? { pilots: pi.get(i.uid).map((x) => pilotBrief(x, nowAt, rwp.get(i.uid)?.get(x.uid))) } : {}), ...rolloutField(i, rw.get(i.uid)),
             ...(park ? { parked: { kind: park, ...(park === "self" ? parkInfo(A, pk.items.get(i.key)) : park === "chain" ? { waits: i.waits.filter((w) => rs.some((y) => y.i.key === w && y.park) || (isCross(w) && rs.isUn(w))) } : {}) }, pos, chain: pos.from + pos.len } : {}),
-            ...(na ? { waitsUnavailable: na } : {}), ...(o ? { outs: o } : {}), ...agentField(AG(i)), can: { event: ce(i) } };
+            ...(na ? { waitsUnavailable: na } : {}), ...(o ? { outs: o } : {}), ...agentField(AG(i)),
+            // acceptance (010): the kind of the confirmation and who accepts; a reported stage waits, an accepted one carries the evidence
+            ...(i.check ? { check: i.check, checker: i.checker ?? null } : {}), ...(x.reported ? { reportedAt: x.reported } : {}), ...(x.verified ? { verified: x.verified } : {}), ...(x.rejected ? { rejected: x.rejected } : {}),
+            can: { event: ce(i) } };
     });
     const g = p.goal && items.find((i) => i.key === p.goal);
     const gmv = g ? { key: g.key, title: g.title, end: g.end, baseEnd: g.baseEnd } : undefined;   // the milestone; goal is the former name, the same object
@@ -3747,7 +3824,7 @@ function planView0(s, ctx, name, { logSuffix = "", standalone = false } = {}) {
     const proms0 = currentPromises(s.db, pl0.uid), planPr = proms0.get(pl0.uid);
     if (planPr) v.promise = promiseView(planPr);
     const hs = v.items.map((it) => ({ st: it.status, h: it.promise?.hours })).filter((x) => x.h != null);
-    v.hours = { open: hs.filter((x) => x.st !== "done").reduce((a, x) => a + x.h, 0), all: hs.reduce((a, x) => a + x.h, 0) };
+    v.hours = { open: hs.filter((x) => !FINISHED.has(x.st)).reduce((a, x) => a + x.h, 0), all: hs.reduce((a, x) => a + x.h, 0) };
     if (standalone) return v;
     v.closed = closedOf(s, name) ?? undefined; v.area = planRow(s, name).area ?? null; v.plans = plansIndex(s, ctx); v.loadAll = loadAll(s, ctx);
     return v;
@@ -3865,7 +3942,7 @@ function hangingView0(s, ctx, { mine = false, agent = null, allAgents = false, o
 // "For me" (the first page): questions waiting for the account's answer (open, addressed to it, "the plan owner" included when it owns the plan),
 // its stages (hanging --mine plus its stages in progress) — without pilot, goal and card rows and without a stage whose open questions are all
 // already in questions — and the open questions it (or its agent) asked of others. Without an account (local serve) nothing is "mine": empty lists
-const ME_KINDS = new Set(["progress", "external", "owner", "stale", "observe", "late"]);
+const ME_KINDS = new Set(["progress", "external", "owner", "stale", "observe", "late", "check"]);
 function meView0(s, ctx) {
     const v = { kind: "me", title: "For me", today: todayTz(), me: ctx.actor?.key ?? null, questions: [], asked: [], stages: [], plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
     if (!ctx.actor) return v;
@@ -3874,7 +3951,9 @@ function meView0(s, ctx) {
     v.asked = questionsView0(s, ctx, { who: ctx.actor.key }).rows.filter((r) => !toMeIds.has(r.id));
     // a plan-level promise row (key null, planLevel) is shown in "For me" only to the plan owner and co-owners (009, rule 3)
     v.stages = hangingRows(s, ctx, { mine: true, progress: true })
-        .filter((r) => (r.key != null || (r.planLevel && ownsPlan(planRow(s, r.plan), ctx.actor))) && ME_KINDS.has(r.kind) && !(r.kind === "owner" && (r.questions ?? []).every((id) => toMeIds.has(id))));
+        .filter((r) => (r.key != null || (r.planLevel && ownsPlan(planRow(s, r.plan), ctx.actor))) && ME_KINDS.has(r.kind) && !(r.kind === "owner" && (r.questions ?? []).every((id) => toMeIds.has(id))))
+        // a check (010) is the checker's (the plan owners' when the stage names none), not the assignee's: the work is over, what hangs is the check
+        .filter((r) => r.kind !== "check" || (r.checker ? String(pplByKey(s.db).get(r.checker)?.account_id ?? "") === String(ctx.actor?.id) : ownsPlan(planRow(s, r.plan), ctx.actor)));
     return v;
 }
 // all plans in one Gantt: a plan is a group, a track is a lane inside it; keys with the plan prefix. plans is a set (?plans=a,b,c, ui/route.mjs
@@ -3940,7 +4019,7 @@ function reportView0(s, ctx, { from, to = from, plan: only, logSuffix = "" } = {
     const day = (at) => (at ?? "").slice(0, 10), inP = (at) => !!at && day(at) >= from && day(at) <= to;
     const C = calendar(s), { workBetween } = C;
     const today = todayTz(), asOf = to < today ? to : today, current = to >= today, A = d(asOf);
-    const out = { kind: "report", from, to, asOf, today, plans: [], base: {}, done: [], progress: [], planParks: [], unplanned: [], unplannedLogs: [], unmarked: [], hitches: [], time: [], owner: [], questions: { asked: [], resolved: [], redirected: [], changed: [], reopened: [] }, inboxLogs: [], loose: [], closedLogs: [] };
+    const out = { kind: "report", from, to, asOf, today, plans: [], base: {}, done: [], reported: [], progress: [], planParks: [], unplanned: [], unplannedLogs: [], unmarked: [], hitches: [], time: [], owner: [], questions: { asked: [], resolved: [], redirected: [], changed: [], reopened: [] }, inboxLogs: [], loose: [], closedLogs: [] };
     const perDay = new Map();
     for (let t = d(from); t <= d(to); t = new Date(+t + DAY)) perDay.set(iso(t), new Map());
     const tick = (at, plan) => { const m = perDay.get(day(at)); if (m) m.set(plan, (m.get(plan) ?? 0) + 1); };
@@ -3994,9 +4073,13 @@ function reportView0(s, ctx, { from, to = from, plan: only, logSuffix = "" } = {
             const base0 = { id, plan: name, key: i.key, title: i.title, status, ...(i.who ? { who: i.who } : {}), ...unplannedField(u) };
             for (const e of hit) out.hitches.push(noUndef({ id, plan: name, key: i.key, title: i.title, at: day(e.at), why: e.why, cost: e.cost, ...unplannedField(u) }));
             const doneIn = !x.dropped && !!x.done && inP(x.done);
+            // acceptance (010): a stage that names a check and reported in the period is listed apart from the done ones (its report day), an
+            // accepted one is a done with the evidence; a rejected one is back in progress (its report is not a close)
+            const repIn = !x.dropped && x.status === "reported" && !!x.reported && inP(x.reported);
             const events = [...work.map((e) => noUndef({ at: day(e.at), ev: e.ev, mr: e.mr, why: e.why, effect: e.effect, days: e.days })), ...pkIn].sort((a, b) => a.at.localeCompare(b.at));
             const brief = { ...base0, events, logs: lg, ...(hit.length ? { hitches: hit.length } : {}) };
-            if (doneIn) out.done.push({ ...brief, at: x.done, effect: x.effect, mr: x.mr, ...(i.note ? { note: i.note } : {}) });
+            if (repIn) out.reported.push(noUndef({ ...brief, at: x.reported, effect: x.effect, mr: x.mr, check: i.check ?? undefined, checker: i.checker ?? undefined, ...(i.note ? { note: i.note } : {}) }));
+            else if (doneIn) out.done.push({ ...brief, at: x.done, effect: x.effect, mr: x.mr, ...(x.verified ? { verified: x.verified } : {}), ...(i.note ? { note: i.note } : {}) });
             else if (x.done && x.done < from && !x.dropped && !work.length && !hit.length && !pkIn.length) { if (lg.length) out.closedLogs.push({ id, plan: name, title: i.title, done: x.done, logs: lg }); }
             else if (work.length || lg.length || hit.length || pkIn.length) out.progress.push(noUndef({ ...brief, mr: x.mr, why: x.dropped || x.waitingOwner || x.waitingExternal ? x.why : undefined,
                 end: fc.has(i.key) && !x.dropped && x.status !== "done" ? iso(fc.get(i.key)) : undefined, waitingOwner: x.waitingOwner || undefined, waitingExternal: x.waitingExternal || undefined, parked: parked || undefined }));
@@ -4007,7 +4090,7 @@ function reportView0(s, ctx, { from, to = from, plan: only, logSuffix = "" } = {
             // time: a stage started as of asOf (closed, deployed or in progress) that closed or moved in the period
             if ((doneIn || work.length || lg.length || hit.length) && x.status !== "plan" && !x.dropped) {
                 const start = x.started ?? x.first ?? x.done;
-                const end = x.status === "done" ? x.done : x.status === "observe" && x.deployed ? x.deployed : asOf;
+                const end = isFinished(x) ? x.done : x.status === "observe" && x.deployed ? x.deployed : asOf;
                 const fact = Math.max(1, workBetween(d(start), d(end), i.who));
                 const b = u || i.dur === null ? null : base.get(i.key) ?? null;
                 // against the baseline: closed / deployed, the end is the fact; in progress, the delay as of asOf if the baseline has passed
@@ -4049,7 +4132,7 @@ function reportView0(s, ctx, { from, to = from, plan: only, logSuffix = "" } = {
     out.hitchCost = Math.round(out.hitches.reduce((n, h) => n + (h.cost ?? 0), 0) * 100) / 100;
     out.hitchUnpriced = out.hitches.filter((h) => h.cost == null).length;
     out.days = [...perDay].map(([at, m]) => ({ at, n: [...m.values()].reduce((a, b) => a + b, 0), by: Object.fromEntries(m) }));
-    out.totals = { done: out.done.length, progress: out.progress.length, unplanned: out.unplanned.length + out.unplannedLogs.length, hitches: out.hitches.length, logs: logsN,
+    out.totals = { done: out.done.length, reported: out.reported.length, progress: out.progress.length, unplanned: out.unplanned.length + out.unplannedLogs.length, hitches: out.hitches.length, logs: logsN,
         questions: { open: out.owner.length, asked: out.questions.asked.length, resolved: out.questions.resolved.length, changed: out.questions.changed.length, reopened: out.questions.reopened.length } };
     return out;
 }
@@ -5340,8 +5423,8 @@ function writeStructure(db, name, tracks, items, { newUids = false, mergeMr = fa
         const u = i.uid?.toLowerCase();
         const mr = mergeMr ? [...new Set([...(i.mr ?? []), ...(oldMr.get(u) ?? [])])] : i.mr ?? [];
         if (u && curI.has(u)) {
-            db.prepare("update items set key = ?, track = ?, title = ?, dur = ?, after = ?, note = ?, who = ?, sort = ?, track_uid = ?, who_uid = ?, unplanned = ?, unplanned_why = ?, unplanned_from = ?, no_est = ?, agent = ?, agent_uid = ?, rollout_target = ?, rollout_unit = ? where uid = ?")
-                .run(i.key, i.track, i.title, durCol(i), i.after ?? null, i.note ?? null, i.who ?? null, n + 1, trackUid(db, name, i.track), personUid(db, i.who), ...unplannedCols(i), noEstCol(i), ...agentCols(db, i.agent, i.agent_uid), ...rolloutCols(i), u);
+            db.prepare("update items set key = ?, track = ?, title = ?, dur = ?, after = ?, note = ?, who = ?, sort = ?, track_uid = ?, who_uid = ?, unplanned = ?, unplanned_why = ?, unplanned_from = ?, no_est = ?, agent = ?, agent_uid = ?, rollout_target = ?, rollout_unit = ?, check_kind = ?, checker = ?, checker_uid = ?, check_set_at = ? where uid = ?")
+                .run(i.key, i.track, i.title, durCol(i), i.after ?? null, i.note ?? null, i.who ?? null, n + 1, trackUid(db, name, i.track), personUid(db, i.who), ...unplannedCols(i), noEstCol(i), ...agentCols(db, i.agent, i.agent_uid), ...rolloutCols(i), ...checkCols(db, u, i, true), u);
             // the key changed with the same uid: a rename: the former key becomes an alias
             if (curI.get(u) !== i.key) { releaseSlug(db, "item", pu, i.key); addAlias(db, "item", pu, curI.get(u), u, place); }
             for (const m of mr) insertMr(db, u, m);
@@ -5446,6 +5529,10 @@ function patchItemTx(s, ctx, name, key, fields0 = {}) {
     opt("title", fields.title); if (fields.dur !== undefined) next.dur = fields.dur; opt("track", fields.track); opt("after", fields.after); opt("waits", fields.waits);
     if (fields.mr?.length) next.mr = [...new Set([...(cur.mr ?? []), ...fields.mr])];
     opt("who", fields.who); opt("note", fields.note); opt("unplanned", fields.unplanned);
+    // acceptance (010): how the result is confirmed (--check mr|protocol|schema|research|decision) and who accepts it (--checker <person>);
+    // null clears, and a cleared check clears the checker with it (the moment of the setting goes with the field, checkCols)
+    opt("check", fields.check); opt("checker", fields.checker);
+    if (next.check == null) delete next.checker;
     // the stage's agent: a name or key (agentRef), null clears it (the track, plan, start applies)
     if (fields.agent !== undefined) opt("agent", fields.agent === null ? null : agentRef(s, ctx, fields.agent).key);
     if (fields.unplanned !== undefined || fields.unplanned_from !== undefined) { opt("unplanned_from", fields.unplanned_from); if (typeof next.unplanned !== "string") delete next.unplanned_from; unplannedOk("set", next); }
@@ -5462,7 +5549,7 @@ function patchItemTx(s, ctx, name, key, fields0 = {}) {
     const nx = cw.items[0];
     if (cw.errs.length) fail("invalid", `not changed:\n  ${cw.errs.join("\n  ")}`);
     const same0 = JSON.stringify(nx) === JSON.stringify(cur) && JSON.stringify(nx.waitsX ?? {}) === JSON.stringify(cur.waitsX ?? {});
-    if (same0 && !move) fail("invalid", "set: nothing to change (--title --dur --track --after --waits --mr --who --agent --unplanned --planned --rollout --before --after-item)");
+    if (same0 && !move) fail("invalid", "set: nothing to change (--title --dur --track --after --waits --mr --who --checker --check --agent --unplanned --planned --rollout --before --after-item)");
     const errs = [...check(s, { ...plan, items: plan.items.map((i) => (i.key === k ? nx : i)) }, events), ...cw.errs];
     if (errs.length) fail("invalid", `not changed:\n  ${errs.join("\n  ")}`);
     crossCycle(s, ctx, name, plan.items.map((i) => (i.key === k ? nx : i)));
@@ -5475,8 +5562,8 @@ function patchItemTx(s, ctx, name, key, fields0 = {}) {
     const before0 = hasParks(s.db, name) || cur.waits?.some(isCross) ? unscheduledUids(s, plan, events) : null; // a removed dependency on a parked stage: a baseline for those back in dates
     tx(s.db, () => {
         // by the uid taken at read: a stage renamed between the read and the write is refused, not a silent 0 rows
-        same(s.db.prepare("update items set title = ?, dur = ?, track = ?, after = ?, who = ?, note = ?, track_uid = ?, who_uid = ?, unplanned = ?, unplanned_why = ?, unplanned_from = ?, no_est = ?, agent = ?, agent_uid = ?, rollout_target = ?, rollout_unit = ? where uid = ? and key = ? and removed_at is null")
-            .run(next.title, durCol(next), next.track, next.after ?? null, next.who ?? null, next.note ?? null, trackUid(s.db, name, next.track), personUid(s.db, next.who), ...unplannedCols(next), noEstCol(next), ...agentCols(s.db, next.agent), ...rolloutCols(next), cur.uid, k), `${name}/${k}`);
+        same(s.db.prepare("update items set title = ?, dur = ?, track = ?, after = ?, who = ?, note = ?, track_uid = ?, who_uid = ?, unplanned = ?, unplanned_why = ?, unplanned_from = ?, no_est = ?, agent = ?, agent_uid = ?, rollout_target = ?, rollout_unit = ?, check_kind = ?, checker = ?, checker_uid = ?, check_set_at = ? where uid = ? and key = ? and removed_at is null")
+            .run(next.title, durCol(next), next.track, next.after ?? null, next.who ?? null, next.note ?? null, trackUid(s.db, name, next.track), personUid(s.db, next.who), ...unplannedCols(next), noEstCol(next), ...agentCols(s.db, next.agent), ...rolloutCols(next), ...checkCols(s.db, cur.uid, next), cur.uid, k), `${name}/${k}`);
         linkWaits(s.db, name, k, nx.waits, crossOf(nx));
         for (const m of next.mr ?? []) insertMr(s.db, cur.uid, m, { ignore: true });
         if (before0?.size) rebaseAfterUnpark(s, name, before0, { full: false, why: `set ${k}: stages back in dates` });
@@ -5521,6 +5608,12 @@ export function eventShape(plan, e) {
         case "review": if (!why) fail("invalid", "review: --why is required"); return { key, ev, why };
         case "mr": if (!/^[\w-]+![0-9]+$/.test(mr ?? "")) fail("invalid", "mr: <repo!N> is required"); return { key, ev, mr };
         case "done": if (!effect) fail("invalid", "done: --effect is required (the measured effect)"); return { key, ev, effect, ...(mr ? { mr } : {}) };
+        // acceptance (010): accept carries the evidence in --effect (required, 1–2000) and an optional --why; reject requires --why (what is not right)
+        case "accept":
+            if (!effect) fail("invalid", "accept: --effect is required (the evidence: the link, the protocol, the decision)");
+            if (String(effect).length > EVIDENCE_MAX) fail("invalid", `accept: --effect is no longer than ${EVIDENCE_MAX} characters`);
+            return { key, ev, effect, ...(why ? { why } : {}) };
+        case "reject": if (!why) fail("invalid", "reject: --why is required (what is not accepted)"); return { key, ev, why };
         // hitch: what got in the way (required) and the cost in working days (optional); does not change the stage status
         case "hitch":
             if (!why) fail("invalid", 'hitch: text is required: what got in the way (aiplan hitch <key> "…" [--cost 0.5d])');
@@ -5535,6 +5628,28 @@ export function eventShape(plan, e) {
     }
     return fail("invalid", `unknown event ${ev}`);
 }
+// the right to accept or reject a report (010, design "Rights"): the stage's checker by account (a bot whose lead is the checker too), without
+// a checker the plan owner and co-owners, an admin always. Never the stage's assignee, nor an agent whose owner is the assignee. The local mode
+// (ctx.actor null: the owner of the base) is allowed, as everywhere else
+function acceptRight(s, ctx, plan, it, cmd) {
+    const a = ctx.actor;
+    if (!a) return;
+    const no = (why) => fail("forbidden", `no rights: ${cmd} of ${plan.name}/${it.key} is ${why}`, { authz: true });
+    const acc = (key) => (key ? pplByKey(s.db).get(key)?.account_id ?? null : null);
+    const id = String(a.id);
+    if (it.who && acc(it.who) === id) no("for the checker, not for the stage's assignee");
+    const agOwner = ctx.agent ? s.db.prepare("select owner_key from people where key = ?").get(ctx.agent)?.owner_key ?? null : null;
+    if (agOwner && it.who && agOwner === it.who) no(`for the checker, not for an agent of the stage's assignee (${ctx.agent})`);
+    if (isAdmin(a)) return;
+    const ck = acc(it.checker);
+    if (ck != null) {
+        const lead = a.bot && a.lead?.id != null ? String(a.lead.id) : null;
+        if (id === ck || lead === ck) return;
+        no(`for its checker (${it.checker}), not for a stranger`);
+    }
+    if (isPlanOwner(planRow(s, plan.name), a)) return; // the plan row (owner, co-owners): openPlan's plan carries no owner, and isPlanOwner lets everyone into an ownerless plan
+    no("for its checker or the plan owner");
+}
 function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, take } = {}) {
     if (!EVENTS.has(ev)) fail("bad_request", `unknown event ${String(ev).slice(0, 40)} (${[...EVENTS].join("|")})`);
     // review (an event before questions existed) is compatible: a question to this stage, the text is why; the review event is no longer written
@@ -5547,6 +5662,15 @@ function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, ta
     const { plan, events } = openPlan(s, ctx, ev, name);
     const e = eventShape(null, { key: need(plan, key, s), ev, why, effect, mr, days, cost });
     if (ev === "shift" && plan.items.find((i) => i.key === e.key)?.dur === null) fail("invalid", "shift: a stage without an estimate has nothing to shift: its measure is the fact; to set an estimate: set --dur N");
+    // acceptance (010): the stage must name a check and be reported (a done at or after the moment the check was set); the right goes by the
+    // stage — its checker, else the plan owner — and never by its assignee (design "Rights")
+    if (ev === "accept" || ev === "reject") {
+        const it = plan.items.find((i) => i.key === e.key);
+        if (!it?.check) fail("conflict", `${ev}: ${name}/${e.key} does not name a check (set it first: aiplan set ${e.key} --check mr|protocol|schema|research|decision)`);
+        acceptRight(s, ctx, plan, it, ev);
+        const x = fold(plan, events).get(e.key);
+        if (x?.status !== "reported") fail("conflict", `${ev}: ${name}/${e.key} is not reported (now: ${x?.status ?? "no events"}) — ${ev === "accept" ? "accept closes a report" : "reject sends a report back to work"}, the stage's done comes first`);
+    }
     // a stage with an open pilot is not closed: the pilot's outcome comes first (accepted → done with an effect)
     // dropping too: the pilot would stay open on a dropped stage, invisible in "Hanging"
     if (ev === "done" || ev === "drop") { const op = pilotsByKey(s.db, name).get(e.key)?.open ?? []; if (op.length) fail("conflict", `${ev}: ${name}/${e.key} has an open pilot ${op.map((x) => x.id).join(", ")}: set the outcome first: aiplan pilot-close ${op[0].id} --${ev === "done" ? "accept" : "rollback"} --why "…"`); }

@@ -37,8 +37,9 @@ export const OUTCOME_CMDS = new Set(["outcome-add", "outcome-amend", "outcome-cl
 // (ctx.holder is the account of the stage's assignee) or the plan owner; not the chat bridge (there is no route in BRIDGE_ROUTES)
 export const CARD_CMDS = new Set(["card-link", "card-unlink"]);
 // stage events (the flag "event", DEV and up): a stage's journal, "remaining" (now), a pilot and its status operations, a stage "without a date" (park-item /
-// unpark-item); a review reaches authorize only as the question "ask"
-export const EVENT_CMDS = new Set(["start", "review", "wait", "mr", "deployed", "done", "shift", "drop", "hitch", "now", "pilot", "pilot-check", "pilot-pause", "pilot-resume", "pilot-next", "park-item", "unpark-item"]);
+// unpark-item); a review reaches authorize only as the question "ask". accept / reject (the acceptance of a report, 010) are events too: the
+// right to a plan (who accepts) is checked by the core, not here — it goes by the stage's checker
+export const EVENT_CMDS = new Set(["start", "review", "wait", "mr", "deployed", "done", "shift", "drop", "hitch", "now", "pilot", "pilot-check", "pilot-pause", "pilot-resume", "pilot-next", "park-item", "unpark-item", "accept", "reject"]);
 // not run on the server: reading/writing the server's files and access to the database past visibility. The client (plan.mjs), by the same set,
 // does not send them to the server: for a server plan sql/serve/migrate-identity/publish are refused, build makes the page itself from the server's view
 export const REMOTE_DENY = new Set(["serve", "sql", "build", "migrate-identity", "publish"]);
