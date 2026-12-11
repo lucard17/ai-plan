@@ -17,7 +17,8 @@ import (
 const commandHelp = "aiplan:\n" +
 	"- `/plan questions` — aiplan questions waiting for your answer\n" +
 	"- `/plan answer <plan>/Q-<n> [<part>] <option>` — answer one by option number (part 1 when the question has one part)\n" +
-	"- `/plan token` — a CLI token for you and your agents; `/plan token revoke` — end all of them"
+	"- `/plan token` — a CLI token for you and your agents; `/plan token revoke` — end all of them\n" +
+	"- `/plan token for @<bot> [lead @<person>]` — a token for a bot with its lead; `/plan token revoke @<bot>` — end the bot's tokens"
 
 const questionsMax = 15
 

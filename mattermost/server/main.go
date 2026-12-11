@@ -130,20 +130,24 @@ func (p *Plugin) verify(tok string) string {
 	return parts[1]
 }
 
-// who: the Mattermost-authenticated user, else the user of a valid page ticket or CLI token. Records how.
-func (p *Plugin) who(r *http.Request) (string, string) {
+// who: the Mattermost-authenticated user, else the user of a valid page ticket, bot token or CLI token. Records how, and for
+// a bot token also the lead's id (the other ways carry no lead).
+func (p *Plugin) who(r *http.Request) (string, string, string) {
 	if uid := r.Header.Get("Mattermost-User-Id"); uid != "" {
-		return uid, "mattermost"
+		return uid, "mattermost", ""
 	}
 	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		if uid := p.verify(b); uid != "" {
-			return uid, "ticket"
+			return uid, "ticket", ""
+		}
+		if botID, leadID := verifyBot(p.API, b, time.Now()); botID != "" {
+			return botID, "bot", leadID
 		}
 		if uid := verifyCLI(p.API, b, time.Now()); uid != "" {
-			return uid, "cli"
+			return uid, "cli", ""
 		}
 	}
-	return "", ""
+	return "", "", ""
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -162,9 +166,13 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 		}
 		writeJSON(w, 200, map[string]string{"token": p.mint(uid)})
 	case r.URL.Path == "/whoami":
-		uid, how := p.who(r)
+		uid, how, leadID := p.who(r)
 		if uid == "" {
 			http.Error(w, "", http.StatusUnauthorized)
+			return
+		}
+		if how == "bot" {
+			p.whoamiBot(w, uid, leadID)
 			return
 		}
 		u, appErr := p.API.GetUser(uid)
@@ -194,10 +202,24 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "ai-plan: plan service URL / key not configured", http.StatusServiceUnavailable)
 		return
 	}
-	uid, _ := p.who(r)
-	var u *model.User
+	uid, how, leadID := p.who(r)
+	var u, botU, leadU *model.User
 	if uid != "" {
-		if got, appErr := p.API.GetUser(uid); appErr == nil && got.DeleteAt == 0 && !got.IsBot {
+		got, appErr := p.API.GetUser(uid)
+		switch {
+		case how == "bot":
+			// a bot token: the bot must be an active bot and its lead an active person, else the request is refused
+			if appErr != nil || got.DeleteAt != 0 || !got.IsBot {
+				http.Error(w, "", http.StatusUnauthorized)
+				return
+			}
+			lead, lErr := p.API.GetUser(leadID)
+			if lErr != nil || lead.DeleteAt != 0 || lead.IsBot {
+				http.Error(w, "", http.StatusUnauthorized)
+				return
+			}
+			botU, leadU = got, lead
+		case appErr == nil && got.DeleteAt == 0 && !got.IsBot:
 			u = withLocale(p.API, got)
 		}
 	}
@@ -223,21 +245,28 @@ func (p *Plugin) proxy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.Set("x-service-key", c.ServiceKey)
-		if u != nil {
+		switch {
+		case botU != nil:
+			setBotActing(h, botU, leadU)
+		case u != nil:
 			setActing(h, u, c)
 		}
 	}}
 	rp.ServeHTTP(w, r)
 }
 
+// actingName: the name the gateway sends for a user: the full name, else the username.
+func actingName(u *model.User) string {
+	if n := strings.TrimSpace(u.FirstName + " " + u.LastName); n != "" {
+		return n
+	}
+	return u.Username
+}
+
 // setActing: the gateway's identity headers for a Mattermost user (system admin or PlanAdmins → admin).
 func setActing(h http.Header, u *model.User, c configuration) {
 	h.Set("x-acting-user-id", u.Id)
-	name := strings.TrimSpace(u.FirstName + " " + u.LastName)
-	if name == "" {
-		name = u.Username
-	}
-	h.Set("x-acting-user-name", url.PathEscape(name))
+	h.Set("x-acting-user-name", url.PathEscape(actingName(u)))
 	h.Set("x-acting-user-email", u.Email)
 	if u.Locale != "" {
 		h.Set("x-acting-user-locale", u.Locale)
@@ -249,7 +278,38 @@ func setActing(h http.Header, u *model.User, c configuration) {
 	h.Set("x-acting-roles", strings.Join(roles, ","))
 }
 
-// UserHasBeenDeactivated ends the person's CLI tokens: a reactivated account does not bring old tokens back.
+// setBotActing: the gateway's identity headers for a bot acting as itself. The roles are exactly "bot" — never "admin", even
+// if the bot is in PlanAdmins — plus the lead's id, name and email; the lead's admin is not passed on. The caller checks the
+// bot and the lead are active before this.
+func setBotActing(h http.Header, bot, lead *model.User) {
+	h.Set("x-acting-user-id", bot.Id)
+	h.Set("x-acting-user-name", url.PathEscape(actingName(bot)))
+	h.Set("x-acting-user-email", bot.Email)
+	h.Set("x-acting-roles", "bot")
+	h.Set("x-acting-lead-id", lead.Id)
+	h.Set("x-acting-lead-name", url.PathEscape(actingName(lead)))
+	h.Set("x-acting-lead-email", lead.Email)
+}
+
+// whoamiBot: /whoami for a bot token — the bot and its lead must both be active (the lead a person), else 401 like any other
+// refused way. The answer names the bot and its lead; a bot is never an admin of aiplan.
+func (p *Plugin) whoamiBot(w http.ResponseWriter, botID, leadID string) {
+	bot, appErr := p.API.GetUser(botID)
+	if appErr != nil || bot.DeleteAt != 0 || !bot.IsBot {
+		http.Error(w, "", http.StatusUnauthorized)
+		return
+	}
+	lead, appErr := p.API.GetUser(leadID)
+	if appErr != nil || lead.DeleteAt != 0 || lead.IsBot {
+		http.Error(w, "", http.StatusUnauthorized)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"id": bot.Id, "username": bot.Username, "bot": true,
+		"lead": map[string]any{"id": lead.Id, "username": lead.Username}, "via": "bot", "admin": false})
+}
+
+// UserHasBeenDeactivated ends the person's CLI tokens: a reactivated account does not bring old tokens back. A deactivated
+// person who leads bots needs nothing here: the lead is read per request (the gateway refuses a bot whose lead is not active).
 func (p *Plugin) UserHasBeenDeactivated(_ *plugin.Context, u *model.User) {
 	if err := revokeCLI(p.API, u.Id); err != nil {
 		p.API.LogWarn("ai-plan: revoking CLI tokens of a deactivated user failed", "user", u.Id, "err", err.Error())
