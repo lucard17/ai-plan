@@ -4414,6 +4414,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(Date.parse(parseDue("2026-12-15T18:00Z").due), Date.parse("2026-12-15T18:00Z"), "parseDue: an exact moment (Z) is the same instant");
     assert.equal(parseDue("2026-12-15T18:00Z").due_tz, "Europe/Moscow", "parseDue: an exact moment is shown in the plan zone");
     assert.equal(parseDue("2026-12-15T18:00+03:00").due, "2026-12-15T18:00:00+03:00", "parseDue: an exact moment with an offset");
+    assert.throws(() => parseDue("1999-12-15T18:00Z"), (e) => e.code === "invalid", "parseDue: an exact moment before 2000 is refused like the other forms");
     assert.deepEqual(parseDue("2026-12-15"), { due: "2026-12-15T23:59:00+03:00", due_tz: "Europe/Moscow" }, "parseDue: a bare day is its end (23:59)");
     assert.equal(parseDue("none"), null, "parseDue: none withdraws"); assert.equal(parseDue(" NONE "), null, "parseDue: none is case- and space-insensitive");
     // DST: the offset is taken at the moment (America/New_York: EST −05:00 in January, EDT −04:00 in July, the fall-back day)
@@ -4457,6 +4458,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     C.promiseSet(k, own, "pm", { hours: null, due: "none", why: "again withdrawn" });
     C.promiseSet(k, own, "pm", { key: "a", hours: 3, due: "2030-02-01 12:00", why: "stage promise" });
     assert.deepEqual([C.promiseOf(k, own, "pm", { key: "a" }).hours, C.promiseOf(k, own, "pm", { key: "a" }).due], [3, "2030-02-01T12:00:00+03:00"], "promiseSet/promiseOf: a stage by key");
+    assert.deepEqual(C.planView(k, own, "pm").hours, { open: 3, all: 3 }, "plan view: hours are the sum over the stages that have them (a number, not a string)");
     const qA = C.askQuestion(k, carl, "pm", { text: "who decides?", items: ["a"] });
     C.promiseSet(k, own, "pm", { question: `Q-${qA.n}`, due: "2030-03-01 18:00", why: "decide by then" });
     assert.equal(C.promiseOf(k, own, "pm", { question: qA.uid }).due, "2030-03-01T18:00:00+03:00", "promiseSet/promiseOf: a question by its uid");

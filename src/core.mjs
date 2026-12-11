@@ -3699,11 +3699,11 @@ function ganttView(s, ctx, p, evs, logSuffix) {
     const outOf = (u) => outs.get(u)?.map((o) => { const it = XN.item(o.key); return { ...o, ...(it ? { status: it.status, start: it.start, end: it.end, ...(it.parked ? { parked: it.parked, chain: it.chain } : {}), ...(it.dropped ? { dropped: it.dropped } : {}) } : {}) }; });
     // parked (r null): no dates, slack or critical path; parked says why (plan | self is a journal record, chain is what it waits for), pos and
     // chain are the place in the chain without a calendar and "≈ N working days to the end of the stage if started"
+    const proms = currentPromises(s.db, p.uid), nowMs = Date.now(); // promises (009): once per plan, not per stage
     const items = rs.map(({ i, s: x, r, b, park, pos }) => {
         const na = crossOut(s, ctx, i), o = outOf(i.uid);
         // promises (009): the stage's promise and promiseLate on its row — "forecast" (the forecast end is later than the promise's day)
         // or "passed" (the promise has passed); a done stage keeps its promise, its lateness is history
-        const proms = currentPromises(s.db, p.uid), nowMs = Date.now();
         const pr = proms.get(i.uid), pl = pr && x.status !== "done" ? promiseLateOf(pr, r ? iso(r.end) : null, nowMs) : null;
         return { key: i.key, track: i.track, title: i.title, status: x.status, start: r ? iso(r.start) : undefined, end: r ? iso(r.end) : undefined, baseStart: b ? iso(b.start) : undefined, baseEnd: b ? iso(b.end) : undefined,
             days: r ? Math.max(1, workBetween(r.start, r.end, i.who)) : undefined, est: i.dur, who: i.who, waitingExternal: x.waitingExternal, shift: x.shift || undefined, waits: i.waits, critical: r?.critical, slack: r?.slack, waitingOwner: x.waitingOwner, why: x.why, mr: x.mr, effect: x.effect, note: i.note, early: early.get(i.key),

@@ -56,8 +56,7 @@ export function parseDue(text, tz = PLAN_TZ) {
     const mWall = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?: (\S+))?$/.exec(s);
     if (mIso) {
         if (!dayOk(mIso[1])) bad();
-        ms = Date.parse(s); // the offset (or Z) is in the string itself
-        if (!Number.isFinite(ms)) bad();
+        ms = at(Date.parse(s)); // the offset (or Z) is in the string itself
         zone = tz;          // shown in the plan zone
     } else if (mWall) {
         if (!dayOk(mWall[1])) bad();
