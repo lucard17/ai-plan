@@ -4585,6 +4585,133 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => k.db.prepare("delete from promises where uid = ?").run(pu), /journal is append-only/, "promises: delete is refused");
     k.db.close();
 }
+// acceptance (010): a stage that names a check reports instead of closing; its checker accepts (a done with the evidence) or rejects (back to work).
+// The dates: today for the reports (the fold compares the day of the done with the day the check was set, check_set_at) and 2020-01-02 for a close
+// recorded before the check was named. The columns of migration 010 are items.check_kind, items.checker, items.checker_uid, items.check_set_at.
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("accept.db");
+    const mk = (id, key, roles = []) => ({ actor: withActor(k, { id, email: `${key}@x.ru`, name: key, roles }), via: "cli" });
+    const own = mk("90", "aown"), chk = mk("91", "achk"), wrk = mk("92", "awrk"), bob = mk("93", "abob"), adm = mk("94", "aadm", ["admin"]);
+    const T = C.todayTz();
+    C.initPlan(k, own, { name: "ac", title: "Acceptance" });
+    C.upsertTrack(k, own, "ac", { key: "T", title: "T" });
+    // ── the structure: --check / --checker at creation, by set, cleared by none; exported in --structure and read back by import ──
+    C.addItem(k, own, "ac", { key: "a", track: "T", title: "A", dur: 1, check: "mr", checker: "achk", who: "awrk" });
+    C.addItem(k, own, "ac", { key: "b", track: "T", title: "B", dur: 1, waits: ["a"] });
+    let ia = C.planView(k, own, "ac").items.find((i) => i.key === "a");
+    assert.deepEqual([ia.check, ia.checker], ["mr", "achk"], "add: --check and --checker are on the stage");
+    assert.equal(C.planView(k, own, "ac").items.find((i) => i.key === "b").check ?? null, null, "a stage without --check names no check");
+    C.patchItem(k, own, "ac", "b", { check: "protocol", checker: "achk" });
+    let ib = C.planView(k, own, "ac").items.find((i) => i.key === "b");
+    assert.deepEqual([ib.check, ib.checker], ["protocol", "achk"], "set: --check and --checker change the stage");
+    assert.throws(() => C.patchItem(k, own, "ac", "b", { check: "mail" }), code("invalid"), "set: a kind the design does not name is refused");
+    C.patchItem(k, own, "ac", "b", { check: null });
+    ib = C.planView(k, own, "ac").items.find((i) => i.key === "b");
+    assert.equal(ib.check ?? null, null, "set: --check none clears the kind");
+    assert.equal(ib.checker ?? null, null, "set: a cleared check clears the checker with it");
+    C.patchItem(k, own, "ac", "b", { check: "schema", checker: "achk" });
+    C.patchItem(k, own, "ac", "b", { checker: null });
+    ib = C.planView(k, own, "ac").items.find((i) => i.key === "b");
+    assert.deepEqual([ib.check, ib.checker ?? null], ["schema", null], "set: --checker none leaves the kind");
+    C.patchItem(k, own, "ac", "b", { check: null, checker: null });
+    const ex = C.exportPlan(k, own, "ac", { structure: true });
+    const ea = ex.items.find((i) => i.key === "a");
+    assert.deepEqual([ea.check, ea.checker], ["mr", "achk"], "export: --structure carries the check and the checker");
+    assert.match(ea.checker_uid, C.UUID_RE, "export: the checker's uid goes with it, like the assignee's");
+    // read back by import: a structure of another base keeps them (the uids of this base are dropped, the keys are kept)
+    const k2 = newStore("accept2.db");
+    C.initPlan(k2, local, { name: "ac2", title: "A2" });
+    C.upsertTrack(k2, local, "ac2", { key: "T", title: "T" });
+    withActor(k2, { id: "91", email: "achk@x.ru", name: "achk", roles: [] }); withActor(k2, { id: "92", email: "awrk@x.ru", name: "awrk", roles: [] });
+    const drop = ({ uid, track_uid, who_uid, checker_uid, agent_uid, waits_uid, waits_unavailable, ...rest }) => rest;
+    C.applyStructure(k2, local, "ac2", { structure: { title: "A2", tracks: ex.tracks.map(drop), items: ex.items.filter((i) => i.key === "a").map(drop) }, dry: false });
+    const ia2 = C.planView(k2, local, "ac2").items.find((i) => i.key === "a");
+    assert.deepEqual([ia2.check, ia2.checker], ["mr", "achk"], "import: the check and the checker come back");
+    k2.db.close();
+    // ── the fold: done reports, accept closes with the evidence, reject sends it back to work ──
+    C.addEvent(k, wrk, "ac", "a", { ev: "done", effect: "the MR is open", at: T });
+    ia = C.planView(k, own, "ac").items.find((i) => i.key === "a");
+    assert.equal(ia.status, "reported", "done on a stage that names a check reports: it waits for a check, it does not close");
+    assert.equal(ia.reportedAt, T, "the day of the report is on the stage");
+    assert.equal(C.rows(k, own, "ac").rows.find((r) => r.key === "a").end, T, "a reported stage ends on the day of its report — the same end as a closed stage");
+    assert.ok(C.rows(k, own, "ac").rows.find((r) => r.key === "b").start, "the stage waiting for a reported one is not held: it has dates");
+    C.addEvent(k, chk, "ac", "a", { ev: "accept", effect: "merged: repo!12", at: T });
+    ia = C.planView(k, own, "ac").items.find((i) => i.key === "a");
+    assert.equal(ia.status, "done", "accept closes the report");
+    assert.deepEqual([ia.verified.evidence, ia.verified.by], ["merged: repo!12", "91"], "the evidence and the one who accepted are on the stage");
+    C.addItem(k, own, "ac", { key: "c", track: "T", title: "C", dur: 1, check: "protocol", checker: "achk", who: "awrk" });
+    C.addEvent(k, wrk, "ac", "c", { ev: "done", effect: "the draft protocol", at: T });
+    C.addEvent(k, chk, "ac", "c", { ev: "reject", why: "the protocol is not the one we agreed", at: T });
+    let ic = C.planView(k, own, "ac").items.find((i) => i.key === "c");
+    assert.equal(ic.status, "progress", "reject sends the report back to work");
+    assert.equal(ic.rejected.why, "the protocol is not the one we agreed", "the reason of the rejection is on the stage");
+    C.addEvent(k, wrk, "ac", "c", { ev: "done", effect: "the protocol, fixed", at: T });
+    assert.equal(C.planView(k, own, "ac").items.find((i) => i.key === "c").status, "reported", "a new done reports again");
+    // ── refusals: a stage that does not name a check, a report that does not wait, the shape of the two events ──
+    C.addItem(k, own, "ac", { key: "d", track: "T", title: "D", dur: 1 });
+    assert.throws(() => C.addEvent(k, chk, "ac", "d", { ev: "accept", effect: "x", at: T }), code("conflict"), "accept on a stage without a check is a conflict: the stage does not name a check");
+    assert.throws(() => C.addEvent(k, chk, "ac", "d", { ev: "reject", why: "x", at: T }), code("conflict"), "reject on a stage without a check is a conflict");
+    C.addItem(k, own, "ac", { key: "e", track: "T", title: "E", dur: 1, check: "decision", checker: "achk" });
+    assert.throws(() => C.addEvent(k, chk, "ac", "e", { ev: "accept", effect: "x", at: T }), code("conflict"), "accept without a done is a conflict");
+    assert.throws(() => C.addEvent(k, chk, "ac", "e", { ev: "reject", why: "x", at: T }), code("conflict"), "reject without a done is a conflict");
+    assert.throws(() => C.addEvent(k, chk, "ac", "e", { ev: "accept", at: T }), code("invalid"), "accept: the evidence is required");
+    assert.throws(() => C.addEvent(k, chk, "ac", "e", { ev: "accept", effect: "x".repeat(2001), at: T }), code("invalid"), "accept: the evidence is no longer than 2000 characters");
+    assert.throws(() => C.addEvent(k, chk, "ac", "e", { ev: "reject", at: T }), code("invalid"), "reject: why is required");
+    assert.equal(eventShape(null, { key: "e", ev: "accept", effect: "x".repeat(2000) }).effect.length, 2000, "accept: 2000 characters is the bound, kept");
+    // ── the right: the checker, else the plan owner; never the assignee or its agent; an admin always ──
+    C.addEvent(k, wrk, "ac", "e", { ev: "done", effect: "the decision", at: T });
+    assert.throws(() => C.addEvent(k, wrk, "ac", "e", { ev: "accept", effect: "x", at: T }), code("forbidden"), "the assignee does not accept its own report");
+    assert.throws(() => C.addEvent(k, withAgent(k, { ...wrk }, "bot"), "ac", "e", { ev: "accept", effect: "x", at: T }), code("forbidden"), "an agent of the assignee does not accept it");
+    assert.throws(() => C.addEvent(k, bob, "ac", "e", { ev: "accept", effect: "x", at: T }), code("forbidden"), "a stranger does not accept a report of a stage with a checker");
+    assert.equal(C.addEvent(k, chk, "ac", "e", { ev: "accept", effect: "the decision is taken", at: T }).ev, "accept", "the checker accepts");
+    C.addItem(k, own, "ac", { key: "f", track: "T", title: "F", dur: 1, check: "research", who: "awrk" });
+    C.addEvent(k, wrk, "ac", "f", { ev: "done", effect: "the research", at: T });
+    assert.throws(() => C.addEvent(k, bob, "ac", "f", { ev: "accept", effect: "x", at: T }), code("forbidden"), "a stranger does not accept a report of a stage without a checker");
+    assert.equal(C.addEvent(k, own, "ac", "f", { ev: "accept", effect: "the research is accepted", at: T }).ev, "accept", "without a checker the plan owner accepts");
+    C.addItem(k, own, "ac", { key: "g", track: "T", title: "G", dur: 1, check: "schema", checker: "achk", who: "awrk" });
+    C.addEvent(k, wrk, "ac", "g", { ev: "done", effect: "the schema", at: T });
+    assert.equal(C.addEvent(k, adm, "ac", "g", { ev: "accept", effect: "the schema is accepted", at: T }).ev, "accept", "an admin accepts whatever the checker is");
+    // ── what does not change: a stage without a check closes as before; a close recorded before the check was set stays a close ──
+    C.addEvent(k, wrk, "ac", "d", { ev: "done", effect: "the work", at: T });
+    assert.equal(C.planView(k, own, "ac").items.find((i) => i.key === "d").status, "done", "a stage without a check closes as before");
+    C.addItem(k, own, "ac", { key: "h", track: "T", title: "H", dur: 1 });
+    C.addEvent(k, wrk, "ac", "h", { ev: "done", effect: "the work", at: "2020-01-02" });
+    C.patchItem(k, own, "ac", "h", { check: "mr", checker: "achk" });
+    assert.equal(C.planView(k, own, "ac").items.find((i) => i.key === "h").status, "done", "a stage closed before the check was set stays closed");
+    // ── hanging and reports: a reported stage waits for a check, its report is listed apart from the done ones ──
+    C.initPlan(k, own, { name: "ah", title: "Reports" });
+    C.upsertTrack(k, own, "ah", { key: "T", title: "T" });
+    C.addItem(k, own, "ah", { key: "r", track: "T", title: "R", dur: 1, check: "mr", checker: "achk", who: "awrk" });
+    C.addEvent(k, wrk, "ah", "r", { ev: "done", effect: "the MR", at: T });
+    const hr = C.hangingView(k, chk).rows.find((r) => r.plan === "ah" && r.key === "r");
+    assert.equal(hr.kind, "check", "hanging: a reported stage has a row of kind check");
+    assert.equal(hr.since, T, "hanging: since the report");
+    assert.ok(hr.why.startsWith(`reported ${T.slice(8, 10)}.${T.slice(5, 7)}, waits for a check by achk`), `hanging: the why — ${hr.why}`);
+    assert.deepEqual(hr.to.map((t) => t.name), ["achk"], "hanging: the row is addressed to the checker");
+    assert.ok(C.meView(k, chk).stages.some((r) => r.plan === "ah" && r.key === "r"), "For me: the checker sees the row");
+    assert.ok(!C.meView(k, wrk).stages.some((r) => r.plan === "ah" && r.key === "r"), "For me: the assignee does not");
+    assert.ok(!C.meView(k, bob).stages.some((r) => r.plan === "ah" && r.key === "r"), "For me: a stranger does not");
+    C.addItem(k, own, "ah", { key: "s", track: "T", title: "S", dur: 1, check: "decision", who: "awrk" });
+    C.addEvent(k, wrk, "ah", "s", { ev: "done", effect: "the decision", at: T });
+    const sr = C.hangingView(k, own).rows.find((r) => r.plan === "ah" && r.key === "s");
+    assert.equal(sr.kind, "check", "hanging: a report without a checker also waits");
+    assert.ok(sr.why.endsWith("waits for a check by plan owner"), `hanging: the why — ${sr.why}`);
+    assert.deepEqual(sr.to.map((t) => t.name), ["plan owner"], "hanging: the row is addressed to the plan owner");
+    const rep = C.reportView(k, own, { from: T, to: T, plan: "ah" });
+    assert.deepEqual(rep.reported.map((r) => r.key).sort(), ["r", "s"], "report: the reported stages are listed apart from the done ones");
+    assert.deepEqual(rep.done, [], "report: a reported stage is not a done");
+    assert.equal(rep.totals.reported, 2, "report: the reported count is apart");
+    C.addEvent(k, chk, "ah", "r", { ev: "accept", effect: "merged: repo!21", at: T });
+    const rep2 = C.reportView(k, own, { from: T, to: T, plan: "ah" });
+    assert.deepEqual(rep2.done.map((r) => r.key), ["r"], "report: an accepted stage is a done");
+    assert.equal(rep2.done[0].verified.evidence, "merged: repo!21", "report: the done carries the evidence");
+    assert.deepEqual(rep2.reported.map((r) => r.key), ["s"], "report: the rest still reports");
+    const dv = C.doneView(k, own, { since: "2000-01-01", plan: "ah" });
+    assert.ok(dv.rows.some((r) => r.key === "s" && r.kind === "reported"), "Done: a reported stage is a row of kind reported, not a milestone");
+    assert.ok(dv.rows.some((r) => r.key === "r" && r.kind === "milestone" && r.verified), "Done: an accepted one is a milestone with the evidence");
+    k.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }
