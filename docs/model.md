@@ -168,6 +168,15 @@ structure: it is not needed.
 - **External references** (`ext_refs`) — an id in another system (`<kind>:<ext_id>`) that points at one target (a plan, a stage, a
   K-card): one id points to at most one target forever, a removed stage stays referenced, a create with a reference is idempotent.
   `export` and `sync` carry them like the other journals — `sync` by the cursor `x`.
+- **Promises** (`promises`) — the effort in hours and a promised deadline (an exact moment with its time zone) of a plan, a stage or a
+  question ("decide by"): the last record of a target is its promise, the earlier ones are its history with the reason; a field not
+  given keeps its value, both fields empty withdraw it. Hours never move the forecast (the calendar runs on working days); the promise
+  is compared with the forecast: a forecast later than the promise, or a promise that has passed on an unfinished stage, hangs as `late`
+  before and after the deadline. `export`, `import` and `sync` carry the journal.
+- **Acceptance** (010) — a stage may name how its result is confirmed (`check`: mr, protocol, schema, research, decision) and who accepts
+  it (`checker`). On such a stage `done` is a report: the stage is `reported` (finished for the schedule, waiting for a check); the checker
+  closes it with `accept` and the evidence, or returns it with `reject` and a reason. The assignee never accepts their own stage. A stage
+  with no `check` closes on `done` as before. The events `accept` and `reject` are in the stage journal like the others.
 - **Named snapshots** (`plan_snaps`) — a plan fixed at a moment under a name: its structure (stage and track uids, so a rename is
   seen as a rename) and the computed rows at that moment; the name is unique per plan forever, `now` is reserved, the baseline is
   untouched. `export` and `sync` carry them like the other journals — `sync` by the cursor `y`.

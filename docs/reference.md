@@ -132,6 +132,37 @@ removed stage stays referenced. `export` carries the plan's and its stages' refe
 `x`, and a mirror stores them (`ref` works on a mirror); file `import` does not carry them. Two concurrent creates with the same reference
 are serialised by the service's write lock: the second returns the first one's object. Migration `006` (additive).
 
+## Promises
+
+A promise is the effort in hours and a promised deadline of a plan, a stage or a question. `<when>` is `YYYY-MM-DD HH:MM` in the plan
+zone, with an explicit zone (`2026-12-15 18:00 Europe/Moscow`), ISO with an offset (`2026-12-15T18:00+03:00`), a bare date (the end of
+that day) or `none` (withdraw); a moment before 2000 is refused.
+
+| Command | |
+| --- | --- |
+| `promise <target> [--hours N] [--due "<when>"] --why "…"` | one record; a field not given keeps its value; `--due none` / `--hours none` withdraw it. Target: `<plan>`, `<plan>/<key>` or `<plan>/Q-<n>` (no hours for a question) |
+| `promise <target>` | the current promise and its history (`--json`) |
+| `init`, `add` `--hours N --due "<when>"` · `ask`, `review` `--due "<when>"` | the promise at creation (the reason "set at creation") |
+
+Rights: the structure right for a plan or a stage; for a question its author, its addressee or the plan owner. REST:
+`POST /api/plans/<plan>/promise` (`{key?, question?, hours?, due?, why}`; an absent field is kept, `null` withdraws),
+`GET /api/plans/<plan>/promise?key=|question=`; `hours` and `due` in the creation bodies. In `hanging` and "For me": `late` rows
+"forecast <date>, promised <moment>" and "promised <moment>, not done" (a plan-level row has no stage key), and an open question past its
+`due` is marked `overdue`. The view carries `promise`, `promiseLate` and the plan's `hours: {open, all}`. Migration `009` (additive).
+
+## Acceptance
+
+| Command | |
+| --- | --- |
+| `add` / `set` `--check mr\|protocol\|schema\|research\|decision` `--checker <person>` | name how the result is confirmed and who accepts it (`-` clears) |
+| `done <plan>/<key>` | on a stage with a check — a report: status `reported`, the stage waits for a check (the stages that wait for it may start) |
+| `accept <plan>/<key> --evidence "…" [--why "…"]` | the checker accepts: the stage is `done`, verified, with the evidence |
+| `reject <plan>/<key> --why "…"` | the checker returns the stage to work |
+
+Who accepts: the stage's checker (a bot under them too); with no checker the plan owner and co-owners; an admin always; never the
+stage's assignee or their agent. `hanging` has a `check` row for a reported stage (in "For me" — the checker's); `report` lists
+`reported` apart from `done`; `export` carries `check` and `checker`. Migration `010` (additive).
+
 ## Snapshots
 
 A snapshot fixes a plan at a moment under a name: its structure (tracks, stages with their uids, durations, who, "waits",
