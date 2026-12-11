@@ -395,6 +395,10 @@ expect "serve: Done has the closed plan's milestone" '"id":"cl/k"' curl -s "127.
 expect "serve: Done has the closed plan's log entry" "log entry of the closed" curl -s "127.0.0.1:$port/api/done?since=2020-01-01"
 # "Areas": ex is in its own, other is in "other", no closed ones
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areas /p/ex "Check" ex
+# a plan's load lists only its own people: Dora is loaded only in "other", so she is not a load row of ex (loadAll gives the "total" only)
+for c in "person dora Dora" "track T Track --plan other" "add ld T elsewhere 3 --plan other" "set ld --who dora --plan other" "start ld --plan other"; do
+    out=$("$P" $c 2>&1) || bad "load fixture: $c — $out"; done
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" loadwho /p/ex ex Dora
 # several plans in one Gantt (own base: three plans with stages): select sa and sc → "Show together" → only they are on the canvas;
 # "All plans" shows all three
 if [ "$have_browser" = 1 ]; then
