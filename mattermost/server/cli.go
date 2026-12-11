@@ -132,10 +132,17 @@ func verifyCLI(store kv, tok string, now time.Time) string {
 
 // revokeCLI bumps the user's generation: every token issued before stops working.
 func revokeCLI(store kv, uid string) error {
+	_, err := bumpGen(store, uid)
+	return err
+}
+
+// bumpGen: the atomic bump of the account's generation, returning the generation it set (mintBot signs with exactly that one,
+// so two concurrent issues never both end up valid: the loser's generation is already old).
+func bumpGen(store kv, uid string) (int64, error) {
 	for i := 0; i < 5; i++ {
 		old, appErr := store.KVGet(cliGenPrefix + uid)
 		if appErr != nil {
-			return appErr
+			return 0, appErr
 		}
 		gen := int64(0)
 		if len(old) > 0 {
@@ -149,13 +156,13 @@ func revokeCLI(store kv, uid string) error {
 		}
 		ok, appErr := store.KVSetWithOptions(cliGenPrefix+uid, []byte(strconv.FormatInt(gen+1, 10)), model.PluginKVSetOptions{Atomic: true, OldValue: oldVal})
 		if appErr != nil {
-			return appErr
+			return 0, appErr
 		}
 		if ok {
-			return nil
+			return gen + 1, nil
 		}
 	}
-	return fmt.Errorf("revoking raced, try again")
+	return 0, fmt.Errorf("revoking raced, try again")
 }
 
 func botSign(secret []byte, botID, leadID string, gen, exp int64) string {
@@ -167,14 +174,11 @@ func botSign(secret []byte, botID, leadID string, gen, exp int64) string {
 // mintBot: a token for a bot with its lead, valid botTTL. The bot's generation is bumped first (the same way revokeCLI does),
 // so only the newest token — and the lead inside it — is valid; a reissue with another lead moves the lead.
 func mintBot(store kv, botID, leadID string, now time.Time) (string, time.Time, error) {
-	if err := revokeCLI(store, botID); err != nil {
-		return "", time.Time{}, err
-	}
-	secret, err := cliSecret(store)
+	gen, err := bumpGen(store, botID)
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	gen, err := cliGen(store, botID)
+	secret, err := cliSecret(store)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -235,7 +239,8 @@ func decideBotCmd(dir botAPI, action string, caller *model.User, callerAdmin boo
 		return nil, nil, "name the bot: `/plan token for @<bot>`"
 	}
 	bot, appErr := dir.GetUserByUsername(target)
-	if appErr != nil || bot == nil || bot.DeleteAt != 0 || !bot.IsBot {
+	// a deactivated bot may still have its tokens revoked (a leaked token must not come back with the bot); issuing needs an active one
+	if appErr != nil || bot == nil || !bot.IsBot || (bot.DeleteAt != 0 && action != "revoke") {
 		return nil, nil, fmt.Sprintf("no such active bot: @%s", target)
 	}
 	ownerID := ""

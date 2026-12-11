@@ -285,6 +285,9 @@ func setBotActing(h http.Header, bot, lead *model.User) {
 	h.Set("x-acting-user-id", bot.Id)
 	h.Set("x-acting-user-name", url.PathEscape(actingName(bot)))
 	h.Set("x-acting-user-email", bot.Email)
+	if bot.Locale != "" {
+		h.Set("x-acting-user-locale", bot.Locale)
+	}
 	h.Set("x-acting-roles", "bot")
 	h.Set("x-acting-lead-id", lead.Id)
 	h.Set("x-acting-lead-name", url.PathEscape(actingName(lead)))

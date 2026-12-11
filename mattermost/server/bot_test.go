@@ -263,7 +263,7 @@ func TestDecideBotCmdRevoke(t *testing.T) {
 		{"the owner revokes", api.users[callerUID], false, "crm-bot", api.users[botUID], false},
 		{"a plugin admin revokes", api.users[adminUID], true, "crm-bot", api.users[botUID], false},
 		{"a stranger may not", api.users[otherUID], false, "crm-bot", nil, true},
-		{"a deactivated bot is refused", api.users[callerUID], false, "dead-bot", nil, true},
+		{"a deactivated bot's tokens can still be revoked", api.users[callerUID], false, "dead-bot", api.users[deadUID], false},
 		{"a person is no bot", api.users[callerUID], false, "alice", nil, true},
 	}
 	for _, tc := range cases {
@@ -390,6 +390,31 @@ func TestWhoamiBot(t *testing.T) {
 	api.users[botUID].DeleteAt = 0
 	if code, _ := call(""); code != 401 {
 		t.Fatal("no token:", code)
+	}
+	// a bot by its own Mattermost session (not the token) stays refused
+	r := httptest.NewRequest("GET", "/whoami", strings.NewReader(""))
+	r.Header.Set("Mattermost-User-Id", botUID)
+	w := httptest.NewRecorder()
+	p.ServeHTTP(nil, w, r)
+	if w.Code != 401 {
+		t.Fatal("a bot session:", w.Code)
+	}
+}
+
+// two issues for one bot: only the later token is valid (the generation each one signs is the one its own bump set)
+func TestMintBotOnlyLatestValid(t *testing.T) {
+	api := newBotAPI()
+	now := time.Unix(1_800_000_000, 0)
+	t1, _, err1 := mintBot(api, botUID, callerUID, now)
+	t2, _, err2 := mintBot(api, botUID, adminUID, now)
+	if err1 != nil || err2 != nil {
+		t.Fatal(err1, err2)
+	}
+	if b, _ := verifyBot(api, t1, now); b != "" {
+		t.Fatal("the earlier token is still valid")
+	}
+	if b, l := verifyBot(api, t2, now); b != botUID || l != adminUID {
+		t.Fatal("the later token:", b, l)
 	}
 }
 
