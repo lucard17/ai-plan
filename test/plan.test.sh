@@ -3179,7 +3179,7 @@ PD="$(newdb pilot)"; pq() { PLAN_DB="$PD" "$P" "$@"; }
 pq init pi "Pilots" >/dev/null; pq track A "Track" --plan pi >/dev/null
 for k in a b c; do pq add $k A "stage $k" 1 --plan pi >/dev/null; done
 PF=(--where "host-3, customers 42 and 77" --criterion "0 errors per day, p95 no worse than the baseline")
-expect "pilot: open — id and check"          "recorded [local]: pi/P-1 → pi/a · check 11.12 10:00" pq pilot pi/a "canary on **host-3**" "${PF[@]}" --next "2026-12-11 10:00"
+expect "pilot: open — id and check"          "recorded [local]: pi/P-1 → pi/a · check 11.12 10:00" pq pilot pi/a "canary on **host-3**" "${PF[@]}" --next "2099-12-11 10:00"
 expect "pilot: no --criterion — hint (the stage has no pilots yet)"   "no --criterion" pq pilot pi/b "x" --where w --next 2026-12-11
 expect "pilot: bad check — refused"           "YYYY-MM-DD HH:MM" pq pilot pi/a "x" "${PF[@]}" --next "11.12.2026"
 expect "pilot: second on the stage (overdue)" "pi/P-2 → pi/a" pq pilot pi/a "second pilot of the stage" "${PF[@]}" --next 2026-11-01
@@ -3354,7 +3354,7 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     p3() { PLAN_DB="$PLOCAL_DB" PLAN_URL="$PU" PLAN_SERVICE_KEY="$PKEY" PLAN_REMOTE_ACTOR='{"id":"53","email":"eve@x.ru","name":"Eve"}' "$P" "$@"; }
     pcurl() { curl -s -H "x-service-key: $PKEY" -H "x-acting-user-id: $1" -H 'content-type: application/json' "${@:2}"; }
     p1 init ps "Server" --shared >/dev/null; p1 track A "Track" --plan ps >/dev/null; p1 add a A "stage" 1 --plan ps >/dev/null; p3 plans >/dev/null
-    expect "remote: pilot — a non-owner opens it"  "recorded [server]: ps/P-1 → ps/a" p2 pilot ps/a "server pilot" "${PF[@]}" --next "2026-12-11 10:00"
+    expect "remote: pilot — a non-owner opens it"  "recorded [server]: ps/P-1 → ps/a" p2 pilot ps/a "server pilot" "${PF[@]}" --next "2099-12-11 10:00"
     expect "remote: check — anyone who sees it"    "recorded [server]: ps/P-1 check" p3 check ps/P-1 "checked by Eve" --next 2026-12-12
     rcof_p() { local want="$1" name="$2"; shift 2; local out rc; out="$("$@" 2>&1)"; rc=$?; [ "$rc" = "$want" ] && ok "$name" || bad "$name — exit $rc (wanted $want): $out"; }
     rcof_p 3 "remote: pilot-close by another — no rights (exit 3)" p3 pilot-close ps/P-1 --rollback --why "not mine"
