@@ -402,10 +402,10 @@ for c in "person dora Dora" "track T Track --plan other" "add ld T elsewhere 3 -
 # promises (009) on the page, written with the CLI `promise`: x has a plain promise (hours and a due after its forecast end), c a promise
 # that has passed (red on the page), and the plan itself a passed promise (a plan-level row on /hanging). The dates are relative to today,
 # so the promise moments stay inside the Gantt canvas
-pdue() { node -e 'process.stdout.write(new Date(Date.now() + Number(process.argv[1]) * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }) + " 18:00 Europe/Moscow")' "$1"; }
-for c in "promise ex/x --hours 6 --due \"$(pdue 9)\" --why page-check" "promise ex/c --due \"$(pdue -3)\" --why page-check" "promise ex --due \"$(pdue -40)\" --why page-check"; do
+pdue() { node -e 'process.stdout.write(new Date(Date.now() + Number(process.argv[1]) * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }) + " 18:00 Europe/Moscow")' -- "$1"; }
+for c in "promise ex/w4 --hours 6 --due \"$(pdue 9)\" --why page-check" "promise ex/c --due \"$(pdue -3)\" --why page-check" "promise ex --due \"$(pdue -40)\" --why page-check"; do
     out=$(eval "\"\$P\" $c" 2>&1) || bad "promises fixture: $c — $out"; done
-[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" promises /p/ex x c
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" promises /p/ex w4 c
 # several plans in one Gantt (own base: three plans with stages): select sa and sc → "Show together" → only they are on the canvas;
 # "All plans" shows all three
 if [ "$have_browser" = 1 ]; then
@@ -2063,7 +2063,7 @@ expect "outcome: unlink" "stage unlinked ocp/s" "$P" goal unlink G-1 ocp/s --why
 "$P" add s A "Rollout" 1 --plan ocg >/dev/null
 expect "goal links: add — G-3" "recorded [local]: G-3" "$P" goal add "Check goal" --metric pcheck --base 100 --target 0 --better less
 expect "goal links: link — the stage in show" "stage: ocg/s" sh -c "\"$P\" goal link G-3 ocg/s >/dev/null && \"$P\" show G-3"
-expect "goal links: pilot on a linked stage" "ocg/P-1" "$P" pilot ocg/s "wave 1" --where host-3 --criterion "no errors" --next 2026-12-31
+expect "goal links: pilot on a linked stage" "ocg/P-1" "$P" pilot ocg/s "wave 1" --where host-3 --criterion "no errors" --next 2027-01-31
 expect "goal links: check --metric — a goal point" "goal point G-3: 40" "$P" check ocg/P-1 "first numbers" --metric pcheck=40
 expect "goal links: a point with the check as source" "ocg/P-1" "$P" sql "select source from outcome_points"
 out="$("$P" check ocg/P-1 "timer repeat" --metric pcheck=40 2>&1)"; case "$out" in *"goal point"*) bad "goal links: a repeated check — a second point: $out";; *check*) ok "goal links: a repeated check — no second point";; *) bad "goal links: a repeated check — output: $out";; esac
@@ -3286,8 +3286,8 @@ pq init pi "Pilots" >/dev/null; pq track A "Track" --plan pi >/dev/null
 for k in a b c; do pq add $k A "stage $k" 1 --plan pi >/dev/null; done
 PF=(--where "host-3, customers 42 and 77" --criterion "0 errors per day, p95 no worse than the baseline")
 expect "pilot: open — id and check"          "recorded [local]: pi/P-1 → pi/a · check 11.12 10:00" pq pilot pi/a "canary on **host-3**" "${PF[@]}" --next "2099-12-11 10:00"
-expect "pilot: no --criterion — hint (the stage has no pilots yet)"   "no --criterion" pq pilot pi/b "x" --where w --next 2026-12-11
-expect "pilot: bad check — refused"           "YYYY-MM-DD HH:MM" pq pilot pi/a "x" "${PF[@]}" --next "11.12.2026"
+expect "pilot: no --criterion — hint (the stage has no pilots yet)"   "no --criterion" pq pilot pi/b "x" --where w --next 2027-01-11
+expect "pilot: bad check — refused"           "YYYY-MM-DD HH:MM" pq pilot pi/a "x" "${PF[@]}" --next "11.01.2026"
 expect "pilot: second on the stage (overdue)" "pi/P-2 → pi/a" pq pilot pi/a "second pilot of the stage" "${PF[@]}" --next 2026-11-01
 expect "ls: a stage with a pilot — deployed"  "deployed" sh -c "PLAN_DB='$PD' '$P' ls --plan pi | grep ' a '"
 expect "hanging: pilots"                      "pilots (2)" pq hanging
@@ -3300,7 +3300,7 @@ pq hanging --kind pilot --overdue-zzz --plain >/dev/null 2>&1 && bad "hanging: u
 pq hanging --plan-accounting-guard-probe >/dev/null 2>&1 && bad "hanging: plan-accounting-guard hook probe — exit 0 (the hook would go silent on pilots)" || ok "hanging: plan-accounting-guard hook probe — refused"
 expect "hanging: unknown --kind — refused" "hanging --kind" pq hanging --kind pilots
 pq hanging --plain | grep -q "^pi/a	observe" && bad "hanging: a stage under a pilot — deployed, not closed" || ok "hanging: a stage under a pilot — no deployed-not-closed line"
-expect "check: check and next"                "pi/P-1 check · next: 12.12" pq check pi/P-1 "errors 0, p95 120 ms" --next 2026-12-12
+expect "check: check and next"                "pi/P-1 check · next: 12.01" pq check pi/P-1 "errors 0, p95 120 ms" --next 2027-01-12
 expect "check: no --next — waits for a decision" "next: waits for a decision" pq check pi/P-1 "ok, decide"
 expect "check: no result — hint"              "check <plan>/P-<n>" pq check pi/P-1
 expect "aiplan check (plan) — still checks the plan" "no context" pq check --plan pi
@@ -3308,11 +3308,11 @@ expect "hanging: pilot without a check — waits for a decision" "waits for a de
 expect "done with an open pilot — refused"    "set the outcome first" pq done pi/a --effect "x"
 expect "pilot-close: no outcome — hint"       "exactly one outcome" pq pilot-close pi/P-1 --why "x"
 expect "pilot-close --accept without --why — hint" "pilot-close <plan>" pq pilot-close pi/P-2 --accept
-expect "pilot-close --extend"                 "pi/P-1 extended → pi/P-3 · check 14.12 12:00" pq pilot-close pi/P-1 --extend "rollout to host-4" --next "2026-12-14 12:00"
+expect "pilot-close --extend"                 "pi/P-1 extended → pi/P-3 · check 14.01 12:00" pq pilot-close pi/P-1 --extend "rollout to host-4" --next "2027-01-14 12:00"
 expect "pilot-close --rollback"               "pi/P-2 rolled back" pq pilot-close pi/P-2 --rollback --why "errors on 77"
 expect "pilot-close --accept of the last — done hint" "aiplan done pi/a --effect" pq pilot-close pi/P-3 --accept --why "criterion met"
 expect "hanging: accepted — close with an effect" "pilot pi/P-3 accepted: close with an effect" pq hanging
-expect "show <plan>/P-<n> — history"          "check $(msk_today | awk -F- '{print $3"."$2}') (base owner): errors 0, p95 120 ms · next: 12.12" pq show pi/P-1
+expect "show <plan>/P-<n> — history"          "check $(msk_today | awk -F- '{print $3"."$2}') (base owner): errors 0, p95 120 ms · next: 12.01" pq show pi/P-1
 expect "show: extended → next"                "→ pi/P-3" pq show pi/P-1
 expect "show: continuation"                   "continues pi/P-1" pq show pi/P-3
 pu3="$(pq show pi/P-3 | awk '/^uid /{print $2}')"
@@ -3333,14 +3333,14 @@ expect "import: pilots are carried over"      "→ pi2/P-3" sh -c "PLAN_DB='$PD'
 PO="$(newdb pops)"; poq() { PLAN_DB="$PO" "$P" "$@"; }
 poq init po "Pilot operations" >/dev/null; poq track A "Track" --plan po >/dev/null
 poq add a A "stage a" 1 --plan po >/dev/null; poq add b A "stage b" 1 --plan po >/dev/null
-poq pilot po/a "canary" --where "host-5" --criterion "0 errors" --next 2026-12-11 >/dev/null
+poq pilot po/a "canary" --where "host-5" --criterion "0 errors" --next 2027-01-11 >/dev/null
 poq pilot po/b "overdue" --where "host-6" --criterion "0 errors" --next 2026-11-01 >/dev/null
 expect "ops: pause without --why — hint"            "(no --why)" poq pilot-pause po/P-1
 expect "ops: pilot-pause — pause recorded"          "po/P-1 paused: waiting for the release window" poq pilot-pause po/P-1 --why "waiting for the release window"
 expect "ops: second pause — refused"                "is already paused" poq pilot-pause po/P-1 --why "again"
-expect "ops: move while paused — refused"           "a move needs a pilot that is not paused" poq pilot-next po/P-1 --next 2026-12-12 --why "I want to"
+expect "ops: move while paused — refused"           "a move needs a pilot that is not paused" poq pilot-next po/P-1 --next 2027-01-12 --why "I want to"
 expect "ops: resume without --next — hint"          "(no --next)" poq pilot-resume po/P-1
-expect "ops: a check while paused — keeps the pause" "po/P-1 check · next: 12.12" poq check po/P-1 "check while paused" --next 2026-12-12
+expect "ops: a check while paused — keeps the pause" "po/P-1 check · next: 12.01" poq check po/P-1 "check while paused" --next 2027-01-12
 expect "ops: show — pause in the status"            "paused: waiting for the release window" poq show po/P-1
 expect "ops: accept from a pause — allowed"         "po/P-1 accepted" poq pilot-close po/P-1 --accept --why "criterion met"
 expect "ops: reopen — reopened by a continuation"   "reopened → po/P-3" poq pilot-reopen po/P-1 --why "summed up too early"
@@ -3354,9 +3354,9 @@ expect "ops: pause of an overdue one"               "po/P-2 paused: sleeping til
 expect "ops: hanging — pause instead of overdue"    "paused: sleeping till Monday" sh -c "PLAN_DB='$PO' '$P' hanging | grep 'po/P-2'"
 poq hanging | grep "po/P-2" | grep -qE "overdue ([0-9]|since)" && bad "ops: the pause did not hide overdue — $(poq hanging | grep "po/P-2" | tr '\n' '|' | cut -c1-400)" || ok "ops: pause in Hanging — without overdue"
 poq hanging --overdue --plain | grep -q "^po/P-2	" && bad "ops: --overdue — a paused pilot is visible" || ok "ops: --overdue — a paused pilot is not visible"
-expect "ops: resume — resumed"                      "resumed · next: 14.12" poq pilot-resume po/P-2 --next 2026-12-14 --why "the window opened"
-expect "ops: resume without a pause — refused"      "is not paused" poq pilot-resume po/P-2 --next 2026-12-16 --why "no time"
-expect "ops: move after resume"                     "moved · next: 15.12" poq pilot-next po/P-2 --next 2026-12-15 --why "shifted"
+expect "ops: resume — resumed"                      "resumed · next: 14.01" poq pilot-resume po/P-2 --next 2027-01-14 --why "the window opened"
+expect "ops: resume without a pause — refused"      "is not paused" poq pilot-resume po/P-2 --next 2027-01-16 --why "no time"
+expect "ops: move after resume"                     "moved · next: 15.01" poq pilot-next po/P-2 --next 2027-01-15 --why "shifted"
 expect "ops: amend without fields — hint"           "no field to amend" poq pilot-amend po/P-2 --why "empty"
 expect "ops: amend --target without --unit — refused" "--target and --unit go together" poq pilot-amend po/P-2 --target 10 --why "too few"
 expect "ops: pilot-amend — amendment recorded"      "po/P-2 amended · where: host-6, host-7" poq pilot-amend po/P-2 --where "host-6, host-7" --why "customers clarified"
@@ -3367,7 +3367,7 @@ expect "pilot marks journal is not deleted"         "append-only" dbx "$PO" "del
 # pilot coverage (18.11): a target at creation, k[/n] in a check, display and inheritance on extend
 CD="$(newdb coverage)"; cq() { PLAN_DB="$CD" "$P" "$@"; }
 cq init cv "Coverage" >/dev/null; cq track A "Track" --plan cv >/dev/null; cq add a A "stage a" 1 --plan cv >/dev/null; cq add b A "stage b" 1 --plan cv >/dev/null
-CF=(--where "host-12, host-8, host-10" --criterion "mismatch 0" --next 2026-12-11)
+CF=(--where "host-12, host-8, host-10" --criterion "mismatch 0" --next 2027-01-11)
 expect "coverage CLI: pilot --target/--unit"   "cv/P-1 → cv/a" cq pilot cv/a "cards, wave 1" "${CF[@]}" --target 538 --unit "hosts"
 expect "coverage CLI: pilot without a target"  "cv/P-2 → cv/b" cq pilot cv/b "no target" "${CF[@]}"
 expect "coverage CLI: covered k without a target" "--covered k/n" cq check cv/P-2 "no target" --covered 10
@@ -3378,14 +3378,14 @@ expect "coverage CLI: pilot show"              "coverage: 1638 of 1699 hosts · 
 expect "coverage CLI: stage show"              "cv/P-1 · coverage: 1638 of 1699 hosts · 96.4 %" cq show cv/a
 expect "coverage CLI: pilot list"              "coverage: 1638 of 1699 hosts · 96.4 %" cq pilots --plan cv
 expect "coverage CLI: bad covered"             "check --covered k[/n]" cq check cv/P-1 "fraction" --covered 1.5/2
-expect "coverage CLI: extend"                  "cv/P-1 extended → cv/P-3" cq pilot-close cv/P-1 --extend "cards, wave 2" --next 2026-12-12
+expect "coverage CLI: extend"                  "cv/P-1 extended → cv/P-3" cq pilot-close cv/P-1 --extend "cards, wave 2" --next 2027-01-12
 expect "coverage CLI: extend inherits the target" "coverage 1/1699 hosts, 0.1 %" cq check cv/P-3 "inheritance" --covered 1
 cq export --plan cv > "$T/cv.json"
 expect "coverage CLI: export/import carries coverage" "coverage: 1638 of 1699 hosts · 96.4 %" sh -c "PLAN_DB='$CD' '$P' import '$T/cv.json' --plan cv2 >/dev/null && PLAN_DB='$CD' '$P' show cv2/P-1"
 # metrics and thresholds (19.11): --threshold at creation, --metric in a check, the verdict in the display, inheritance on extend
 MT="$(newdb metrics)"; mq() { PLAN_DB="$MT" "$P" "$@"; }
 mq init mt "Metrics" >/dev/null; mq track A "Track" --plan mt >/dev/null; mq add a A "stage a" 1 --plan mt >/dev/null; mq add b A "stage b" 1 --plan mt >/dev/null
-MF=(--where "db-1" --criterion "a metric threshold" --next 2026-12-11)
+MF=(--where "db-1" --criterion "a metric threshold" --next 2027-01-11)
 expect "help: --threshold"                    "--threshold" "$P" help
 expect "metrics CLI: pilot --threshold"       "thresholds 2" mq pilot mt/a "graph on the engine" "${MF[@]}" --threshold "errors=0" --threshold "latency_s <= 60"
 expect "metrics CLI: unknown operator"        "the operator is = <= >= < >" mq pilot mt/b "duplicate" "${MF[@]}" --threshold "x<>1"
@@ -3399,8 +3399,8 @@ expect "metrics CLI: show metric series"      "series errors:" mq show mt/P-1
 expect "metrics CLI: missing metric — no number" "no number" sh -c "PLAN_DB='$MT' '$P' check mt/P-1 'no errors' --metric errors=0 >/dev/null && PLAN_DB='$MT' '$P' show mt/P-1"
 expect "metrics CLI: pilot list — thresholds" "thresholds 1 of 2 ✓" mq pilots --plan mt
 expect "metrics CLI: stage show — thresholds" "mt/P-1 · thresholds 1 of 2 ✓" mq show mt/a
-expect "metrics CLI: extend --threshold sets them" "thresholds 1 of 1 ✓" sh -c "PLAN_DB='$MT' '$P' pilot-close mt/P-1 --extend 'wave 2' --next 2026-12-12 --threshold 'cpu>=90' >/dev/null && PLAN_DB='$MT' '$P' check mt/P-2 'engine' --metric cpu=95"
-mq pilot-close mt/P-2 --extend "wave 3" --next 2026-12-13 >/dev/null
+expect "metrics CLI: extend --threshold sets them" "thresholds 1 of 1 ✓" sh -c "PLAN_DB='$MT' '$P' pilot-close mt/P-1 --extend 'wave 2' --next 2027-01-12 --threshold 'cpu>=90' >/dev/null && PLAN_DB='$MT' '$P' check mt/P-2 'engine' --metric cpu=95"
+mq pilot-close mt/P-2 --extend "wave 3" --next 2027-01-13 >/dev/null
 expect "metrics CLI: extend inherits thresholds" "thresholds 1 of 1 ✓" mq check mt/P-3 "engine again" --metric cpu=91
 expect "metrics CLI: --threshold without --extend — refused" "only with --extend" mq pilot-close mt/P-3 --accept --why "ok" --threshold "x=1"
 # for the page: open pilots with a future check and an overdue one; remaining on the pilot's stage; P-4 also has thresholds with metrics (window display)
@@ -3461,7 +3461,7 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     pcurl() { curl -s -H "x-service-key: $PKEY" -H "x-acting-user-id: $1" -H 'content-type: application/json' "${@:2}"; }
     p1 init ps "Server" --shared >/dev/null; p1 track A "Track" --plan ps >/dev/null; p1 add a A "stage" 1 --plan ps >/dev/null; p3 plans >/dev/null
     expect "remote: pilot — a non-owner opens it"  "recorded [server]: ps/P-1 → ps/a" p2 pilot ps/a "server pilot" "${PF[@]}" --next "2099-12-11 10:00"
-    expect "remote: check — anyone who sees it"    "recorded [server]: ps/P-1 check" p3 check ps/P-1 "checked by Eve" --next 2026-12-12
+    expect "remote: check — anyone who sees it"    "recorded [server]: ps/P-1 check" p3 check ps/P-1 "checked by Eve" --next 2027-01-12
     rcof_p() { local want="$1" name="$2"; shift 2; local out rc; out="$("$@" 2>&1)"; rc=$?; [ "$rc" = "$want" ] && ok "$name" || bad "$name — exit $rc (wanted $want): $out"; }
     rcof_p 3 "remote: pilot-close by another — no rights (exit 3)" p3 pilot-close ps/P-1 --rollback --why "not mine"
     expect "remote: pilot-close by the opener"     "recorded [server]: ps/P-1 extended → ps/P-2" p2 pilot-close ps/P-1 --extend "second server one"
@@ -3469,29 +3469,29 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     expect "remote: pilot show"                    "checked by Eve" p1 show ps/P-1
     expect "remote: pilots --all"                  "ps/P-2           accepted" p1 pilots --all --plan ps
     p1 add b A "coverage stage" 1 --plan ps >/dev/null
-    expect "remote coverage: pilot --target/--unit" "recorded [server]: ps/P-3 → ps/b" p2 pilot ps/b "server coverage" "${PF[@]}" --next 2026-12-11 --target 538 --unit "hosts"
+    expect "remote coverage: pilot --target/--unit" "recorded [server]: ps/P-3 → ps/b" p2 pilot ps/b "server coverage" "${PF[@]}" --next 2027-01-11 --target 538 --unit "hosts"
     expect "remote coverage: check covered k"      "coverage 537/538 hosts, 99.8 %" p3 check ps/P-3 "second pass" --covered 537
     expect "remote coverage: check covered k/n"    "coverage 1638/1699 hosts, 96.4 %" p3 check ps/P-3 "all hosts" --covered 1638/1699
     expect "remote coverage: pilot show"           "coverage: 1638 of 1699 hosts · 96.4 %" p1 show ps/P-3
     expect "REST coverage: target and coverage"    '"target":1699,"unit":"hosts","coverage":{"covered":1638,"total":1699,"unit":"hosts","pct":96.4' pcurl 51 "$PU/api/plans/ps/pilots/P-3"
     expect "REST coverage: covered > total — 422"  "422" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"text":"too many","covered":540,"total":538}' "$PU/api/plans/ps/pilots/P-3/check"
     expect "REST coverage: non-integer covered — 400" "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"text":"fraction","covered":1.5}' "$PU/api/plans/ps/pilots/P-3/check"
-    expect "remote coverage: extend"               "ps/P-3 extended → ps/P-4" p2 pilot-close ps/P-3 --extend "second coverage wave" --next 2026-12-12
+    expect "remote coverage: extend"               "ps/P-3 extended → ps/P-4" p2 pilot-close ps/P-3 --extend "second coverage wave" --next 2027-01-12
     expect "remote coverage: extend inherits the target" "coverage 1/1699 hosts, 0.1 %" p3 check ps/P-4 "inheritance" --covered 1
-    expect "remote metrics: pilot --threshold"     "thresholds 2" p2 pilot ps/b "server thresholds" "${PF[@]}" --next 2026-12-11 --threshold "errors=0" --threshold "latency_s<=60"
+    expect "remote metrics: pilot --threshold"     "thresholds 2" p2 pilot ps/b "server thresholds" "${PF[@]}" --next 2027-01-11 --threshold "errors=0" --threshold "latency_s<=60"
     expect "remote metrics: check --metric, thresholds" "thresholds 0 of 2 ✓" p3 check ps/P-5 "many errors" --metric errors=2 --metric latency_s=70
     expect "remote metrics: pilot show"            "threshold latency_s <= 60 → 70 ✗" p1 show ps/P-5
     expect "REST metrics: thresholds in the pilot view" '"thresholds":[{"metric":"errors","op":"=","value":0}' pcurl 51 "$PU/api/plans/ps/pilots/P-5"
     expect "REST metrics: bad metric name — 400"   "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"text":"x","metrics":[{"name":"m n","value":1}]}' "$PU/api/plans/ps/pilots/P-5/check"
     expect "REST metrics: metric with a string — 400" "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"text":"x","metrics":[{"name":"m","value":"1"}]}' "$PU/api/plans/ps/pilots/P-5/check"
-    expect "REST metrics: threshold with a string value — 400" "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2026-12-11","criterion":"c","thresholds":[{"metric":"m","op":"=","value":"1"}]}' "$PU/api/plans/ps/items/b/pilots"
-    p2 pilot-close ps/P-5 --extend "second server wave" --next 2026-12-12 >/dev/null
+    expect "REST metrics: threshold with a string value — 400" "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2027-01-11","criterion":"c","thresholds":[{"metric":"m","op":"=","value":"1"}]}' "$PU/api/plans/ps/items/b/pilots"
+    p2 pilot-close ps/P-5 --extend "second server wave" --next 2027-01-12 >/dev/null
     expect "remote metrics: extend inherits thresholds" "thresholds 1 of 2 ✓" p3 check ps/P-6 "no errors" --metric errors=0
     # status operations (20.11) through the service: pause is a check right, amend is an outcome right, body whitelist
     expect "remote ops: pause — anyone who sees it"   "recorded [server]: ps/P-6 paused: waiting for the window" p3 pilot-pause ps/P-6 --why "waiting for the window"
     expect "remote ops: amend by another — no rights" "no rights: amending the pilot" p3 pilot-amend ps/P-6 --where "host-9" --why "I want to"
     expect "remote ops: amend by the opener"          "ps/P-6 amended · where: host-9" p2 pilot-amend ps/P-6 --where "host-9" --why "clarified"
-    expect "remote ops: resume — resumed"             "ps/P-6 resumed · next: 13.12" p2 pilot-resume ps/P-6 --next 2026-12-13 --why "window"
+    expect "remote ops: resume — resumed"             "ps/P-6 resumed · next: 13.01" p2 pilot-resume ps/P-6 --next 2027-01-13 --why "window"
     expect "REST ops: pause without why — 400"        "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{}' "$PU/api/plans/ps/pilots/P-6/pause"
     expect "REST ops: resume without next — 400"      "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"why":"ok"}' "$PU/api/plans/ps/pilots/P-6/resume"
     expect "REST ops: extra field — 400"              "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"why":"x","junk":1}' "$PU/api/plans/ps/pilots/P-6/pause"
@@ -3513,10 +3513,10 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
         p1 init po "Pilots from the window (server)" --shared >/dev/null; p1 track A "Track" --plan po >/dev/null
         p1 add a A "stage a" 1 --plan po >/dev/null; p1 add b A "stage b" 1 --plan po >/dev/null
         p1 pilot po/a "overdue" --where "host-1" --criterion "0 errors" --next 2026-11-01 >/dev/null
-        p1 pilot po/b "to accept" --where "host-2" --criterion "0 errors" --next 2026-12-11 >/dev/null
+        p1 pilot po/b "to accept" --where "host-2" --criterion "0 errors" --next 2027-01-11 >/dev/null
         p1 pilot po/b "paused from cli" --where "host-3" --criterion "0 errors" --next 2026-11-02 >/dev/null
         p1 pilot-pause po/P-3 --why "waiting from cli" >/dev/null
-        p1 pilot po/b "with a threshold" --where "host-4" --criterion "0 errors" --next 2026-12-11 --target 7 --unit "servers" --threshold "errors=0" >/dev/null
+        p1 pilot po/b "with a threshold" --where "host-4" --criterion "0 errors" --next 2027-01-11 --target 7 --unit "servers" --threshold "errors=0" >/dev/null
         g3p=$(freeport); GATE_PORT="$g3p" GATE_UPSTREAM="$psport" PLAN_SERVICE_KEY="$PKEY" GATE_USER='{"id":"51","email":"own@x.ru","name":"Olga"}' node "$here/lib/gate.mjs" >/dev/null 2>&1 & g3pid=$!
         if ready "$g3p" "$g3pid" "gateway (pilot actions from the page)"; then
             browser "http://127.0.0.1:$g3p" pilotopsflow /pilots po/P-1 po/P-2 po/P-3 po/P-4
@@ -3524,7 +3524,7 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
             expect "pilot-ops page: pause from the window through the gateway — via ui, actor 51"   "pause/ui/51" psh sql --plan po "select ev || '/' || via || '/' || actor_user_id a from pilot_marks where ev = 'pause' and why like 'waiting for a window%'"
             expect "pilot-ops page: pause reason kept as written"                  "paused: waiting for a window <img src=x onerror=window.__xss=1>" psh show po/P-1
             expect "pilot-ops page: resume from the window — via ui, actor 51"     "resume/ui/51" psh sql --plan po "select ev || '/' || via || '/' || actor_user_id a from pilot_marks where ev = 'resume' and plan = 'po'"
-            expect "pilot-ops page: next check from the window"                    "25.12" psh show po/P-3
+            expect "pilot-ops page: next check from the window"                    "25.01" psh show po/P-3
             expect "pilot-ops page: amend from the window — via ui, actor 51"      "amend/ui/51" psh sql --plan po "select ev || '/' || via || '/' || actor_user_id a from pilot_marks where ev = 'amend' and plan = 'po'"
             expect "pilot-ops page: amended where from the window in the fields"   "where: host-4, host-5 <img src=x onerror=window.__xss=2>" psh show po/P-4
             expect "pilot-ops page: amendment in the show history"                 "narrowed the window" psh show po/P-4
@@ -3548,16 +3548,16 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     expect "REST rollout: null — remove the target (200)" "200" pcurl 51 -X PATCH -o /dev/null -w '%{http_code}' -d '{"rollout_target":null,"rollout_unit":null}' "$PU/api/plans/ps/items/a"
     # publish carries thresholds and metrics: a local plan with a threshold moves to the server whole
     p1 init mpub "Threshold publishing" >/dev/null; p1 track A "Track" --plan mpub >/dev/null; p1 add a A "stage" 1 --plan mpub >/dev/null
-    p1 pilot mpub/a "thresholds in publish" "${PF[@]}" --next 2026-12-11 --threshold "errors=0" >/dev/null
+    p1 pilot mpub/a "thresholds in publish" "${PF[@]}" --next 2027-01-11 --threshold "errors=0" >/dev/null
     p1 check mpub/P-1 "check before the move" --metric errors=2 >/dev/null
     p1 pilot-pause mpub/P-1 --why "window paused" >/dev/null # the pilot mark moves in publish too
     expect "metrics publish: verdict on the server" "verdict 0 of 1 ✓" sh -c "PLAN_DB='$PLOCAL_DB' PLAN_URL='$PU' PLAN_SERVICE_KEY='$PKEY' PLAN_REMOTE_ACTOR='{\"id\":\"51\",\"email\":\"own@x.ru\",\"name\":\"Olga\"}' '$P' publish mpub >/dev/null && PLAN_DB='$PLOCAL_DB' PLAN_URL='$PU' PLAN_SERVICE_KEY='$PKEY' PLAN_REMOTE_ACTOR='{\"id\":\"51\",\"email\":\"own@x.ru\",\"name\":\"Olga\"}' '$P' show mpub/P-1"
     expect "marks publish: pause carried over" "paused: window paused" p1 show mpub/P-1
-    expect "marks publish: resume on the server" "recorded [server]: mpub/P-1 resumed" p1 pilot-resume mpub/P-1 --next 2026-12-13 --why "the window opened"
+    expect "marks publish: resume on the server" "recorded [server]: mpub/P-1 resumed" p1 pilot-resume mpub/P-1 --next 2027-01-13 --why "the window opened"
     expect "REST: pilot list"                     '"kind":"pilots"' pcurl 51 "$PU/api/pilots?state=all"
     expect "REST: one pilot"                      '"id":"ps/P-1"' pcurl 51 "$PU/api/plans/ps/pilots/P-1"
-    expect "REST: pilot — extra field 400"        "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2026-12-11","criterion":"c","junk":1}' "$PU/api/plans/ps/items/a/pilots"
-    expect "REST: pilot — no criterion 400"       "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2026-12-11"}' "$PU/api/plans/ps/items/a/pilots"
+    expect "REST: pilot — extra field 400"        "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2027-01-11","criterion":"c","junk":1}' "$PU/api/plans/ps/items/a/pilots"
+    expect "REST: pilot — no criterion 400"       "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2027-01-11"}' "$PU/api/plans/ps/items/a/pilots"
     expect "REST: check — bad check 400"          "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"text":"x","next":"tomorrow"}' "$PU/api/plans/ps/pilots/P-1/check"
     expect "REST: close — bad outcome 400"        "400" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"outcome":"maybe","why":"x"}' "$PU/api/plans/ps/pilots/P-1/close"
     expect "REST: close of a closed one — 409"    "409" pcurl 51 -o /dev/null -w '%{http_code}' -d '{"outcome":"accept","why":"again"}' "$PU/api/plans/ps/pilots/P-1/close"
@@ -3568,7 +3568,7 @@ if ready "$psport" "$pspid" "shared service (pilots)"; then
     expect "shell /ui/pilots — polls all states" '"/api/pilots?state=all"' curl -s -H "x-service-key: $PKEY" "$PU/ui/pilots?state=closed"
     p1 init psp "Private" --shared >/dev/null; p1 track A "Track" --plan psp >/dev/null; p1 add a A "stage" 1 --plan psp >/dev/null
     dbx "$PSRV_DB" "update plans set visibility = 'private' where name = 'psp'"
-    expect "REST: pilot in a private plan to another — 404" "404" pcurl 53 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2026-12-11","criterion":"c"}' "$PU/api/plans/psp/items/a/pilots"
+    expect "REST: pilot in a private plan to another — 404" "404" pcurl 53 -o /dev/null -w '%{http_code}' -d '{"title":"x","where":"w","next":"2027-01-11","criterion":"c"}' "$PU/api/plans/psp/items/a/pilots"
     # the Goals window from the page (20.11, plan-outcomes group 3): goal write routes belong only to the shared service, so the full
     # flow goes through the gateway stub. The goal owner is Olga (51): a measurement as a number and a share, amending the measure (a harmful title as text),
     # pause/resume, reach/reopen, link/unlink a stage; Eve (53) only measures and links. Data in psrv.db,
@@ -3731,7 +3731,7 @@ css_bad=$(for f in "$root"/src/ui/*.js; do awk -v F="$(basename "$f")" '/_CSS *=
 # rollout target and waves (19.11): set --rollout/--unit, display and inheritance, another unit, removal, transfer
 RW="$(newdb rollout)"; rwq() { PLAN_DB="$RW" "$P" "$@"; }
 rwq init rw "Rollout" >/dev/null; rwq track A "Track" --plan rw >/dev/null; rwq add a A "stage a" 1 --plan rw >/dev/null; rwq add b A "stage b" 1 --plan rw >/dev/null
-RWPF=(--where "host-12, host-8" --next 2026-12-11)
+RWPF=(--where "host-12, host-8" --next 2027-01-11)
 expect "rollout: help — --rollout"                             "--rollout" "$P" help
 expect "rollout CLI: --unit without --rollout"                 "only together with --rollout" rwq set a --plan rw --unit "hosts"
 expect "rollout CLI: --rollout without --unit"                 "needs a unit" rwq set a --plan rw --rollout 1699
@@ -3743,17 +3743,17 @@ expect "rollout CLI: non-integer rollout"                      "an integer" rwq 
 expect "rollout CLI: pilot without --criterion — a stage without pilots" "no --criterion" rwq pilot rw/b "first" "${RWPF[@]}"
 rwq pilot rw/a "wave 1" "${RWPF[@]}" --criterion "0 errors" --target 538 --unit "hosts" >/dev/null
 rwq pilot rw/a "wave 2" "${RWPF[@]}" --target 318 --unit "hosts" >/dev/null
-rwq check rw/P-1 "done" --covered 538 --next 2026-12-11 >/dev/null
-rwq check rw/P-2 "part" --covered 318 --next 2026-12-11 >/dev/null
+rwq check rw/P-1 "done" --covered 538 --next 2027-01-11 >/dev/null
+rwq check rw/P-2 "part" --covered 318 --next 2027-01-11 >/dev/null
 rwq pilot-close rw/P-1 --accept --why "criterion met" >/dev/null
-rwq pilot-close rw/P-2 --extend "wave 2, continued" --next 2026-12-12 >/dev/null # P-3 — the same wave 2
+rwq pilot-close rw/P-2 --extend "wave 2, continued" --next 2027-01-12 >/dev/null # P-3 — the same wave 2
 expect "rollout CLI: show — sum and wave"                      "rollout 856 of 1,699 hosts · 50.4 % · wave 2 of 2" rwq show rw/a
 rwq pilot rw/a "wave 3" "${RWPF[@]}" --target 782 --unit "hosts" >/dev/null # P-4 — without a criterion
 expect "rollout CLI: pilot without --criterion inherits"       "criterion: 0 errors" rwq show rw/P-4
-rwq check rw/P-4 "done" --covered 782 --next 2026-12-11 >/dev/null
+rwq check rw/P-4 "done" --covered 782 --next 2027-01-11 >/dev/null
 expect "rollout CLI: sum of waves — 96.4 %"                    "rollout 1,638 of 1,699 hosts · 96.4 % · wave 3 of 3" rwq show rw/a
 rwq pilot rw/a "wave in servers" "${RWPF[@]}" --criterion "10 servers" --target 10 --unit "servers" >/dev/null # P-5
-rwq check rw/P-5 "servers" --covered 5 --next 2026-12-11 >/dev/null
+rwq check rw/P-5 "servers" --covered 5 --next 2027-01-11 >/dev/null
 expect "rollout CLI: another unit — named"                     "wave 4: another unit (servers)" rwq show rw/a
 expect "rollout CLI: a foreign unit is outside the sum"        "rollout 1,638 of 1,699 hosts · 96.4 % · wave 4 of 4" rwq show rw/a
 expect "rollout CLI: ls — stage rollout"                       "rollout 1,638 of 1,699" rwq ls --plan rw
@@ -3793,10 +3793,10 @@ pu2 add a A "stage a" 1 --plan pt >/dev/null; pu2 add b A "stage b" 1 --plan pt 
 pu2 pilot pt/a "overdue, open" --where "host-1" --criterion "0 errors" --next 2026-11-01 >/dev/null
 pu2 pilot pt/b "paused from cli" --where "host-3" --criterion "0 errors" --next 2026-11-02 >/dev/null
 pu2 pilot-pause pt/P-2 --why 'waiting from cli <img src=x onerror=window.__xss=1>' >/dev/null
-pu2 pilot pt/b "with a threshold" --where "host-4" --criterion "0 errors" --next 2026-12-11 --threshold "errors=0" >/dev/null
-pu2 pilot pt/b "to accept" --where "host-2" --criterion "0 errors" --next 2026-12-12 >/dev/null
+pu2 pilot pt/b "with a threshold" --where "host-4" --criterion "0 errors" --next 2027-01-11 --threshold "errors=0" >/dev/null
+pu2 pilot pt/b "to accept" --where "host-2" --criterion "0 errors" --next 2027-01-12 >/dev/null
 # 20.11 (plan-pilot-badge): stage b has a pilot taken off checks (waits for a decision): the Gantt badge takes the worst of the open ones, waiting for a decision beats a pause
-pu2 pilot pt/b "waits for a decision" --where "host-6" --criterion "0 errors" --next 2026-12-15 >/dev/null
+pu2 pilot pt/b "waits for a decision" --where "host-6" --criterion "0 errors" --next 2027-01-15 >/dev/null
 pu2 check pt/P-5 "decide" >/dev/null
 ptport=$(freeport); PLAN_DB="$PT" "$P" serve --port "$ptport" >/dev/null 2>"$T/ptserve.err" & ptpid=$!
 ptnport=$(freeport); PLAN_DB="$PT" "$P" serve --host 0.0.0.0 --port "$ptnport" >/dev/null 2>"$T/ptserve0.err" & ptnpid=$!
@@ -3898,8 +3898,8 @@ aq add h B "stage h" 1 --plan ag >/dev/null 2>&1
 expect "agent: --take does not touch the track" "agent: trk (assigned: track)" aq show ag/h
 expect "agent: now of another's — refused"   "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" now ag/b "finish the rollout"
 expect "agent: wait of another's — refused"  "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" wait ag/b --why "waiting for a window from the stand owner, answers by Friday"
-expect "agent: pilot of another's — refused" "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" pilot ag/b "pilot" --where "host-3" --next 2026-12-01 --criterion "0 errors"
-expect "agent: pilot of own"                 "ag/P-1" env PLAN_AGENT=foo "$P" --db "$AD" pilot ag/b "pilot" --where "host-3" --next 2026-12-01 --criterion "0 errors"
+expect "agent: pilot of another's — refused" "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" pilot ag/b "pilot" --where "host-3" --next 2027-01-01 --criterion "0 errors"
+expect "agent: pilot of own"                 "ag/P-1" env PLAN_AGENT=foo "$P" --db "$AD" pilot ag/b "pilot" --where "host-3" --next 2027-01-01 --criterion "0 errors"
 expect "agent: check of another's — refused" "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" check ag/P-1 "0 errors"
 expect "agent: pilot-close of another's — refused" "is a stage of agent foo" env PLAN_AGENT=bar "$P" --db "$AD" pilot-close ag/P-1 --rollback --why "rollback"
 expect "agent: check --take"                 "now agent bar" env PLAN_AGENT=bar "$P" --db "$AD" check ag/P-1 "0 errors" --take --why "foo left, bar watches the pilot"
@@ -4021,7 +4021,7 @@ node -e '
 const http = require("node:http"), fs = require("node:fs");
 const ok = "Bearer test-kaiten-token";
 const card = (id, name, col, type, url) => ({ id: Number(id), name, type: "card", url,
-    board: { name: "Board" }, column: { name: col, type }, users: [{ id: 5, name: "Bob" }], due_date: "2026-12-01", updated_at: "2026-11-20T10:00:00Z" });
+    board: { name: "Board" }, column: { name: col, type }, users: [{ id: 5, name: "Bob" }], due_date: "2027-01-01", updated_at: "2026-11-20T10:00:00Z" });
 // 73584003..05 — cards for the screens: a done card with a real kaiten.ru host and a harmful title (checked as text, not as an element)
 // and trap links in the snapshot url (javascript:, a foreign host) — the UI must not turn them into links
 const CARDS = { "73584001": card(73584001, "Card 73584001", "In progress", 2, "https://kaiten.test/card/73584001"),
@@ -4278,11 +4278,11 @@ env -u PLAN_KAITEN_URL -u PLAN_KAITEN_TOKEN PLAN_SERVICE_KEY="$KEY" PLAN_KAITEN_
 if ready "$WPORT" "$wpid" "serve --shared (Kaiten webhook)"; then
     WH="127.0.0.1:$WPORT"
     kn=$(wc -l < "$KLOG")
-    expect "webhook: right secret — a snapshot of a linked card" '"ok":true' curl -s "${J[@]}" -d '{"data":{"id":73584009,"name":"Name from the webhook","type":"card","url":"https://kaiten.test/card/73584009","board":{"name":"Board"},"column":{"name":"Done","type":3},"users":[{"id":5,"name":"Bob"}],"due_date":"2026-12-01","updated_at":"2026-11-24T10:00:00Z"}}' "$WH/api/hooks/kaiten/$HOOKSEC"
+    expect "webhook: right secret — a snapshot of a linked card" '"ok":true' curl -s "${J[@]}" -d '{"data":{"id":73584009,"name":"Name from the webhook","type":"card","url":"https://kaiten.test/card/73584009","board":{"name":"Board"},"column":{"name":"Done","type":3},"users":[{"id":5,"name":"Bob"}],"due_date":"2027-01-01","updated_at":"2026-11-24T10:00:00Z"}}' "$WH/api/hooks/kaiten/$HOOKSEC"
     expect "webhook: the snapshot is visible in the card" '"title":"Name from the webhook"' curl -s "${HOWN[@]}" "$WH/api/cards/73584009"
     expect "webhook: snapshot source — hook" '"via":"hook"' curl -s "${HOWN[@]}" "$WH/api/cards/73584009"
     snA="$(snapsn)"
-    curl -s "${J[@]}" -d '{"data":{"id":73584009,"name":"Name from the webhook","type":"card","url":"https://kaiten.test/card/73584009","board":{"name":"Board"},"column":{"name":"Done","type":3},"users":[{"id":5,"name":"Bob"}],"due_date":"2026-12-01","updated_at":"2026-11-24T10:00:00Z"}}' "$WH/api/hooks/kaiten/$HOOKSEC" >/dev/null
+    curl -s "${J[@]}" -d '{"data":{"id":73584009,"name":"Name from the webhook","type":"card","url":"https://kaiten.test/card/73584009","board":{"name":"Board"},"column":{"name":"Done","type":3},"users":[{"id":5,"name":"Bob"}],"due_date":"2027-01-01","updated_at":"2026-11-24T10:00:00Z"}}' "$WH/api/hooks/kaiten/$HOOKSEC" >/dev/null
     [ "$(snapsn)" = "$snA" ] && ok "webhook: no field change — no new snapshot row" || bad "webhook: snapshots became $(snapsn), were $snA"
     expect "webhook: card not in a plan — 200, skipped" '"ok":true' curl -s "${J[@]}" -d '{"id":73584099,"name":"Not in a plan","type":"card","column":{"name":"Queue","type":1}}' "$WH/api/hooks/kaiten/$HOOKSEC"
     expect "webhook: the skipped card is not created" "404" st "${HOWN[@]}" "$WH/api/cards/73584099"

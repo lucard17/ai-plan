@@ -719,7 +719,7 @@ try {
         await go(`${path}#${key}`);
         const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
             const it = w.items.find((i) => i.key === ${JSON.stringify(key)}), lt = w.items.find((i) => i.key === ${JSON.stringify(late)});
-            return { by: it?.promise?.by, hours: it?.promise?.hours, pl: lt?.promiseLate, plan: w.promise?.by, open: w.hours?.open, all: w.hours?.all }; })()`);
+            return { by: it?.promise?.by, hours: it?.promise?.hours, pl: lt?.promiseLate, plan: w.promise?.by, open: w.hours?.open, all: w.hours?.all, keys: w.items.map((i) => i.key + ':' + i.status + ':' + (i.promise ? 'P' : '-')).join(',') }; })()`);
         const line = await evalJs("document.querySelector('.side.open dd.promise')?.textContent ?? ''");
         line.includes("promised ") && line.includes(v.by ?? "@@") && line.includes(`${v.hours} h`) && !line.includes(" — ")
             ? ok(`promises: the panel line — "${line}"`) : bad(`promises: the panel line — "${line}", the view ${JSON.stringify(v)}`);
@@ -1899,8 +1899,8 @@ try {
         pz.text.startsWith("waiting for a window <img src=x onerror=window.__xss=1>") && !pz.late && !pz.label && !pz.img && pz.xss === null ? ok("pilot-ops page: (shell) pause in the card — the \"paused\" badge and the reason <why>, overdue and \"next check\" hidden, harmful markup not in the DOM and did not run") : bad(`pilot-ops page: (shell) pause in the card — ${JSON.stringify(pz)}`);
         pz.title.includes("is not counted") ? ok("pilot-ops page: (shell) the pause tooltip — the previous check date is not counted") : bad(`pilot-ops page: (shell) pause tooltip — "${pz.title}"`);
         // resume from the window (a pilot paused from the cli): the pause is lifted, the date from the form is the next check
-        await evalJs(`(() => { const d = ${card(pResume)}.querySelector('details[data-op=resume]'); d.open = true; const i = d.querySelector('input[data-pk$=":rnext"]'); i.value = '2026-12-25'; i.dispatchEvent(new Event('input')); d.querySelector('button[data-act=resume]').click(); })()`);
-        (await until(`!!${card(pResume)} && !${card(pResume)}.classList.contains('paused') && ${card(pResume)}.textContent.includes('25.12') && !${card(pResume)}.querySelector('.paused')`, 8000)) ? ok(`pilot-ops page: (shell) resume from the window — ${pResume}: the pause is lifted, next on 25.12`) : bad(`pilot-ops page: (shell) ${pResume} did not resume — ${await errOf(pResume)}`);
+        await evalJs(`(() => { const d = ${card(pResume)}.querySelector('details[data-op=resume]'); d.open = true; const i = d.querySelector('input[data-pk$=":rnext"]'); i.value = '2027-01-25'; i.dispatchEvent(new Event('input')); d.querySelector('button[data-act=resume]').click(); })()`);
+        (await until(`!!${card(pResume)} && !${card(pResume)}.classList.contains('paused') && ${card(pResume)}.textContent.includes('25.01') && !${card(pResume)}.querySelector('.paused')`, 8000)) ? ok(`pilot-ops page: (shell) resume from the window — ${pResume}: the pause is lifted, next on 25.01`) : bad(`pilot-ops page: (shell) ${pResume} did not resume — ${await errOf(pResume)}`);
         // an edit of "where" from the window: the harmful value is text in the card's history ("amend <date> (<who>): …")
         await evalJs(`(() => { const c = ${card(pAmend)}; const d = c.querySelector('details[data-op=amend]'); d.open = true;
             const w = d.querySelector('input[data-pk$=":awhere"]'); w.value = 'host-4, host-5 <img src=x onerror=window.__xss=2>'; w.dispatchEvent(new Event('input'));
@@ -1911,10 +1911,10 @@ try {
         // a check from the window: result, coverage k/n, metrics one per line, the next date; coverage, the threshold verdict and the date are in the card
         await evalJs(`(() => { const c = ${card(pAmend)}; const d = c.querySelector('details[data-op=check]'); d.open = true;
             d.querySelector('textarea[data-pk$=":ctext"]').value = 'check from the window'; d.querySelector('textarea[data-pk$=":ctext"]').dispatchEvent(new Event('input'));
-            d.querySelector('input[data-pk$=":ccov"]').value = '5/7'; d.querySelector('textarea[data-pk$=":cmet"]').value = 'errors=0\\ndelay=12.5'; d.querySelector('input[data-pk$=":cnext"]').value = '2026-12-20';
+            d.querySelector('input[data-pk$=":ccov"]').value = '5/7'; d.querySelector('textarea[data-pk$=":cmet"]').value = 'errors=0\\ndelay=12.5'; d.querySelector('input[data-pk$=":cnext"]').value = '2027-01-20';
             d.querySelector('button[data-act=check]').click(); })()`);
         (await until(`${card(pAmend)}?.textContent.includes('5 of 7') && ${card(pAmend)}?.textContent.includes('errors = 0 → 0 ✓') && ${card(pAmend)}?.textContent.includes('thresholds 1 of 1 ✓')`, 8000)) ? ok("pilot-ops page: (shell) a check from the window — coverage 5 of 7, thresholds 1 of 1 ✓ with the metric comparison, \"check from the window\" in the history") : bad(`pilot-ops page: (shell) check of ${pAmend} — ${await evalJs(`${card(pAmend)}?.textContent.slice(0, 300) ?? ''`)} / ${await errOf(pAmend)}`);
-        (await until(`${card(pAmend)}?.textContent.includes('20.12')`, 5000)) ? ok("pilot-ops page: (shell) the next check date from the check form is in the card") : bad(`pilot-ops page: (shell) date after the check — ${await errOf(pAmend)}`);
+        (await until(`${card(pAmend)}?.textContent.includes('20.01')`, 5000)) ? ok("pilot-ops page: (shell) the next check date from the check form is in the card") : bad(`pilot-ops page: (shell) date after the check — ${await errOf(pAmend)}`);
         // accept from the window, then reopen: the outcome, "reopened → P-m" with a link to the continuation and following it
         await evalJs(`(() => { const d = ${card(pAccept)}.querySelector('details[data-op=close]'); d.open = true; const i = d.querySelector('input[data-pk$=":cawhy"]'); i.value = 'accepted from the window'; i.dispatchEvent(new Event('input')); d.querySelector('button[data-act=accept]').click(); })()`);
         (await until(`!${card(pAccept)}`, 8000)) ? ok(`pilot-ops page: (shell) accept from the window — ${pAccept} left the "Open" tab`) : bad(`pilot-ops page: (shell) ${pAccept} was not accepted — ${await errOf(pAccept)}`);
