@@ -24,6 +24,10 @@
 //   node browser.mjs <base> done <path>                    Done: log entries are folded; "+N log entries" unfolds N rows and folds back; "log entries unfolded";
 //                                                                the "via" filter is in the address
 //   node browser.mjs <base> areas <path> <area> <plan>  Areas: the plan is in its area's group, the rest in "other"; the area line in the "⋯" menu
+//   node browser.mjs <base> promises <path> <plain key> <late key>  promises (009) on the page: the stage panel's "promised … · N h"
+//                                                                line (the late part — red), the tick at the promised moment on the
+//                                                                Gantt row, the plan promise and the effort sums in the header, the
+//                                                                plan-level row on /hanging (the plan title — a link to the plan page)
 //   node browser.mjs <base> md <path#key> <key without diagrams>  markdown description: heading, table, code; XSS does not pass; repo!N is a link,
 //                                                                inside `code` it is not; mermaid → svg, a broken diagram → source; without diagrams mermaid is not
 //                                                                loaded; reopening and switching the stage during loading make no duplicates
@@ -707,6 +711,39 @@ try {
             const mine = [...new Set(v.items.filter((i) => i.who && i.start).map((i) => v.people.find((p) => p.key === i.who)?.name))];
             return { rows: [...document.querySelectorAll('.loadp .lrow .t')].map((x) => x.textContent), mine, outsiderLoaded: v.people.some((p) => p.name === ${JSON.stringify(outsider)} && v.loadAll?.[p.key]) }; })()`);
         lw?.outsiderLoaded && lw.rows.length === lw.mine.length && lw.rows.every((n) => lw.mine.includes(n)) ? ok("load: a plan's load lists only its own people") : bad(`load people: ${JSON.stringify(lw)}`);
+    } else if (mode === "promises") {
+        // promises (009) on the page: the stage panel's "promised … · N h" line (the late part — red), the thin tick at the
+        // promised moment on the Gantt row, the plan promise and the effort sums in the header, the plan-level row on /hanging.
+        // args: path, a stage with a plain promise, a stage whose promise is late (passed or the forecast is later than it)
+        const [path, key, late] = args, plan = path.split("/")[2];
+        await go(`${path}#${key}`);
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
+            const it = w.items.find((i) => i.key === ${JSON.stringify(key)}), lt = w.items.find((i) => i.key === ${JSON.stringify(late)});
+            return { by: it?.promise?.by, hours: it?.promise?.hours, pl: lt?.promiseLate, plan: w.promise?.by, open: w.hours?.open, all: w.hours?.all }; })()`);
+        const line = await evalJs("document.querySelector('.side.open dd.promise')?.textContent ?? ''");
+        line.includes("promised ") && line.includes(v.by ?? "@@") && line.includes(`${v.hours} h`) && !line.includes(" — ")
+            ? ok(`promises: the panel line — "${line}"`) : bad(`promises: the panel line — "${line}", the view ${JSON.stringify(v)}`);
+        const chips = await evalJs("[...document.querySelectorAll('.pg .top .promise')].map((x) => x.textContent)");
+        chips.some((c) => c.includes(v.plan ?? "@@")) && chips.includes(`effort: ${v.open} h open of ${v.all} h`)
+            ? ok(`promises: the header — ${chips.join(" / ")}`) : bad(`promises: the header — ${JSON.stringify(chips)}, the view ${JSON.stringify(v)}`);
+        const ticks = await evalJs("[...document.querySelectorAll('line.pmk')].map((t) => [t.parentElement.dataset.key, t.querySelector('title')?.textContent ?? '', t.classList.contains('late')])");
+        ticks.some(([k, txt, lt]) => k === key && txt.startsWith("promised ") && !lt)
+            ? ok(`promises: the tick on the row of ${key} — ${ticks.find(([k]) => k === key)?.[1]}`) : bad(`promises: no plain tick of ${key} — ${JSON.stringify(ticks)}`);
+        await go(`${path}#${late}`);
+        const line2 = await evalJs("document.querySelector('.side.open dd.promise')?.textContent ?? ''");
+        const want = v.pl === "forecast" ? " — forecast later" : " — passed";
+        line2.includes(want) && await evalJs("!!document.querySelector('.side.open dd.promise .late')")
+            ? ok(`promises: the late line — "${line2}"`) : bad(`promises: the late line — "${line2}", wanted "${want}"`);
+        const ticks2 = await evalJs("[...document.querySelectorAll('line.pmk')].map((t) => [t.parentElement.dataset.key, t.classList.contains('late')])");
+        ticks2.some(([k, lt]) => k === late && lt) ? ok(`promises: the tick of ${late} is red`) : bad(`promises: the tick of ${late} is not red — ${JSON.stringify(ticks2)}`);
+        await go("/hanging");
+        const hang = await evalJs(`(() => { const tr = [...document.querySelectorAll('.hang table tr')].find((t) => t.querySelector('.why')?.textContent.startsWith('plan '));
+            if (!tr) return null; const a = tr.querySelector('td b a');
+            return { href: a?.getAttribute('href') ?? '', txt: a?.textContent ?? '', why: tr.querySelector('.why')?.textContent,
+                links: [...tr.querySelectorAll('a')].map((x) => x.getAttribute('href')) }; })()`);
+        hang && hang.href.endsWith(`/p/${plan}`) && hang.txt && hang.why.startsWith("plan ") && hang.links.every((l) => l?.endsWith(`/p/${plan}`))
+            ? ok(`promises: the plan-level row on /hanging — ${hang.href}, "${hang.why}"`) : bad(`promises: no plan-level row on /hanging — ${JSON.stringify(hang)}`);
+        if (errors.length) bad(`promises: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "areas") {
         const [path, area, plan] = args;
         await go(path); await evalJs("localStorage.setItem('tools.plan.sec', '\"areas\"'); localStorage.setItem('tools.plan.secOpen', 'true')"); await go(path);

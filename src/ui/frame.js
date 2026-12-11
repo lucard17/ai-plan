@@ -7,6 +7,9 @@
 //   title, today: "YYYY-MM-DD",
 //   milestone?: { key, title, end, baseEnd },                    aiplan milestone: the forecast and the baseline of its end
 //   goal?: — the same, the old name of milestone (the view carries both fields with one value)
+//   promise?: { hours, due, due_tz, by: "dd.mm HH:MM zone" }     the plan's own promise (009); a stage carries the same field plus
+//                                                              promiseLate?: "forecast"|"passed" — the promise against the forecast
+//   hours?: { open, all }                                       the sums of the stage hours in hours (009): open — the not-done stages
 //   tracks: [{ key, title, color }],
 //   items:  [{ key, track, title, status, start, end, baseStart?, baseEnd?, waits?: [key…], critical?, slack?,
 //              who?, waitingExternal?, days? (forecast effort, working days), est? (original estimate; null — no estimate, the measure is the actual), shift?, waitingOwner?, why?, mr?: ["repo!N"…], effect?, note? (stage description), events?: [{ at, ev, mr?, why?, effect?, days?, actor, via }] }],
@@ -104,6 +107,16 @@ const pilotOp = (op) => (op === "<=" ? "≤" : op === ">=" ? "≥" : op);
 // "now" and local times in the plan time zone (PLAN_TZ, set by the server in the page boot script)
 const tzLocal = (t) => new Date(t).toLocaleString("sv-SE", { timeZone: typeof PLAN_TZ === "string" ? PLAN_TZ : "UTC", hourCycle: "h23" });
 const mskNow = () => tzLocal(Date.now()).slice(0, 16);
+// promises (009): the promise line — "promised <by> · N h", only the parts the promise has; late — "forecast" (the forecast end is
+// later than the promised day) or "passed" (the promise has passed): the same line in red with " — forecast later" / " — passed".
+// Nodes for h() (text nodes and one span.late); null when the promise has neither part
+const promiseLine = (pr, late) => {
+    const out = [];
+    if (pr?.by) out.push(T("promised "), pr.by);
+    if (pr?.hours != null) { if (out.length) out.push(" · "); out.push(`${pr.hours}${T(" h")}`); }
+    if (out.length && late) out.push(h("span", { class: "late" }, late === "forecast" ? T(" — forecast later") : T(" — passed")));
+    return out.length ? out : null;
+};
 // pilot pause: on pause, overdue and "waits for a decision" are not counted (on pause next is kept, pilotStatus does not
 // look at it), views show "paused: <why>" instead, as text and with the class paused
 const pilotPausedText = (p) => (p.paused ? `${T("paused: ")}${p.paused.why ?? T("no reason")}` : null);

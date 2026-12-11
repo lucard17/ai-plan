@@ -37,6 +37,8 @@ const PANEL_CSS = `
 .pg .side .gonote{color:color-mix(in oklab, #fbbf24 70%, var(--text));font-size:12.5px;margin:6px 0;padding:4px 8px;border:1px solid #fbbf2455;border-radius:6px}
 /* slicing: the line "slicing: waits …" with links to inputs that end after the stage */
 .pg .side .cut{margin:10px 0;font-size:13px;line-height:1.4} .pg .side .cut .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
+/* promises (009): the "promised … · N h" line of the stage panel; red — the forecast is later or the promise has passed */
+.pg .side dd.promise .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
 .pg .side .flow{margin:10px 0} .pg .side .flow .fh{color:var(--muted);margin-bottom:4px}
 /* the row: the title on the first line (next to the state dot), the id on the second under it, the dates and status — on the third */
 .pg .side .fr{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:6px;align-items:baseline;padding:3px 6px;margin:0 -6px;border-radius:6px;color:var(--text);text-decoration:none}
@@ -575,12 +577,15 @@ function fillPanel(side, i, c) {
             h("div", { class: "stline", style: `color:${stLine[1]}`, title: i.why ?? stLine[0] }, `${st.mark} ${stLine[0]} · ${i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`}${i.why && (i.waitingOwner || i.waitingExternal) ? ` · ${i.why}` : ""}`)),
         c.notice ? h("div", { class: "gonote" }, c.notice) : null,
         i.note ? mdNode(i.note, view, c) : h("div", { class: "desc miss" }, T("no context: what this is, why, when it is done — only the session that runs the stage knows")));
+    const prLine = i.promise ? promiseLine(i.promise, i.promiseLate) : null; // promises (009): the "promised … · N h" line, null without one
     const dl = h("dl", {},
         h("dt", {}, T("status")), h("dd", {}, i.waitingOwner ? [T("waits for a decision — "), mdInline(i.why, view, c)] : i.waitingExternal ? [T("waits for something external — "), mdInline(i.why, view, c)] : st.label),
         h("dt", {}, T("assignee")), h("dd", {}, (i.who && people.get(i.who)?.name) ?? i.who ?? "—"),
         ...(i.agent ? [h("dt", {}, T("agent")), h("dd", { class: "agent" }, agentText(i.agent))] : []),
         ...(i.plan ? [h("dt", {}, T("plan")), h("dd", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(i.plan)}` }, view.groups?.find((g) => g.key === i.plan)?.title ?? i.plan))] : []),
         h("dt", {}, T("forecast")), h("dd", {}, i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`),
+        // promises (009): the "promised … · N h" line — only the parts the promise has; red when the forecast is later or it has passed
+        ...(prLine ? [h("dt", {}, T("promise")), h("dd", { class: "promise" }, ...prLine)] : []),
         ...(i.parked ? [h("dt", {}, T("parked")), h("dd", {}, parkWho(view, i))] : []),
         h("dt", {}, T("effort")), h("dd", {}, effort(i) ?? "—"),
         // no baseline — for a stage without an estimate (the measure is the fact), created after the baseline, or unplanned

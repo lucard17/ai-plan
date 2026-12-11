@@ -14,6 +14,8 @@ const LISTS_CSS = `
 .pg .hang td.p .cp{margin:4px 4px 0 0;padding:0 5px} .pg .hang td .kid .cp{margin:0 0 0 6px;padding:0 5px}
 .pg .hang h3{scroll-margin-top:8px} .pg .hang .nw{color:color-mix(in oklab, #a5f3fc 70%, var(--text));font-size:12.5px;margin-top:3px}
 .pg .hang tr.pl .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600} .pg .nw .late,.pg .nwc .late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600} .pg .hang tr.pl .wt{color:var(--warn);font-weight:600}
+/* promises (009): an open question past its due — the red late color on its "decide by … — overdue" why */
+.pg .hang .why.late{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600}
 
 .pg .top .per{display:flex;gap:6px}
 .pg .done tr.st td{color:var(--muted)} .pg .done .stt{font-style:italic} .pg .done tr.sub td{border-top:1px dashed var(--line);font-size:13px;padding:5px 10px}
@@ -138,18 +140,24 @@ export function renderHanging(container, view, state = {}) {
             box.append(tb);
             continue;
         }
-        for (const r of own) { const id = r.key ? `${r.plan}/${r.key}` : r.question, href = r.key ? `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` : qhref(r.question);
+        for (const r of own) {
+            // promises (009): a plan-level row (planLevel, key null) is the plan itself — the title links to the plan page,
+            // no stage or question link (a question row carries question, a stage row its key — the three are told apart);
+            // an open question past its due (overdue) — its why in the red late color
+            const isPlan = !r.key && r.planLevel;
+            const id = r.key ? `${r.plan}/${r.key}` : isPlan ? r.plan : r.question;
+            const href = r.key ? `${B(view)}/p/${encodeURIComponent(r.plan)}#${encodeURIComponent(r.key)}` : isPlan ? `${B(view)}/p/${encodeURIComponent(r.plan)}` : qhref(r.question);
           tb.append(h("tr", {},
-            // the stage (question) title first, its id — a link to the Gantt (to the question) — with the copy buttons on the line below it
-            h("td", {}, h("b", {}, r.title),
-                h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle} — ${r.key ? T("open the stage") : T("open the question")}` }, id),
+            // the stage (question, plan) title first, its id — a link to the Gantt (to the question, to the plan) — with the copy buttons on the line below it
+            h("td", {}, isPlan ? h("b", {}, h("a", { href, title: `${r.planTitle} — ${T("open the plan")}` }, r.title)) : h("b", {}, r.title),
+                h("div", { class: "kid" }, ...(isPlan ? [] : [h("a", { href, title: `${r.planTitle} — ${r.key ? T("open the stage") : T("open the question")}` }, id)]),
                     copyBtn("⧉", id), copyBtn("🔗", `${shareBase(view)}${href.slice(B(view).length)}`, T("copy link"))),
-                r.why ? h("div", { class: "why" }, mdInline(r.why, view)) : null,
+                r.why ? h("div", { class: `why${r.overdue ? " late" : ""}` }, mdInline(r.why, view)) : null,
                 r.to?.length ? h("div", { class: "note" }, `${T("waits for: ")}${r.to.map(toLabel).join(", ")}`, ...(r.questions ?? []).flatMap((q) => [" · ", h("a", { href: qhref(q) }, q)])) : null,
                 r.now ? h("div", { class: "nw" }, T("remaining: "), ...nowNodes(view, r.now, null, 220)) : null,
                 r.note ? h("div", { class: "note" }, mdInline(r.note, view, null, 220)) : null),
             whoTd(r),
-            h("td", { class: "d" }, r.since ? `${T("since ")}${fmtS(r.since)}` : "", h("br"), r.parked ? T("parked") : r.key ? `${T("forecast ")}${fmtS(r.end)}` : T("plan question")))); }
+            h("td", { class: "d" }, r.since ? `${T("since ")}${fmtS(r.since)}` : "", h("br"), r.parked ? T("parked") : isPlan ? T("plan promise") : r.key ? `${T("forecast ")}${fmtS(r.end)}` : T("plan question")))); }
         box.append(tb);
     }
     if (!rows.length) box.append(h("div", { class: "sub" }, T("nothing is hanging")));
