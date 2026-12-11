@@ -6037,13 +6037,14 @@ export function renderPage(v, opts = {}) {
 const PLAN_VENDOR = ${jsonForScript(vendorUrl ? { base: vendorUrl, mermaid: VENDOR.mermaid } : null)};
 const PLAN_NONCE = document.currentScript?.nonce ?? "";
 let PLAN_WRITE = null, PLAN_READ = null, PLAN_GET = null;
+// reads revalidate (cache: "no-cache"): the service answers an unchanged view with 304 by its ETag, the browser serves the body it has
 const planPost = async (url, headers, body) => { const r = await fetch(url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store", credentials: "same-origin" });
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };
 // PLAN_READ(plan): the plan view for the stage panel in the "Questions"/"Pilots" windows (a click on a stage link stays in the window):
 // in the shell, GET /api/plans/<plan> with a Bearer from the parent, 401 handled like the view poll (drop the token and request a new one);
 // in local serve, GET /api/p/<plan>; in the build file null (the panel opens as a link to the Gantt). PLAN_GET(path): the same read of another
 // /api/… address (a board card for the "Boards" panel): in the shell with the Bearer, in local serve as is, in the build file null
-const planGet = async (url, headers) => { const r = await fetch(url, { headers, cache: "no-store" });
+const planGet = async (url, headers) => { const r = await fetch(url, { headers, cache: "no-cache" });
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };`;
     // live updates and drawing are live() from ui/frame.js; here only where to get the view from
     const boot = opts.shell
@@ -6052,12 +6053,12 @@ if (PLAN_VENDOR) PLAN_VENDOR.base = base + "/ui/vendor";
 // soft navigation (ui/shell.js): route → view by the ui/route.mjs table; the same document, the token already received
 connectShell(base + "/ui", { vocab: ${jsonForScript(FEED_VOCAB)}, open: (r) => { viewUrl = r.live; document.title = r.title; pull.reset(); } });
 const pull = live(document.getElementById("g"), { base: base + "/ui", fetchText: async () => { if (!token) return null;
-  const r = await fetch(base + viewUrl, { headers: { authorization: "Bearer " + token }, cache: "no-store" });
+  const r = await fetch(base + viewUrl, { headers: { authorization: "Bearer " + token }, cache: "no-cache" });
   if (r.status === 401) { token = null; parent.postMessage({ type: "tool-token-request" }, location.origin); return null; } return r.ok ? r.text() : { failed: r.status }; } });
 addEventListener("message", (e) => { if (e.origin !== location.origin || e.source !== parent || e.data?.type !== "tool-token") return; token = e.data.token; pull(); });
 PLAN_WRITE = async (path, body) => { if (!token) throw new Error("not signed in — refresh the page"); return planPost(base + path, { authorization: "Bearer " + token }, body); };
 PLAN_GET = async (path) => { if (!token) throw new Error("not signed in — refresh the page");
-  const r = await fetch(base + path, { headers: { authorization: "Bearer " + token }, cache: "no-store" });
+  const r = await fetch(base + path, { headers: { authorization: "Bearer " + token }, cache: "no-cache" });
   if (r.status === 401) { token = null; parent.postMessage({ type: "tool-token-request" }, location.origin); throw new Error("not signed in — refresh the page"); }
   const t = await r.text(); let v = null; try { v = t ? JSON.parse(t) : null; } catch {} if (!r.ok) throw new Error(v?.error?.message ?? ("HTTP " + r.status)); return v; };
 PLAN_READ = (plan) => PLAN_GET("/api/plans/" + encodeURIComponent(plan));
@@ -6065,7 +6066,7 @@ parent.postMessage({ type: "tool-token-request" }, location.origin);`
         : liveUrl
         ? `${opts.write ? `PLAN_WRITE = (path, body) => planPost(path, { "x-plan-write": ${jsonForScript(String(opts.write))} }, body);
 ` : ""}PLAN_READ = (plan) => planGet("/api/p/" + encodeURIComponent(plan)); PLAN_GET = (path) => planGet(path);
-live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-store" }); return r.ok ? r.text() : null; } });`
+live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-cache" }); return r.ok ? r.text() : null; } });`
         : `renderGantt(document.getElementById("g"), ${jsonForScript(v)});`;
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${standalone ? `<meta http-equiv="Content-Security-Policy" content="${cspOf(nonce, { meta: true })}">\n` : ""}<title>${escapeHtml(v.title)}</title><style>:root{color-scheme:dark} html,body{margin:0;height:100%;overflow:hidden;background:#0b1220}</style></head>

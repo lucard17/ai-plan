@@ -4070,6 +4070,25 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const base = `http://127.0.0.1:${hs.address().port}`;
     const call = (method, path, id, body) => fetch(`${base}${path}`, { method, redirect: "manual", headers: { "x-service-key": SK, ...(id ? { "x-acting-user-id": id } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
     try {
+        // a GET view: an ETag and "private, no-cache" (the page revalidates every poll), 304 without a body when it did not change,
+        // gzip when accepted; a write changes the view and so the ETag
+        const gv = (h = {}) => fetch(`${base}/api/plans/src`, { headers: { "x-service-key": SK, "x-acting-user-id": "90", ...h } });
+        const v1 = await gv({ "accept-encoding": "identity" }), et = v1.headers.get("etag"), body1 = await v1.text();
+        assert.equal(v1.status, 200, "etag: the view is given");
+        assert.ok(/^W\/"[\w-]+"$/.test(et ?? ""), "etag: a weak ETag of the body");
+        assert.equal(v1.headers.get("cache-control"), "private, no-cache", "etag: the browser keeps it privately and revalidates");
+        const v2 = await gv({ "if-none-match": et, "accept-encoding": "identity" });
+        assert.equal(v2.status, 304, "etag: an unchanged view is 304");
+        assert.equal(await v2.text(), "", "etag: … without a body");
+        const vz = await gv({ "accept-encoding": "gzip" });
+        assert.equal(vz.headers.get("content-encoding"), "gzip", "gzip: a view over 1 KB is compressed when accepted");
+        assert.equal(await vz.text(), body1, "gzip: … and reads back the same");
+        assert.equal((await gv({ "if-none-match": "W/\"other\"", "accept-encoding": "identity" })).status, 200, "etag: another tag gets the body");
+        C.patchPlan(k, own, "src", { about: "changes the view" });
+        const v3 = await gv({ "if-none-match": et, "accept-encoding": "identity" });
+        assert.equal(v3.status, 200, "etag: after a write the old tag gets the new body");
+        assert.notEqual(v3.headers.get("etag"), et, "etag: … with a new tag");
+        assert.equal((await call("POST", "/api/plans/src/drafts/nope/share", "90", {})).headers.get("cache-control"), "no-store", "etag: not on writes");
         const sp = `/api/plans/src/drafts/${encodeURIComponent(d2)}/share`;
         assert.equal((await call("POST", sp, "91", {})).status, 404, "REST share: not the owner — 404");
         assert.equal((await call("POST", sp, "90", { days: 91 })).status, 400, "REST share: days 91 — 400");

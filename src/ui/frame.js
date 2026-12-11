@@ -737,7 +737,7 @@ function drawView(container, v, state) {
 // poll.reset() — a soft navigation (ui/shell.js): fetchText already looks at the new view; the screen's state — from scratch, an answer of the previous view
 // that arrives later is dropped, the new one is drawn at once (the selection does not wait); until the answer the screen shows the previous view, not emptiness
 // state keys that survive a view change: handlers on window are set once and take state by reference
-const STATE_HOOKS = ["popHooked", "historyHooked", "hooked"];
+const STATE_HOOKS = ["popHooked", "historyHooked", "hooked", "visHooked"];
 function live(container, { first, fetchText, base }) {
     const state = {};
     let last = first ? JSON.stringify(first) : "";
@@ -758,7 +758,9 @@ function live(container, { first, fetchText, base }) {
         last = t;
         draw(JSON.parse(t));
     };
-    setInterval(() => poll(), every);
+    // a hidden tab (another tab in front, a minimized window) does not poll; when it is shown again it polls at once
+    setInterval(() => { if (!document.hidden) poll(); }, every);
+    if (!state.visHooked) { state.visHooked = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); }); }
     // after a write from the page (an answer to a question) the screen refreshes at once, without waiting for the poll
     const refresh = () => poll();
     state.refresh = refresh;

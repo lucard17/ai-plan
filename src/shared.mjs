@@ -17,7 +17,8 @@
 // Kaiten (since 2026-11-24): the service has NO Kaiten key and does not call Kaiten; importing kaiten.mjs here is forbidden.
 // Snapshots come in the body (link, re-read by an agent) and by webhook; the back link is set by the assignee with their own key
 // and reported as an outcome. Input shapes are the strict schemas below; the webhook body is parsed by core.kaitenCardSnap.
-import { timingSafeEqual } from "node:crypto";
+import { timingSafeEqual, createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import * as core from "./core.mjs";
 import { shellRoute, planSegment, plansParam } from "./ui/route.mjs";
 
@@ -661,9 +662,28 @@ function params(path, raw) {
 // ── HTTP ──────────────────────────────────────────────────────────────────────────────────────────────────
 const STATUS = { bad_request: 400, forbidden: 403, not_found: 404, conflict: 409, invalid: 422 };
 const BODY_MAX = 1_048_576;
+// A successful GET is revalidated, not refetched: an ETag of the body, and "private, no-cache" instead of no-store, so the browser
+// asks with If-None-Match and an unchanged view costs a 304 without a body (the page polls every view every 10 s). The view is
+// still computed (from the view cache when the database did not change): this saves the transfer, not the work.
+// A body over GZIP_MIN is gzipped when the client accepts it (views are JSON, about 7 times smaller); the gateway passes both through.
+const GZIP_MIN = 1024;
 const send = (res, code, body, type = "application/json; charset=utf-8", extra = {}) => {
     if (res.headersSent) return;
-    res.writeHead(code, { ...core.API_HEADERS, "content-type": type, "cache-control": "no-store", ...extra });
+    const req = res.req, h = { ...core.API_HEADERS, "content-type": type, "cache-control": "no-store", ...extra };
+    if (req?.method === "GET" && code === 200 && body != null && !extra["cache-control"]) {
+        const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+        const etag = `W/"${createHash("sha1").update(buf).update(type).digest("base64url")}"`;
+        h["cache-control"] = "private, no-cache"; h.etag = etag;
+        if (String(req.headers["if-none-match"] ?? "").split(",").some((x) => x.trim() === etag)) {
+            delete h["content-type"]; res.writeHead(304, h); res.end(); return;
+        }
+        if (buf.length > GZIP_MIN && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""))) {
+            h["content-encoding"] = "gzip"; h.vary = "accept-encoding";
+            res.writeHead(code, h); res.end(gzipSync(buf)); return;
+        }
+        h.vary = "accept-encoding"; res.writeHead(code, h); res.end(buf); return;
+    }
+    res.writeHead(code, h);
     res.end(body);
 };
 const json = (res, code, v) => send(res, code, JSON.stringify(v));
