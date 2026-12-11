@@ -471,6 +471,64 @@ expect "ref ls: the rows"         "jira:5" RF ref ls refp
 expect "ref ls: a stage"          "mm-post:201" RF ref ls refp/s1
 expect "ref: a bad reference"     "is lowercase letters" RF ref "MM:1"
 expect "ref of another type: conflict" "already refers to a plan" RF kcard add dept/sprint "X" --ref mm-post:101
+# acceptance (010), on their own base: a stage that names a check (--check / --checker) does not close on done — it reports and waits
+# for a check; its checker accepts the report with the evidence (done, verified) or rejects it (back to work, a new done reports again).
+# The assignee does not accept its own stage; a stage that names no check refuses accept / reject (conflict) and closes on done as before.
+# PLAN_ACTOR makes the person of the directory with this account, and the right to accept goes by it (the checker, not the assignee)
+ACD="$(newdb ac)"
+ACW='{"id":"9201","email":"wrk@x.ru","name":"Worker"}'; ACC='{"id":"9101","email":"chk@x.ru","name":"Checker"}'; AXS='{"id":"9301","email":"str@x.ru","name":"Stranger"}'
+AC() { PLAN_DB="$ACD" "$P" "$@"; }
+AW() { PLAN_DB="$ACD" PLAN_ACTOR="$ACW" "$P" "$@"; }
+AK() { PLAN_DB="$ACD" PLAN_ACTOR="$ACC" "$P" "$@"; }
+AX() { PLAN_DB="$ACD" PLAN_ACTOR="$AXS" "$P" "$@"; }
+AW init ac "Acceptance" >/dev/null
+AK person chk "Checker" >/dev/null
+AW track T "Track" --plan ac >/dev/null
+expect "add --check --checker"       "added ac/a · check mr by chk"        AW add a T "Stage with a check" 1 --who wrk --check mr --checker chk --plan ac
+expect "add --checker without --check: refused" "needs --check" AW add z T "No check" 1 --who wrk --checker chk --plan ac
+AW add b T "Set later" 1 --who wrk --plan ac >/dev/null
+AW add c T "No check at all" 1 --who wrk --plan ac >/dev/null
+expect "set --check --checker"       "changed b · check protocol by chk" AW set ac/b --check protocol --checker chk --plan ac
+expect "set: a kind the design does not name: refused" "set --check: mr | protocol" AW set ac/b --check mail --plan ac
+expect "set: --check - clears"       "changed b"                           AW set ac/b --check - --plan ac
+AW set ac/b --check protocol --checker chk --plan ac >/dev/null
+AW start ac/a >/dev/null
+AW done ac/a --effect "the MR is open" >/dev/null
+AC ls --plan ac | grep -q "reported" && ok "done on a stage that names a check reports: ls shows reported" || bad "ls: no reported status"
+AC ls --plan ac | grep -q "check mr by chk, reported" && ok "ls: the check, the checker and the report" || bad "ls: no check line for a"
+expect "accept: the evidence is required" "--effect is required"          AW accept ac/a --evidence ""
+expect "accept by the assignee: refused"  "not for the stage's assignee"  AW accept ac/a --evidence "merged: repo!12"
+expect "accept by a stranger: refused"    "for its checker"               AX accept ac/a --evidence "merged: repo!12"
+expect "accept: the checker closes the report" "recorded" AK accept ac/a --evidence "merged: repo!12"
+AK show ac/a | grep -q '"status": "done"' && ok "show: an accepted stage is done" || bad "show: not done after accept"
+AK show ac/a | grep -q '"evidence": "merged: repo!12"' && ok "show: the evidence of the acceptance (JSON)" || bad "show: no evidence"
+AK show ac/a | grep -q "check mr by chk, accepted" && ok "show: the check line with the acceptance" || bad "show: no check line for a"
+AC ls --plan ac | grep -q "accepted" && ok "ls: the accepted stage carries the evidence" || bad "ls: no accepted line"
+AW start ac/b >/dev/null
+AW done ac/b --effect "the draft protocol" >/dev/null
+expect "reject: the checker sends the report back" "recorded" AK reject ac/b --why "the protocol is not the one we agreed"
+AC ls --plan ac | grep -q "rejected" && ok "ls: the rejection with its reason" || bad "ls: no rejection line for b"
+AC show ac/b | grep -q '"status": "progress"' && ok "show: a rejected stage is back in work" || bad "show: not progress after reject"
+AW done ac/b --effect "the protocol, fixed" >/dev/null
+AC ls --plan ac | grep -q "check protocol by chk, reported" && ok "a new done reports again" || bad "no second report for b"
+AW start ac/c >/dev/null
+AW done ac/c --effect "the work" >/dev/null
+AC show ac/c | grep -q '"status": "done"' && ok "a stage without a check closes as before" || bad "show: c did not close"
+expect "accept on a stage without a check: refused" "does not name a check" AK accept ac/c --evidence "x"
+expect "reject on a stage without a check: refused" "does not name a check" AK reject ac/c --why "x"
+expect "accept of what does not wait: refused"      "is not reported"       AK accept ac/a --evidence "x"
+# export → import: the structure carries the check and the checker, the journal carries the acceptance; in the copy a reported stage
+# is reported (the status comes from the journal, not from the file)
+AC export --plan ac --structure > "$T/ac-struct.json"
+grep -q '"check": "mr"' "$T/ac-struct.json" && grep -q '"checker": "chk"' "$T/ac-struct.json" && ok "export --structure: the check and the checker" || bad "export --structure: no check / checker"
+AC export --plan ac > "$T/ac.json"
+ACD2="$(newdb ac-dst)"
+PLAN_DB="$ACD2" "$P" person wrk "Worker" >/dev/null
+PLAN_DB="$ACD2" "$P" person chk "Checker" >/dev/null
+expect "import: the plan with the acceptance journal" "imported ac" env PLAN_DB="$ACD2" "$P" import "$T/ac.json" --plan ac
+PLAN_DB="$ACD2" "$P" ls --plan ac | grep -q "check protocol by chk, reported" && ok "import: a reported stage is reported in the copy" || bad "import: no reported status in the copy"
+PLAN_DB="$ACD2" "$P" show ac/a | grep -q '"evidence": "merged: repo!12"' && ok "import: the evidence came back" || bad "import: no evidence in the copy"
+PLAN_DB="$ACD2" "$P" ls --plan ac | grep -q "check mr by chk, accepted" && ok "import: the accepted stage is accepted in the copy" || bad "import: no acceptance in the copy"
 # named snapshots (plan_snaps), on their own base — snap: the plan fixed at this moment under a name (unique per plan forever,
 # "now" reserved); a duration change and an added stage are named by snap diff; snap ls lists, snap show prints the rows;
 # two plans in one command — one snapshot each
@@ -1003,6 +1061,11 @@ expect "REST: log on the server"   '"id":'             curl -s "${H[@]}" "${J[@]
 expect "REST: structure by a non-owner: 403" "403"     st "${H[@]}" "${J[@]}" -d '{"key":"z","track":"T","title":"x","dur":1}' "$U/api/plans/shr/items"
 expect "REST: 403 is {error:{code}}" '"error":{"code":"forbidden","message":"no rights: add' curl -s "${H[@]}" "${J[@]}" -d '{"key":"z","track":"T","title":"x","dur":1}' "$U/api/plans/shr/items"
 expect "REST: done without effect: 422" "422"          st "${H[@]}" "${J[@]}" -d '{"ev":"done"}' "$U/api/plans/shr/items/k/events"
+# acceptance (010) through the service: the event takes accept / reject with the body (effect — the evidence, why), a stage takes
+# check / checker. The refusals below prove the fields arrive: an unknown ev or an extra field is 400 of the shape, these are the core's
+expect "REST: accept without evidence: 422" "422"          st "${H[@]}" "${J[@]}" -d '{"ev":"accept"}' "$U/api/plans/shr/items/k/events"
+expect "REST: accept on a stage without a check: 409" "409" st "${H[@]}" "${J[@]}" -d '{"ev":"accept","effect":"merged"}' "$U/api/plans/shr/items/k/events"
+expect "REST: a bad check kind: refused" "check: mr | protocol" curl -s -X PATCH "${H[@]}" "${J[@]}" -d '{"check":"mail"}' "$U/api/plans/shr/items/k"
 expect "REST: body null: 400"      "400"               st "${H[@]}" "${J[@]}" -d 'null' "$U/api/plans/shr/logs"
 expect "REST: body null: text"     '"code":"bad_request","message":"body is a JSON object' curl -s "${H[@]}" "${J[@]}" -d 'null' "$U/api/plans/shr/logs"
 expect "REST: body array: 400"     '"code":"bad_request","message":"body is a JSON object' curl -s "${H[@]}" "${J[@]}" -d '[]' "$U/api/plans/shr/logs"

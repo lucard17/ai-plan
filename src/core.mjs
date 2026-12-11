@@ -3850,7 +3850,10 @@ function itemView0(s, ctx, name, key) {
     const ev = itemEventViews(s.db, plan, i.uid, key, A, fixRightOf(s, ctx, name));
     return { key, dropped: false, item: { ...i0, ...agentField(agentsOf(s, plan)(i)), ...unplannedField(unplannedOf(s, plan).get(key)), status: x.status, waitingOwner: x.waitingOwner, mr: x.mr, effect: x.effect, start: r ? iso(r.start) : null, end: r ? iso(r.end) : null, slack: r ? r.slack : null, critical: r ? r.critical : false,
         ...(park ? { parked: park, chain: pos.from + pos.len } : {}), ...(na ? { waitsUnavailable: na } : {}), ...(outs ? { outs } : {}), ...(qs.length ? { questions: qs.map((q) => qBrief(q, A)) } : {}), ...nowFields(A, nw),
-        ...(allRows.cuts.get(i.uid)?.length ? { cut: allRows.cuts.get(i.uid) } : {}), ...(itemGoals?.length ? { goals: itemGoals } : {}), ...(pls.length ? { pilots: pls.map((x) => pilotBrief(x, undefined, rwp.get(x.uid))) } : {}), ...rolloutField(i, rch), ...(ic ? { card: ic } : {}), can: { event: eventRightOf(s, ctx, name)(i) } }, events: pe.length ? [...ev, ...pe].sort((a, b) => a.at.localeCompare(b.at)) : ev, plan: name, planUid: plan.uid };
+        ...(allRows.cuts.get(i.uid)?.length ? { cut: allRows.cuts.get(i.uid) } : {}), ...(itemGoals?.length ? { goals: itemGoals } : {}), ...(pls.length ? { pilots: pls.map((x) => pilotBrief(x, undefined, rwp.get(x.uid))) } : {}), ...rolloutField(i, rch), ...(ic ? { card: ic } : {}),
+        // acceptance (010): the day of the report, the evidence and the one who accepted, the reason of a rejection (check and checker are in i0)
+        ...(x.reported ? { reportedAt: x.reported } : {}), ...(x.verified ? { verified: x.verified } : {}), ...(x.rejected ? { rejected: x.rejected } : {}),
+        can: { event: eventRightOf(s, ctx, name)(i) } }, events: pe.length ? [...ev, ...pe].sort((a, b) => a.at.localeCompare(b.at)) : ev, plan: name, planUid: plan.uid };
 }
 // plan summary rows: status, forecast, baseline, slack, deviation from the baseline (slip, working days)
 function rows0(s, ctx, name) {
@@ -3869,7 +3872,9 @@ function rows0(s, ctx, name) {
         // waits for the plan owner: whom exactly (addressees of open questions) and with which questions
         ...(x.waitingOwner ? { waitingFor: [...new Map(x.questions.map((q) => [q.to.owner ? OWNER_TO : q.to.key, toView(q.to)])).values()], questions: x.questions.map((q) => q.id) } : {}),
         // "remaining": the current one (no history in rows: it is in show and the panel); "cut": open inputs later than the stage end (plan-cut-lint)
-        ...(rs.nows.get(i.uid)?.cur ? { now: nowView(A, rs.nows.get(i.uid).cur) } : {}), ...(rs.cuts.get(i.uid)?.length ? { cut: rs.cuts.get(i.uid) } : {}), ...agentField(AG(i)), ...rolloutField(i, rwv.get(i.uid)) })),
+        ...(rs.nows.get(i.uid)?.cur ? { now: nowView(A, rs.nows.get(i.uid).cur) } : {}), ...(rs.cuts.get(i.uid)?.length ? { cut: rs.cuts.get(i.uid) } : {}), ...agentField(AG(i)), ...rolloutField(i, rwv.get(i.uid)),
+        // acceptance (010): the kind of the confirmation and who accepts; a reported stage waits for a check, an accepted one carries the evidence
+        ...(i.check ? { check: i.check, checker: i.checker ?? null } : {}), ...(x.reported ? { reportedAt: x.reported } : {}), ...(x.verified ? { verified: x.verified } : {}), ...(x.rejected ? { rejected: x.rejected } : {}) })),
         ...(pk.plan ? { parked: { at: pk.plan.at, why: pk.plan.why } } : {}), ...(estimate ? { estimate } : {}), uid: plan.uid };
 }
 // stage search (aiplan find, aiplan show by key prefix): q is a case-insensitive substring (Cyrillic too: case is lowered in JS,
