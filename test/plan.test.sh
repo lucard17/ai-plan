@@ -399,6 +399,13 @@ expect "serve: Done has the closed plan's log entry" "log entry of the closed" c
 for c in "person dora Dora" "track T Track --plan other" "add ld T elsewhere 3 --plan other" "set ld --who dora --plan other" "start ld --plan other"; do
     out=$("$P" $c 2>&1) || bad "load fixture: $c — $out"; done
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" loadwho /p/ex ex Dora
+# promises (009) on the page, written with the CLI `promise`: x has a plain promise (hours and a due after its forecast end), c a promise
+# that has passed (red on the page), and the plan itself a passed promise (a plan-level row on /hanging). The dates are relative to today,
+# so the promise moments stay inside the Gantt canvas
+pdue() { node -e 'process.stdout.write(new Date(Date.now() + Number(process.argv[1]) * 864e5).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }) + " 18:00 Europe/Moscow")' "$1"; }
+for c in "promise ex/x --hours 6 --due \"$(pdue 9)\" --why page-check" "promise ex/c --due \"$(pdue -3)\" --why page-check" "promise ex --due \"$(pdue -40)\" --why page-check"; do
+    out=$(eval "\"\$P\" $c" 2>&1) || bad "promises fixture: $c — $out"; done
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" promises /p/ex x c
 # several plans in one Gantt (own base: three plans with stages): select sa and sc → "Show together" → only they are on the canvas;
 # "All plans" shows all three
 if [ "$have_browser" = 1 ]; then

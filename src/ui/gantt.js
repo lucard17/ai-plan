@@ -79,6 +79,10 @@ body.plan-drag-v{cursor:row-resize;user-select:none}
 /* cut (plan-cut-lint): a started stage ends earlier than its open inputs — the bar has a dashed right edge in the overdue color,
    the line "cut: waits …" in the tooltip and in the panel */
 .pg .cut .cutl{stroke:#ef4444;stroke-width:2;stroke-dasharray:3 2} .pg .tip .cut{color:color-mix(in oklab, #fca5a5 70%, var(--text))}
+/* promises (009): the plan's promise and the effort sums in the header (red when the promise is late), and the thin tick at the
+   promised moment on a stage row — var(--soft), red when the promise is late */
+.pg .top .promise{font-size:12.5px;color:var(--soft)} .pg .top .promise.late{color:color-mix(in oklab, #f87171 70%, var(--text));font-weight:600}
+.pg .pmk{stroke:var(--soft);stroke-width:2} .pg .pmk.late{stroke:#f87171}
 /* an input from another plan: a ghost bar — dashed without fill, the row — a link to the stage of its plan */
 .pg .ghost .body rect{fill-opacity:.12;stroke-dasharray:4 3;stroke-width:1.4} .pg .lrow.ghost{color:var(--muted)} .pg .lrow.ghost .k{color:var(--muted)}
 .pg .lrow.ghost a{color:inherit;text-decoration:none} .pg .lrow.ghost a:hover{color:var(--hi);text-decoration:underline}
@@ -231,6 +235,18 @@ export function renderGantt(container, view, state = {}) {
         goalTxt = `${T("milestone: ")}${g.title} — ${fmtS(g.end)}${!g.baseEnd ? "" : slip ? `${T(" (baseline ")}${fmtS(g.baseEnd)}, ${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : T(" (on baseline)")}`;
         goalEl = h("span", { class: `goal ${slip > 0 ? "bad" : "ok"}`, title: goalTxt }, `${T("milestone ")}${fmtS(g.end)}${slip ? ` (${slip > 0 ? "+" : ""}${slip}${T(" working days)")}` : ""}`);
     }
+    // promises (009): the plan's own promise in the header the same way as a stage's, and the effort sums of its stages;
+    // the lateness is as in the core's promiseLateOf — the view carries the plan promise but not its state: the promise has
+    // passed, or the last forecast end of a not-done stage is later than the promised day (the day in the plan time zone)
+    const planLate = (pr) => {
+        if (!pr?.due) return null;
+        if (Date.parse(pr.due) < Date.now()) return "passed";
+        const ends = view.items.filter((i) => i.status !== "done" && i.end).map((i) => i.end).sort();
+        return ends.at(-1) && ends.at(-1) > tzLocal(Date.parse(pr.due)).slice(0, 10) ? "forecast" : null;
+    };
+    const prLate = planLate(view.promise), prNodes = view.promise ? promiseLine(view.promise, prLate) : null;
+    const promiseEl = prNodes ? h("span", { class: `promise${prLate ? " late" : ""}` }, ...prNodes) : null;
+    const effortEl = view.hours?.all > 0 ? h("span", { class: "promise" }, `${T("effort: ")}${view.hours.open}${T(" h open of ")}${view.hours.all}${T(" h")}`) : null;
     const stats = `${T("as of ")}${fmt(today)}${T(" · stages ")}${items.length}${T(", done ")}${done}${crit.length ? `${T(" · critical path ")}${crit.length}${T(" stages")}` : ""}${view.estimate ? `${T(" · parked: ≈ ")}${view.estimate}${T(" working days if started")}` : ""}`;
     const parkedEl = view.parked ? h("span", { class: "closed park", title: `${T("parked since ")}${fmtS(view.parked.at)}${view.parked.why ? `: ${view.parked.why}` : ""}${T(" · to bring back — aiplan unpark ")}${view.plan}` }, `${T("parked · ≈ ")}${view.estimate ?? 0}${T(" working days")}`) : null;
     const pn = (k) => (view.people ?? []).find((x) => x.key === k)?.name ?? k;
@@ -269,7 +285,7 @@ export function renderGantt(container, view, state = {}) {
         T("Draft "), h("code", {}, view.share.draft), T(" of "), h("code", {}, view.share.src), T(" — read-only, shared until "), view.share.until));
     put(work, h("div", { class: "top" },
             h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
-            view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, aboutBtn, h("span", { class: "fill" }),
+            view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, promiseEl, effortEl, aboutBtn, h("span", { class: "fill" }),
             popBtn(state, "help", "?", legend, T("legend and hints")),
             popBtn(state, "menu", "⋯", () => h("div", {},
                 origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, T("⧉ link to the page")) : null,
@@ -714,6 +730,17 @@ export function renderGantt(container, view, state = {}) {
         if (i.bs && (+i.bs !== +i.s || +i.be !== +i.e))
             // baseline — a shadow behind the bar: where the stage stood before the journal's events
             g.append(s("rect", { x: x(i.bs) + pd(3), y: r.y + L.row / 2 - 11, width: span(i.bs, i.be, 3), height: 22, rx: 6, fill: "var(--soft)", opacity: 0.13 }));
+        // promises (009): a thin tick at the promised moment on the stage row — its day in the plan time zone, within the
+        // day by the hour; red when the forecast is later or the promise has passed; no tick when the day is outside the canvas
+        if (i.promise?.due) {
+            const pm = tzLocal(Date.parse(i.promise.due)), pday = toDate(pm.slice(0, 10));
+            if (pday >= t0 && pday <= t1) {
+                const px = x(pday) + (dayW * (+pm.slice(11, 13) + +pm.slice(14, 16) / 60)) / 24;
+                const tick = s("line", { class: `pmk${i.promiseLate ? " late" : ""}`, x1: px, y1: r.y, x2: px, y2: r.y + L.row });
+                tick.append(s("title", {}, `${T("promised ")}${i.promise.by ?? ""}`));
+                g.append(tick);
+            }
+        }
         if (!i.s) {
             // a parked stage in a live plan: there is no bar — a label at today
             g.append(s("text", { x: x(today) + dayW, y: r.y + L.row / 2 + 4, fill: "var(--muted)", "font-size": 11.5, "font-style": "italic" }, parkText(i)));
