@@ -269,7 +269,7 @@ export function renderGantt(container, view, state = {}) {
             `- ${STATUS[i.status]?.mark ?? ""} ${idOf(i)} — ${i.title} · ${i.start ? `${fmtS(i.start)}–${fmtS(i.end)}` : when(i)}${i.waitingOwner ? `${T(" · waits for a decision: ")}${i.why ?? ""}` : i.waitingExternal ? `${T(" · waits for something external: ")}${i.why ?? ""}` : ""}`), ""] : []; }),
         origin() ? sharePage(false) : null].filter((x) => x != null).join("\n");
     const legend = () => h("div", {},
-        h("div", { class: "lg" }, ...[["✓", T("done (the check mark inside the bar)")], ["◉", T("deployed, under observation")], ["▶", T("in progress")], ["○", T("planned")]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
+        h("div", { class: "lg" }, ...[["✓", T("done (the check mark inside the bar)")], ["?", T("reported · waits for a check")], ["◉", T("deployed, under observation")], ["▶", T("in progress")], ["○", T("planned")]].flatMap(([m, t]) => [h("span", {}, m), h("span", {}, t)]),
             h("span", { style: "color:color-mix(in oklab, #fde68a 70%, var(--text))" }, "◆"), h("span", {}, T("critical path — after the bar")),
             h("i", { class: "sw", style: "background:var(--soft);opacity:.3" }), h("span", {}, T("baseline — a shadow behind the bar, visible when the forecast has moved away from it")),
             h("span", { style: "color:color-mix(in oklab, #fbbf24 70%, var(--text))" }, "┆"), h("span", {}, T("today")),
@@ -755,16 +755,17 @@ export function renderGantt(container, view, state = {}) {
         g.append(body);
         body.append(s("rect", { x: x(i.s) + pd(3), y: r.y + L.row / 2 - 8, width: w, height: 16, rx: 5, fill: i.color, opacity: 0.32 }));
         if (st.fill) body.append(s("rect", { x: x(i.s) + pd(3), y: r.y + L.row / 2 - 8, width: Math.max(4, Math.round(w * st.fill)), height: 16, rx: 5, fill: i.color }));
-        // outline — only for "waits" and with a gap from the bar, so as not to merge with its color; what it waits for — in the tooltip and the panel
-        const waitCol = i.waitingOwner ? "#fbbf24" : i.waitingExternal ? "#93c5fd" : null;
+        // outline — only for "waits" and with a gap from the bar, so as not to merge with its color; what it waits for — in the tooltip and the panel.
+        // acceptance (010): a reported stage waits for a check — the amber outline, as "waits for a decision"
+        const waitCol = i.waitingOwner || i.status === "reported" ? "#fbbf24" : i.waitingExternal ? "#93c5fd" : null;
         if (waitCol) g.append(s("rect", { x: x(i.s) + pd(3) - 3, y: r.y + L.row / 2 - 11, width: w + 6, height: 22, rx: 7, fill: "none", stroke: waitCol, "stroke-width": 2 }));
         // cut (plan-cut-lint): a dashed right edge at the bar's right end — the color and the dash in CSS (.cut .cutl)
         if (i.cut?.length) g.append(s("line", { class: "cutl", x1: barEnd(i), y1: r.y + L.row / 2 - 9, x2: barEnd(i), y2: r.y + L.row / 2 + 9 }));
         // text after the bar starts past its right edge (a bar's minimum width can reach past its last day at month zoom)
         let mx = Math.max(x(i.e) + dayW, barEnd(i) + 3) + (waitCol ? 3 : 0);
         const mark = (text, fill, size = 12, weight = 400) => { const el = s("text", { x: mx, y: r.y + L.row / 2 + 5, fill, "font-size": size, "font-weight": weight }, text); g.append(el); mx += text.length > 2 ? text.length * 7.2 + 6 : 15; };
-        // done — a check mark inside the bar at the right edge
-        if (i.status === "done" && w >= 14) g.append(s("text", { x: x(i.s) + pd(3) + w - 5, y: r.y + L.row / 2 + 4.5, fill: "#0b1220", "font-size": 12, "font-weight": 700, "text-anchor": "end", "pointer-events": "none" }, "✓"));
+        // done — a check mark inside the bar at the right edge; reported (010) — the question mark: the work is over, the check has not happened
+        if ((i.status === "done" || i.status === "reported") && w >= 14) g.append(s("text", { x: x(i.s) + pd(3) + w - 5, y: r.y + L.row / 2 + 4.5, fill: "#0b1220", "font-size": 12, "font-weight": 700, "text-anchor": "end", "pointer-events": "none" }, i.status === "done" ? "✓" : "?"));
         if (i.critical) mark("◆", "#fde68a", 12);
 
         g.addEventListener("mousemove", (ev) => { state.tip = { key: i.key, x: ev.clientX, y: ev.clientY }; show(i, ev); });

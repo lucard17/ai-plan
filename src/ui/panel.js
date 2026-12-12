@@ -338,7 +338,8 @@ function flowRow(k, every, c) {
     const x = every.get(k), view = c.view;
     if (!x) return h("div", { class: "fr gone", title: T("the stage is not in the plan") }, h("code", {}, k));
     const st = STATUS[x.status] ?? STATUS.plan;
-    const color = x.waitingOwner ? "#fbbf24" : x.waitingExternal ? "#93c5fd" : view.tracks?.find((t) => t.key === x.track)?.color ?? x.color ?? "var(--muted)";
+    // the dot is amber for a reported stage (010) too — as its outline on the Gantt
+    const color = x.waitingOwner || x.status === "reported" ? "#fbbf24" : x.waitingExternal ? "#93c5fd" : view.tracks?.find((t) => t.key === x.track)?.color ?? x.color ?? "var(--muted)";
     const label = x.dropped ? T("dropped") : x.waitingOwner ? T("waits for a decision") : x.waitingExternal ? T("waits for something external") : st.label;
     const [plan, ...kk] = c.idOf(x).split("/");
     const other = !view.groups && plan !== view.plan;
@@ -566,10 +567,14 @@ function fillPanel(side, i, c) {
         const url = view.mrUrl ? view.mrUrl.replace("{repo}", repo).replace("{n}", n) : null;
         return url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, m) : m;
     };
+    // acceptance (010): who accepted or rejected the report — the name from the stage journal (verified.by and rejected.by are
+    // account ids, the name is only in the events); the last event of the kind in force, as in the cli
+    const accName = (kind) => [...(i.events ?? [])].reverse().find((e) => e.ev === kind && e.state !== "annulled")?.actor?.name ?? null;
     side.innerHTML = "";
     const st = STATUS[i.status] ?? STATUS.plan;
     // the header is sticky: title, id, copy, ✕ and the status on one line stay on top, the description and journal scroll under it
-    const stLine = i.waitingOwner ? [T("waits for a decision"), "#fbbf24"] : i.waitingExternal ? [T("waits for something external"), "#93c5fd"] : [st.label, "var(--soft)"];
+    // acceptance (010): a reported stage waits for a check — amber, as "waits for a decision"
+    const stLine = i.waitingOwner ? [T("waits for a decision"), "#fbbf24"] : i.waitingExternal ? [T("waits for something external"), "#93c5fd"] : i.status === "reported" ? [st.label, "#fbbf24"] : [st.label, "var(--soft)"];
     put(side, h("div", { class: "ph" }, h("span", { class: "x", onclick: c.onClose, title: T("close (Esc)") }, "✕"),
             side.toggleFull ? h("button", { class: "fs", type: "button", onclick: () => side.toggleFull(), title: side.isFull() ? T("back to the panel (Esc)") : T("expand to the whole page"), "aria-pressed": String(side.isFull()) }, "⛶") : null,
             h("h2", { title: i.title }, i.title),
@@ -586,6 +591,10 @@ function fillPanel(side, i, c) {
         h("dt", {}, T("forecast")), h("dd", {}, i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`),
         // promises (009): the "promised … · N h" line — only the parts the promise has; red when the forecast is later or it has passed
         ...(prLine ? [h("dt", {}, T("promise")), h("dd", { class: "promise" }, ...prLine)] : []),
+        // acceptance (010): "check mr · checker Bob" — how the result is confirmed and who accepts it (no checker named — the plan owner)
+        ...(i.check ? [h("dt", {}, T("check")), h("dd", {}, `${i.check}${T(" · checker ")}${i.checker ? people.get(i.checker)?.name ?? i.checker : T("plan owner")}`)] : []),
+        // a rejected report (010): the day, who and the reason — the stage is back in work, a new done reports again
+        ...(i.rejected ? [h("dt", {}, T("rejected")), h("dd", {}, ...[fmtS(i.rejected.at), accName("reject") ? ` · ${accName("reject")}` : null, i.rejected.why ? ": " : null, i.rejected.why ? mdInline(i.rejected.why, view, c) : null].filter((x) => x != null))] : []),
         ...(i.parked ? [h("dt", {}, T("parked")), h("dd", {}, parkWho(view, i))] : []),
         h("dt", {}, T("effort")), h("dd", {}, effort(i) ?? "—"),
         // no baseline — for a stage without an estimate (the measure is the fact), created after the baseline, or unplanned
@@ -599,8 +608,8 @@ function fillPanel(side, i, c) {
     const outs = (i.outs ?? []).filter((o) => !view.items.some((x) => x.key === o.key));
     const outsAt = new Map(outs.map((o) => [o.key, o]));
     side.append(dl);
-    // events of one's own stage (can.event from the server) — not for a done or dropped one
-    if (i.can?.event && typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done") side.append(eventCtl(side, i, c));
+    // events of one's own stage (can.event from the server) — not for a done, a reported one (010: the work is over, what is left is the check) or a dropped one
+    if (i.can?.event && typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done" && i.status !== "reported") side.append(eventCtl(side, i, c));
     // a parked plan: the page offers no stage events there (can.event is false) — a note instead of silently missing buttons
     else if (typeof PLAN_WRITE === "function" && !i.dropped && i.status !== "done" && i.parked?.kind === "plan")
         side.append(h("div", { class: "evn", "data-park": "plan" }, `${T("the plan is parked: no stage events from the page; bring the plan back first: ")}aiplan unpark ${idOf(i).split("/")[0]}`));
@@ -666,7 +675,8 @@ function fillPanel(side, i, c) {
         const lastFix = (op) => (e.fixes ?? []).filter((f) => f.ev === op).at(-1);
         const fa = ann ? lastFix("annul") : null, fr = ann ? null : lastFix("restore"), ft = e.at_was != null ? lastFix("at") : null;
         side.append(h("div", { class: `ev${ann ? " ann" : ""}`, "data-ev": e.uid ?? null },
-            h("div", { class: "el" }, `${EVENT[e.ev] ?? e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}${T(" working days")}` : ""}${e.cost != null ? `${T(" · cost ")}${e.cost < 0.05 ? "< 0.1" : String(Math.round(e.cost * 10) / 10)}${T(" working days")}` : ""}`),
+            // the journal is the stage's own: accept and reject (010) are named "accepted by <who>" / "rejected by <who>" (stageEvText)
+            h("div", { class: "el" }, `${stageEvText(e)}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}${T(" working days")}` : ""}${e.cost != null ? `${T(" · cost ")}${e.cost < 0.05 ? "< 0.1" : String(Math.round(e.cost * 10) / 10)}${T(" working days")}` : ""}`),
             h("div", { class: "m" }, [fmtS(e.at.slice(0, 10)), e.why && mdInline(e.why, view, c), e.effect && mdInline(e.effect, view, c)].filter(Boolean).flatMap((x, n) => (n ? [" · ", x] : [x]))),
             h("div", { class: `au${!e.via || e.via === "legacy" ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, e)),
             fa ? h("div", { class: "fx" }, `${T("annulled ")}${authorLine(view, fa.author)} ${fmtS(String(fa.at).slice(0, 10))}: ${fa.why ?? ""}`) : null,

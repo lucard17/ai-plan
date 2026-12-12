@@ -28,6 +28,13 @@
 //                                                                line (the late part — red), the tick at the promised moment on the
 //                                                                Gantt row, the plan promise and the effort sums in the header, the
 //                                                                plan-level row on /hanging (the plan title — a link to the plan page)
+//   node browser.mjs <base> accept <path> <reported key> <accepted key> <rejected key>  acceptance (010) on the page: a reported
+//                                                                stage — the amber status "reported · waits for a check" in the panel
+//                                                                and the "check <kind> · checker <name>" line, the amber outline and
+//                                                                the "?" mark on its Gantt row, the hanging row of kind "check" since
+//                                                                the report; an accepted one — the journal's "accepted by <who>" with
+//                                                                the evidence (a URL — a link); a rejected one — the panel's rejected
+//                                                                line with the reason. Checks are named "accept: …"
 //   node browser.mjs <base> md <path#key> <key without diagrams>  markdown description: heading, table, code; XSS does not pass; repo!N is a link,
 //                                                                inside `code` it is not; mermaid → svg, a broken diagram → source; without diagrams mermaid is not
 //                                                                loaded; reopening and switching the stage during loading make no duplicates
@@ -744,6 +751,53 @@ try {
         hang && hang.href.endsWith(`/p/${plan}`) && hang.txt && hang.why.startsWith("plan ") && hang.links.every((l) => l?.endsWith(`/p/${plan}`))
             ? ok(`promises: the plan-level row on /hanging — ${hang.href}, "${hang.why}"`) : bad(`promises: no plan-level row on /hanging — ${JSON.stringify(hang)}`);
         if (errors.length) bad(`promises: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "accept") {
+        // acceptance (010) on the page: a reported stage — the amber status "reported · waits for a check" in the panel and the
+        // "check <kind> · checker <name>" line, the amber outline and the "?" mark on its Gantt row, the hanging row of kind "check"
+        // since the report; an accepted stage — the journal's "accepted by <who>" with the evidence (a URL — a link); a rejected one
+        // — the panel's rejected line with the reason. args: path, a reported stage, an accepted stage, a rejected stage
+        const [path, rep, acc, rej] = args, plan = path.split("/")[2];
+        await go(`${path}#${rep}`);
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
+            const it = w.items.find((i) => i.key === ${JSON.stringify(rep)}), ac = w.items.find((i) => i.key === ${JSON.stringify(acc)}), rj = w.items.find((i) => i.key === ${JSON.stringify(rej)});
+            return { st: it?.status, check: it?.check, checker: it?.checker ?? null, ckName: w.people.find((p) => p.key === it?.checker)?.name ?? null, reportedAt: it?.reportedAt ?? null,
+                accSt: ac?.status, ev: ac?.verified?.evidence ?? null, accBy: [...(ac?.events ?? [])].reverse().find((e) => e.ev === "accept")?.actor?.name ?? null,
+                rejSt: rj?.status, rejWhy: rj?.rejected?.why ?? null, rejBy: [...(rj?.events ?? [])].reverse().find((e) => e.ev === "reject")?.actor?.name ?? null }; })()`);
+        v.st === "reported" && v.accSt === "done" && v.rejSt === "progress" && v.reportedAt
+            ? ok(`accept: the view — reported / done / progress, the check ${v.check} by ${v.checker}`) : bad(`accept: the view — ${JSON.stringify(v)}`);
+        // the panel of the reported stage: the amber status line, the status and the check line
+        const p1 = await evalJs(`(() => { const s = document.querySelector('.side.open'); if (!s) return null;
+            const sl = s.querySelector('.stline'), dds = [...s.querySelectorAll('dd')].map((x) => x.textContent);
+            return { color: sl ? getComputedStyle(sl).color : "", txt: sl?.textContent ?? "", status: dds.find((t) => t.includes("waits for a check")) ?? "", check: dds.find((t) => t.includes("checker")) ?? "" }; })()`);
+        p1 && p1.txt.includes("reported · waits for a check") && p1.color === "rgb(251, 191, 36)" && p1.status === "reported · waits for a check" && p1.check === `${v.check} · checker ${v.ckName}`
+            ? ok(`accept: the panel of ${rep} — "${p1.txt.trim()}" / "${p1.check}"`) : bad(`accept: the panel of ${rep} — ${JSON.stringify(p1)}, the view ${JSON.stringify(v)}`);
+        // the Gantt row of the reported stage: the "?" mark and the amber outline (as "waits for a decision")
+        const g1 = await evalJs(`(() => ({ mk: document.querySelector('.lrow[data-key="${rep}"] .mk')?.textContent ?? "",
+            ol: !!document.querySelector('g[data-key="${rep}"] rect[stroke="#fbbf24"]'),
+            q: [...document.querySelectorAll('g[data-key="${rep}"] text')].some((t) => t.textContent === "?") }))()`);
+        g1.mk === "?" && g1.ol && g1.q ? ok(`accept: the Gantt row of ${rep} — "?" and the amber outline`) : bad(`accept: the Gantt row of ${rep} — ${JSON.stringify(g1)}`);
+        // the hanging row of kind "check": the title and the stage link, the core's why, the addressee in "waits for:"
+        await go("/hanging");
+        const hang = await evalJs(`(() => { const tr = [...document.querySelectorAll('.hang table tr')].find((t) => t.querySelector('.why')?.textContent.startsWith('reported '));
+            if (!tr) return null; const a = tr.querySelector('.kid a');
+            return { href: a?.getAttribute('href') ?? "", txt: a?.textContent ?? "", why: tr.querySelector('.why')?.textContent ?? "", notes: [...tr.querySelectorAll('.note')].map((x) => x.textContent).join(" ") }; })()`);
+        hang && hang.href.endsWith(`/p/${plan}#${rep}`) && hang.txt === `${plan}/${rep}` && hang.why.includes(`waits for a check by ${v.ckName}`) && hang.notes.includes(v.ckName)
+            ? ok(`accept: the hanging row — "${hang.why}"`) : bad(`accept: no hanging check row — ${JSON.stringify(hang)}, the view ${JSON.stringify(v)}`);
+        // the accepted stage: the journal's "accepted by <who>" and the evidence — a URL as a link
+        await go(`${path}#${acc}`);
+        const j = await evalJs(`(() => { const ev = [...document.querySelectorAll('.side.open .ev')].find((x) => x.querySelector('.el')?.textContent.startsWith('accepted by'));
+            if (!ev) return null; const a = ev.querySelector('.m a');
+            return { el: ev.querySelector('.el')?.textContent ?? "", m: ev.querySelector('.m')?.textContent ?? "", href: a?.getAttribute('href') ?? "" }; })()`);
+        j && j.el === `accepted by ${v.accBy}` && j.href === v.ev && j.m.includes(v.ev)
+            ? ok(`accept: the accepted line — "${j.el}", the evidence is a link`) : bad(`accept: no accepted line — ${JSON.stringify(j)}, the view ${JSON.stringify(v)}`);
+        // the rejected stage: the panel's rejected line — the day, who and the reason
+        await go(`${path}#${rej}`);
+        const p2 = await evalJs(`(() => { const s = document.querySelector('.side.open'); if (!s) return null;
+            const n = [...s.querySelectorAll('dt')].findIndex((x) => x.textContent === 'rejected');
+            return { dt: n < 0 ? "" : "rejected", dd: n < 0 ? "" : s.querySelectorAll('dd')[n].textContent ?? "" }; })()`);
+        p2 && p2.dt === "rejected" && p2.dd.includes(v.rejBy) && p2.dd.includes(v.rejWhy)
+            ? ok(`accept: the rejected line — "${p2.dd}"`) : bad(`accept: no rejected line — ${JSON.stringify(p2)}, the view ${JSON.stringify(v)}`);
+        if (errors.length) bad(`accept: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "areas") {
         const [path, area, plan] = args;
         await go(path); await evalJs("localStorage.setItem('tools.plan.sec', '\"areas\"'); localStorage.setItem('tools.plan.secOpen', 'true')"); await go(path);

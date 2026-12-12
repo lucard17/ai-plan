@@ -13,6 +13,8 @@
 //   tracks: [{ key, title, color }],
 //   items:  [{ key, track, title, status, start, end, baseStart?, baseEnd?, waits?: [key…], critical?, slack?,
 //              who?, waitingExternal?, days? (forecast effort, working days), est? (original estimate; null — no estimate, the measure is the actual), shift?, waitingOwner?, why?, mr?: ["repo!N"…], effect?, note? (stage description), events?: [{ at, ev, mr?, why?, effect?, days?, actor, via }] }],
+//              acceptance (010): a stage that names a check carries check?, checker? (who accepts), reportedAt? (the report's day),
+//              verified?: { at, by, evidence } (accepted) and rejected?: { at, by, why } (sent back to work); by — an account id, the name is in the journal
 //              actor — { key, name, kind: human|agent, owner_key, lead? } | null (before the move — via legacy; without an account — the base owner)
 //   mrUrl?: "https://host/group/{repo}/-/merge_requests/{n}"      MR link template
 //   daysOff?: ["YYYY-MM-DD"…]                                  days off beyond Sat/Sun
@@ -38,7 +40,7 @@
 //   title, effect?, mr, note?, who?, actor, via }] }.
 // renderFeed — view = { today, plans, people, mrUrl, next (older cursor | null), before, authors (whom to offer in "author"), baseOwner (there are writes without an account), filter: { plan, who, via, ev },
 //   rows: [{ t (recorded_at), at, src: event|log, id? (L-<n>), plan, planTitle, key?, title?, ev, text?, effect?, mr, days?, actor, via }] }.
-// renderHanging — view = { title, today, plans, people, mrUrl, rows: [{ plan, planTitle, key, title, kind: owner|external|observe|stale|late,
+// renderHanging — view = { title, today, plans, people, mrUrl, rows: [{ plan, planTitle, key, title, kind: owner|external|observe|check|stale|late,
 //   since, why, note, mr, end, who, questions?: [id], to?: [{ key, name, owner? }], question? (a question row without a stage: key null) }] }.
 // renderPilots — view = { today, now ("YYYY-MM-DD HH:MM" plan time zone), plans, people, mrUrl, filter: { plan, state }, rows: [{ id: "<plan>/P-<n>", plan, planTitle, n, uid,
 //   state: open|accepted|rolled_back|extended, title, where, criterion, since, next, overdue?, waiting?, item: { id, key, title, removed? }, opener: { actor, via },
@@ -64,18 +66,29 @@
 // renderBoards / renderBoard — "Boards" (ui/boards.js): the REST answers /api/boards and /api/boards/view, tagged with a kind by boardsTag.
 // renderMe — "For me" (ui/me.js, the first page): view = { kind: "me", today, me (account key | null), plans, people, mrUrl,
 //   questions: [rows as in renderQuestions — open, addressed to me], asked: [the same — open, asked by me], stages: [rows as in renderHanging, kind progress|external|owner|stale|observe|late] }.
-// In the description, effect and reason, URLs and repo!N are links. status: done | observe | progress | plan.
+// In the description, effect and reason, URLs and repo!N are links. status: done | reported | observe | progress | plan.
 
 const DAY = 86_400_000;
+// acceptance (010): a stage that names a check does not close on done — it reports (status "reported": the work is over for the
+// schedule, the bar is full like done, but the stage waits for a check — the amber outline of the Gantt row and the panel)
 const STATUS = {
     done: { fill: 1, mark: "✓", label: T("done") },
+    reported: { fill: 1, mark: "?", label: T("reported · waits for a check") },
     observe: { fill: 0.9, mark: "◉", label: T("deployed") },
     progress: { fill: 0.35, mark: "▶", label: T("in progress") },
     plan: { fill: 0, mark: "○", label: T("planned") },
 };
 const EVENT = { start: T("started"), review: T("waits for a decision"), mr: "MR", deployed: T("deployed"), done: T("done"), shift: T("shift"), drop: T("dropped"), wait: T("waits for something external"), hitch: T("hitch"), log: T("done"), park: T("parked"), unpark: T("back in progress"),
     ask: T("question"), answer: T("answer"), reanswer: T("answer changed"), unask: T("question dropped"), reopen: T("question reopened"), redirect: T("question redirected"), now: T("remaining"),
-    pilot: T("pilot opened"), check: T("pilot check"), accept: T("pilot accepted"), rollback: T("pilot: rollback"), extend: T("pilot extended") };
+    // acceptance (010): a stage's accept and reject — the journal and the Feed name them by context (stageEvText below and the Feed's own
+    // labels): "accept" belongs to the pilots too, so its label here stays the pilot's one
+    pilot: T("pilot opened"), check: T("pilot check"), accept: T("pilot accepted"), reject: T("rejected"), rollback: T("pilot: rollback"), extend: T("pilot extended") };
+// acceptance (010) in the stage journal: "accepted by <who>" / "rejected by <who>" — the name is the event's author (verified.by and
+// rejected.by are account ids, the name is only in the journal); a write without an account (legacy) — without the name
+const stageEvText = (e) => { const n = e.actor?.name ?? null;
+    if (e.ev === "accept") return n ? `${T("accepted by ")}${n}` : T("accepted");
+    if (e.ev === "reject") return n ? `${T("rejected by ")}${n}` : T("rejected");
+    return EVENT[e.ev] ?? e.ev; };
 // pilot: the next check "dd.mm hh:mm" (a date without time — "dd.mm"): the view is cached, and being overdue depends on the current time —
 // the state and the display label are counted on the page from the view by the pilot (pilotStatus below), the clock — the browser's, in the plan time zone
 const pilotNextText = (x) => (x.length > 10 ? `${fmtS(x.slice(0, 10))} ${x.slice(11, 16)}` : fmtS(x));
@@ -316,7 +329,7 @@ const icon = (k) => { const g = s("svg", { width: 20, height: 20, viewBox: "0 0 
 const pill = (n, cls, title) => (n ? h("span", { class: `pill ${cls}`, title }, String(n)) : null);
 // "hanging" counters: yellow — only "waits for a decision" (the same color as the outline and the "waits for a decision" badge on the Gantt); the rest of what hangs —
 // as a neutral number with a breakdown in the tooltip. Red on the page means a violation — the counters are not painted with it
-const KIND_SHORT = { owner: T("waits for a decision"), pilot: T("pilots"), external: T("waits for something external"), observe: T("deployed"), stale: T("stale"), late: T("late") };
+const KIND_SHORT = { owner: T("waits for a decision"), pilot: T("pilots"), external: T("waits for something external"), observe: T("deployed"), check: T("waits for a check"), stale: T("stale"), late: T("late") };
 const kindsOf = (plans) => { const k = {}; for (const p of plans) if (!p.closed) for (const [x, n] of Object.entries(p.kinds ?? {})) k[x] = (k[x] ?? 0) + n; return k; };
 const kindsText = (k) => Object.entries(KIND_SHORT).filter(([x]) => k[x]).map(([x, t]) => `${t} ${k[x]}`).join(" · ");
 const hangPills = (k) => { const rest = Object.entries(k).reduce((a, [x, n]) => a + (x === "owner" ? 0 : n), 0);
@@ -544,6 +557,8 @@ const HANG_KINDS = [
     ["pilot", T("Pilots"), T("open pilots: the nearest check on top, an overdue one highlighted")],
     ["external", T("Waits for something external"), T("a queue, another person, a date — not my decision")],
     ["observe", T("Deployed, not closed"), T("observation: close with a measured effect")],
+    // acceptance (010): a reported stage — the work is over, what hangs is the check (the core puts the row before the late ones)
+    ["check", T("Reported, waits for a check"), T("the work is reported: the checker accepts it with an evidence or sends it back to work")],
     ["stale", T("Stale"), T("in progress, no events for 5+ working days")],
     ["late", T("Late"), T("the planned end by the baseline has passed, or the «remaining» date has passed, and there are no writes on the stage after it")],
 ];

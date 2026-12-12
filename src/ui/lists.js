@@ -140,6 +140,8 @@ export function renderHanging(container, view, state = {}) {
             box.append(tb);
             continue;
         }
+        // a check row (acceptance, 010) needs nothing of its own: the generic row below carries the title and the stage link,
+        // the core's why ("reported dd.mm, waits for a check by …") and the addressee in "waits for:" (the checker, or the plan owner)
         for (const r of own) {
             // promises (009): a plan-level row (planLevel, key null) is the plan itself — the title links to the plan page,
             // no stage or question link (a question row carries question, a stage row its key — the three are told apart);
@@ -287,7 +289,8 @@ export function renderFeed(container, view, state = {}) {
         ...agents.filter((a) => a.owner_key && !humans.some((p) => p.key === a.owner_key)).map((a) => [a.key, `${T("agent ")}${a.name}`])];
     if (f.who && !whoOpts.some(([k]) => k === f.who)) whoOpts.push([f.who, f.who]);
     const planOpts = [[null, T("all")], ...(view.plans ?? []).map((p) => [p.name, `${p.title} · ${p.name}`])];
-    const evOpts = [[null, T("all")], ...Object.entries(EVENT).filter(([k]) => k !== "log").map(([k, t]) => [k, t]), ["log", T("log entry")], [T("fix"), "fix"]];
+    // the "event" filter: accept matches the pilots' and the stages' reports alike (010), so its option is the neutral "accepted"
+    const evOpts = [[null, T("all")], ...Object.entries(EVENT).filter(([k]) => k !== "log").map(([k, t]) => [k, k === "accept" ? T("accepted") : t]), ["log", T("log entry")], [T("fix"), "fix"]];
     const on = [f.plan, f.who, f.via, f.ev, f.kind].filter(Boolean).length;
     work.append(h("div", { class: "top" }, h("h1", {}, T("Feed")),
         h("span", { class: "m" }, `${T("who recorded what · newest on top · on the page ")}${rows.length}${view.next ? T(" (older exist)") : ""}${view.before ? T(" · older page") : ""}`)));
@@ -314,11 +317,13 @@ export function renderFeed(container, view, state = {}) {
             h("td", { class: `au${legacy ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, r)),
             // the stage (plan) title first, its id — a link to the Gantt — on the line below it
             h("td", { class: "p" }, h("div", { class: "ftl" }, r.title ?? r.planTitle), h("div", { class: "kid" }, h("a", { href, title: `${r.planTitle}${r.title ? ` — ${r.title}` : ""}` }, r.key ? `${r.plan}/${r.key}` : r.plan))),
-            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === "fix" ? T("fix") : EVENT[r.ev] ?? r.ev)),
+            // the badge: the pilot's rows keep the pilot's labels ("pilot accepted"); the stage's rows (010) name the acceptance themselves
+            h("td", { class: "e" }, h("span", { class: `evk ${r.ev}` }, park ? PARK_LABEL[r.ev] ?? r.ev : r.ev === "log" ? T("log entry") : r.ev === "fix" ? T("fix") : r.src === "pilot" ? EVENT[r.ev] ?? r.ev : r.ev === "accept" ? T("accepted") : r.ev === "reject" ? T("rejected") : EVENT[r.ev] ?? r.ev)),
             park ? h("td", {}, `${PARK_LABEL[r.ev] ?? r.ev} ${r.key ? `${T("stage ")}${r.plan}/${r.key}` : `${T("plan ")}${r.plan}`}`, ...(r.text ? [" — «", mdInline(r.text, view), "»"] : [])) :
             r.src === "now" ? h("td", { class: "nw" }, r.now ? nowNodes(view, r.now) : T("cleared")) :
-            // event fix: its own row — what was done to the stage and why; the original event does not change
-            r.src === "fix" ? h("td", {}, T("event fix: "), EVENT[r.fix?.ev] ?? r.fix?.ev ?? T("event"), " — ",
+            // event fix: its own row — what was done to the stage and why; the original event does not change. Fixes are of stage events
+            // only, so accept and reject (010) are named as in the stage's rows above
+            r.src === "fix" ? h("td", {}, T("event fix: "), r.fix?.ev === "accept" ? T("accepted") : r.fix?.ev === "reject" ? T("rejected") : EVENT[r.fix?.ev] ?? r.fix?.ev ?? T("event"), " — ",
                 r.fix?.op === "annul" ? T("annulled") : r.fix?.op === "restore" ? T("restored") : `${T("time ")}${r.fix?.at_new != null ? pilotNextText(r.fix.at_new) : "?"}`,
                 " · ", mdInline(r.text, view)) :
             // a pilot event: its text first, the pilot id (a link to the "Pilots" screen) on the line below it

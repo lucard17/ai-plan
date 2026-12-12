@@ -406,6 +406,23 @@ pdue() { node -e 'process.stdout.write(new Date(Date.now() + Number(process.argv
 for c in "promise ex/w4 --hours 6 --due \"$(pdue 9)\" --why page-check" "promise ex/c --due \"$(pdue -3)\" --why page-check" "promise ex --due \"$(pdue -40)\" --why page-check"; do
     out=$(eval "\"\$P\" $c" 2>&1) || bad "promises fixture: $c — $out"; done
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" promises /p/ex w4 c
+# acceptance (010) on the page, written with the CLI on an own base: r1 names a check and reports (done → reported, hangs as a
+# "check" row), r2 is accepted by the checker with the evidence (a URL — a link in the panel journal), r3 is rejected back to work
+# (the panel's rejected line with the reason). The checker is a person with an account (PLAN_ACTOR): the right to accept goes by it
+if [ "$have_browser" = 1 ]; then
+    AB_DB="$(newdb ac-page)"
+    ABCHK='{"id":"9101","email":"chkx@x.ru","name":"Checker"}'
+    for c in "person chkx \"Checker\""; do
+        out=$(eval "PLAN_DB=\"$AB_DB\" PLAN_ACTOR='$ABCHK' \"\$P\" $c" 2>&1) || bad "accept fixture (checker): $c — $out"; done
+    for c in "init ab \"Acceptance page\"" "track T \"Track\" --plan ab" "add r1 T \"Reported\" 1 --check mr --checker chkx --plan ab" "add r2 T \"Accepted\" 1 --check protocol --checker chkx --plan ab" "add r3 T \"Rejected\" 1 --check mr --checker chkx --plan ab" \
+        "start ab/r1" "done ab/r1 --effect \"the MR is open\"" "start ab/r2" "done ab/r2 --effect \"the protocol is ready\"" "start ab/r3" "done ab/r3 --effect \"the draft\""; do
+        out=$(eval "PLAN_DB=\"$AB_DB\" \"\$P\" $c" 2>&1) || bad "accept fixture: $c — $out"; done
+    for c in "accept ab/r2 --evidence \"https://git.example.com/group/repo/-/merge_requests/12\"" "reject ab/r3 --why \"the protocol is not the one we agreed\""; do
+        out=$(eval "PLAN_DB=\"$AB_DB\" PLAN_ACTOR='$ABCHK' \"\$P\" $c" 2>&1) || bad "accept fixture (checker): $c — $out"; done
+    abport=$(freeport); PLAN_DB="$AB_DB" "$P" serve --port "$abport" >/dev/null 2>&1 & abpid=$!
+    ready "$abport" "$abpid" "serve accept" && browser "http://127.0.0.1:$abport" accept /p/ab r1 r2 r3
+    kill "$abpid" 2>/dev/null; wait "$abpid" 2>/dev/null
+fi
 # several plans in one Gantt (own base: three plans with stages): select sa and sc → "Show together" → only they are on the canvas;
 # "All plans" shows all three
 if [ "$have_browser" = 1 ]; then
