@@ -2588,7 +2588,21 @@ got="$(for x in a b c d; do printf '%s=%s ' "$x" "$(pst $x)"; done)"
 case "$got" in "a=- b=- c=20"*" d=- ") ok "show: a, b, d — no dates (itself and by the chain), c — with a date";; *) bad "show after park pk/a: $got";; esac
 expect "show: parked"           '"parked": "self"'      k show pk/a
 expect "show: the park record in the journal" "park — a disk is needed first" k show pk/a
-expect "park of a started one — refused"     "only an unstarted stage can be parked" k park pk/c --why "in work"
+# park of a started stage (plan-park-started): the start stays a fact, dates/Load/Hanging are gone, the chain behind it is parked, return is unpark or work
+k init ps "Park started" >/dev/null; k track A "Track" --plan ps >/dev/null; k person lia "Lia" >/dev/null
+k add a A "Started" 3 --who lia --plan ps >/dev/null; k add b A "Behind" 2 --waits a --plan ps >/dev/null; k add c A "Other" 2 --who lia --plan ps >/dev/null
+k start ps/a >/dev/null; k start ps/c >/dev/null; k done ps/c --effect "ok" >/dev/null
+expect "park of a done stage — refused"       "only an unstarted or an in-progress stage can be parked" k park ps/c --why "closed"
+expect "park of a started stage"              "ps/a park"            k park ps/a --why "no assignee, prototype not continued"
+expect "show: a parked started stage"         '"parked": "self"'     k show ps/a
+expect "show: b is parked by the chain"       '"parked": "chain"'    k show ps/b
+k hanging --plain | grep -q 'ps/a' && bad "hanging: a parked started stage hangs" || ok "hanging: a parked started stage is absent"
+expect "plan park: a parked started stage does not block it" "ps park" k park ps --why "whole plan on hold"
+k unpark ps >/dev/null
+expect "unpark of a started stage"            "ps/a unpark"          k unpark ps/a
+expect "show: the stage is back in dates"     '"status": "progress"' k show ps/a
+k park ps/a --why "again" >/dev/null; k mr ps/a app!1 >/dev/null
+expect "an event of work returns it (implicit unpark)" "implicit: mr a" k sql --plan ps "select why from plan_parks where key = 'a' order by id desc limit 1"
 expect "unpark by the chain — refused"     "by the chain"            k unpark pk/b
 expect "unpark of a stage"              "pk/a unpark"           k unpark pk/a
 got="$(for x in a b d; do pst $x; done | grep -c '^20[0-9][0-9]-')"

@@ -1,5 +1,5 @@
-- [ ] 1. core: `parkTx` accepts `progress`; `unscheduledOf` and its callers treat a parked `progress` stage as unscheduled (self and chain)
-- [ ] 2. core: implicit unpark on `done` of a parked stage; plan park ignores parked stages when looking for busy ones
-- [ ] 3. Hanging, Load, report, For-me: a parked started stage is absent (tests per place)
-- [ ] 4. UI: the parked mark and the "≈ N d if started" line for a started stage; park button on a started stage
-- [ ] 5. docs/model.md, docs/reference.md; tests (core, CLI, browser)
+- [x] 1. core: `parkTx` accepts `progress`; `unscheduledOf` and its callers treat a parked `progress` stage as unscheduled (self and chain)
+- [x] 2. core: plan park ignores parked stages when looking for busy ones
+- [x] 3. Hanging, Load, report, For-me: a parked started stage is absent (tests per place)
+- [x] 4. UI: generic parked rendering already covers a started stage (no new button)
+- [x] 5. docs/model.md, docs/reference.md; tests (core, CLI, browser)

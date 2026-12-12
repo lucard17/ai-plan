@@ -897,7 +897,9 @@ function unscheduledOf(lp, st, pk, X = null) {
         if (seen.has(k)) return out.has(k);
         seen.add(k);
         const i = items.get(k);
-        if (!i || st.get(k)?.status !== "plan") return false;
+        // a stage not yet started, or a started one parked itself (park-started): its start stays a fact, it has no dates while parked
+        const sk = st.get(k)?.status;
+        if (!i || !(sk === "plan" || (sk === "progress" && pk.items.has(k)))) return false;
         const kind = pk.plan ? "plan" : pk.items.has(k) ? "self" : (i.waits ?? []).map((w) => (isCross(w) ? !!X?.un(w) : un(w))).some(Boolean) ? "chain" : null;
         if (kind) out.set(k, kind);
         return !!kind;
@@ -4074,7 +4076,7 @@ function reportView0(s, ctx, { from, to = from, plan: only, logSuffix = "" } = {
             const evIn = x.events.filter((e) => inP(e.at));
             for (const e of evIn) tick(e.at, name);
             const work = evIn.filter((e) => e.ev !== "hitch"), hit = evIn.filter((e) => e.ev === "hitch"), lg = logsBy.get(i.key) ?? [], pkIn = parkIn.get(i.key) ?? [];
-            const parked = x.status === "plan" && !x.dropped && (planParked || parkedItems.has(i.key));
+            const parked = (x.status === "plan" || x.status === "progress") && !x.dropped && (planParked || parkedItems.has(i.key));
             const status = x.dropped ? "drop" : x.status;
             const base0 = { id, plan: name, key: i.key, title: i.title, status, ...(i.who ? { who: i.who } : {}), ...unplannedField(u) };
             for (const e of hit) out.hitches.push(noUndef({ id, plan: name, key: i.key, title: i.title, at: day(e.at), why: e.why, cost: e.cost, ...unplannedField(u) }));
@@ -5904,14 +5906,14 @@ function parkTx(s, ctx, name, { key = null, why } = {}) {
     const st = foldFull(s.db, plan, events), pk = parksOf(s, name);
     if (key == null) {
         if (pk.plan) fail("conflict", `plan ${name} is already parked (since ${pk.plan.at})`);
-        const busy = live(plan, st).items.filter((i) => ["progress", "observe"].includes(st.get(i.key).status));
+        const busy = live(plan, st).items.filter((i) => ["progress", "observe"].includes(st.get(i.key).status) && !pk.items.has(i.key));
         if (busy.length) fail("conflict", `plan ${name} cannot be parked: stages in progress:\n${busy.map((i) => `  ${name}/${i.key}  ${LABEL[st.get(i.key).status]}  ${i.title}`).join("\n")}\nclose them first (done --effect) or drop them (drop --why)`);
     } else {
         const x = st.get(key);
         if (x.dropped) fail("conflict", `${id} is dropped`);
         if (pk.plan) fail("conflict", `plan ${name} is parked as a whole: a stage is not parked separately`);
         if (pk.items.has(key)) fail("conflict", `${id} is already parked (since ${pk.items.get(key).at})`);
-        if (x.status !== "plan") fail("conflict", `${id} is ${LABEL[x.status]}: only an unstarted stage can be parked`);
+        if (x.status !== "plan" && x.status !== "progress") fail("conflict", `${id} is ${LABEL[x.status]}: only an unstarted or an in-progress stage can be parked`);
     }
     const at = todayTz();
     insertPark(s.db, name, { key, item_uid: key == null ? null : plan.items.find((i) => i.key === key).uid, at, ev: "park", why: String(why) }, authorOf(ctx));

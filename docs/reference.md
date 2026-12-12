@@ -726,7 +726,7 @@ The mode "there are stages and an estimate, but no dates": not urgent, as needed
 | Command | What |
 | ---- | ---- |
 | `aiplan park <plan> --why "…"` | park the plan; the right — the plan owner; refusal if there are stages in progress or under observation |
-| `aiplan park <plan>/<key> --why "…"` | park a stage in a live plan; the right — as for stage events; only an unstarted stage, not in a parked plan |
+| `aiplan park <plan>/<key> --why "…"` | park a stage in a live plan; the right — as for stage events; an unstarted or an in-progress stage (not deployed, reported or done), not in a parked plan |
 | `aiplan unpark <plan>[/<key>] [--why "…"]` | return: dates from today, the baseline is a snapshot of that day |
 
 - **The journal** `plan_parks` (`park`/`unpark`; `item_uid` null — the plan, otherwise a stage; `why`, `uid`, `actor_user_id`, `via`, `actor_agent`, `recorded_at`)

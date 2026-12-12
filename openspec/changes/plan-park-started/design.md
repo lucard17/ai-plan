@@ -4,7 +4,7 @@
 2. **What counts as parkable.** `x.status` is `plan` or `progress`. `observe`, `reported`, `done`, dropped — refused with the status named.
 3. **The fact of the start is kept.** `unscheduledOf` today skips everything but `plan`; it learns `progress` for a stage parked itself (`self`) and
    for the chain behind it. Dates are not computed while parked; the first event after unpark does not rewrite `start`.
-4. **Return.** Explicit `unpark`, or an event of work on the parked stage: `start`, `mr`, `deployed` (as now) and `done`. `rebaseAfterUnpark`
+4. **Return.** Explicit `unpark`, or an event of work on the parked stage: `start`, `mr`, `deployed` (as now); `done` closes the stage and the park record is moot, as for an unstarted one. `rebaseAfterUnpark`
    takes the baseline of that day, so slip is not charged for the time spent parked.
 5. **Plan park.** `parkTx` for a plan counts as "busy" only stages in progress or observed that are not parked themselves.
 6. **Hanging, Load, reports.** A parked started stage hangs only as a question (as any parked stage) and is absent from Load; the report lists it

@@ -428,7 +428,6 @@ assert.ok(errs.some((x) => /\.mjs/.test(x)), "the details go to the service's st
     assert.match(up.why, /start c/);
     assert.ok(up.uid);
     // a parked stage in a live plan: it and its dependents have no dates, an independent one is as before
-    assert.throws(() => park(k, bob, "pk", { key: "c", why: "already in progress" }), code("conflict"), "a started stage is not parked");
     assert.throws(() => park(k, own, "pk", { why: "stages in progress" }), code("conflict"), "a plan with a stage in progress is not parked");
     const cEnd = item("c").end;
     park(k, bob, "pk", { key: "a", why: "a disk is needed first, there is none" });

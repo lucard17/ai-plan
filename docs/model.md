@@ -244,7 +244,9 @@ owner's right) and a stage (`park <plan>/<key>`, the right as for stage events).
   gone:** dates, slack, the critical path, slip, a place in people's Load and in Hanging: parked work has nothing to slip against. Instead
   of dates — "≈ N work d if started" — the length of the chain by estimates without a calendar.
 - A stage depending on a parked stage is parked too (along the chain); independent stages are counted as usual.
-- Only work not yet started can be parked: a started stage does not lose its dates, its start is a fact.
+- A stage in progress can be parked too (a stalled prototype with no assignee): its start stays in the journal as a fact, but while parked it has
+  no dates and no place in Load and Hanging, and the stages behind it are parked along the chain. Deployed, reported and done stages are not parked:
+  their state is a fact the plan stands on.
 - **Return** is an explicit `unpark` or the first event that starts work (`start`, `mr`, `deployed`). An implicit return **materialises as
   a journal entry** with the event's author and that event's uid (`event_uid`): the state folds over one table, and Feed shows it as a
   mark on the event, not as a separate line. On return, a baseline of that day is taken: slip is measured from the real start, not from
