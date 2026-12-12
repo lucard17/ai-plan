@@ -8,6 +8,7 @@ const ME_GROUPS = [
     ["stale", T("Stale"), ["stale"]],
     ["observe", T("Deployed, not closed"), ["observe"]],
     ["late", T("Late"), ["late"]],
+    ["check", T("Waits for my check"), ["check"]],
 ];
 const meQHref = (view, id) => `${B(view)}/questions?state=open#${encodeURIComponent(`q-${String(id).replace("/Q-", "-")}`)}`;
 export function renderMe(container, view, state = {}) {

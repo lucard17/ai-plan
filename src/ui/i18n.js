@@ -161,6 +161,7 @@ const PLAN_RU = {
     "July": "июль",
     "June": "июнь",
     "Late": "Отстаёт",
+    "Waits for my check": "Ждёт моей проверки",
     "Link the stage": "Привязать этап",
     "Load": "Загрузка",
     "March": "март",

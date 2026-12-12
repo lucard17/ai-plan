@@ -209,10 +209,10 @@ export function renderDone(container, view, state = {}) {
     for (const r of rows) {
         const g = groups.get(r.plan) ?? groups.set(r.plan, { title: r.planTitle ?? r.plan, items: new Map(), loose: [], last: "" }).get(r.plan);
         if (r.at > g.last) g.last = r.at;
-        const key = r.kind === "milestone" ? r.key ?? r.id.split("/").slice(1).join("/") : r.item ? r.item.split("/").slice(1).join("/") : null;
+        const key = r.kind === "milestone" || r.kind === "reported" ? r.key ?? r.id.split("/").slice(1).join("/") : r.item ? r.item.split("/").slice(1).join("/") : null;
         if (key == null) { g.loose.push(r); continue; }
         const it = g.items.get(key) ?? g.items.set(key, { key, ms: null, logs: [], title: r.kind === "log" ? r.itemTitle ?? key : r.title, last: "" }).get(key);
-        if (r.kind === "milestone") { it.ms = r; it.title = r.title; } else it.logs.push(r);
+        if (r.kind === "milestone" || r.kind === "reported") { it.ms = r; it.title = r.title; } else it.logs.push(r);
         if (r.at > it.last) it.last = r.at;
     }
     const anyOpen = !!state.allLogs;

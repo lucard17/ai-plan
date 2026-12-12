@@ -641,7 +641,7 @@ export function renderGantt(container, view, state = {}) {
             const p = r.p, poff = new Set(p.off ?? []);
             la(r.y, h("div", { class: "lrow", onclick: () => { filter.who = filter.who === p.key ? null : p.key; rerender(); } },
                 h("i", { class: "who-dot", style: `background:${p.color}` }), h("span", { class: "t" }, p.name)));
-            const mine = allItems.filter((i) => i.who === p.key && i.status !== "done" && i.s);
+            const mine = allItems.filter((i) => i.who === p.key && i.status !== "done" && i.status !== "reported" && i.s);
             for (let n = 0; n < days; n++) {
                 const dd = new Date(+t0 + n * DAY), key = dd.toISOString().slice(0, 10);
                 if (off(dd) || poff.has(key)) {
