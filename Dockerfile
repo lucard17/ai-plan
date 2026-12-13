@@ -1,8 +1,8 @@
 # ai-plan shared service image (aiplan serve --shared) — behind a trusted gateway (docs/gateway.md); example deployment: deploy/compose.yml.
-# Build from the repository root: docker build -t ai-plan .   (another base: --build-arg BASE=node:22-alpine)
+# Build from the repository root: docker build -t ai-plan .   (another base: --build-arg BASE=node:22-alpine3.24; pinned because Alpine 3.25 has no postgresql16 for the test stage)
 # Run: PLAN_SERVICE_KEY (32+ characters) and PLAN_DB only from the container's environment; publish no port, only the gateway reaches it.
 # Stop: SIGTERM (docker stop) — the service closes connections and the base and exits 0.
-ARG BASE=node:22-alpine
+ARG BASE=node:22-alpine3.24
 
 # ── regression: an image of a broken tool is not built. Runs as USER node, like the service. Postgres runs next to the stage
 # (initdb in /tmp, trust on 127.0.0.1); browser checks SKIP here (no Chromium) — the local run before a merge covers them.
