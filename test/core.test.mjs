@@ -4767,6 +4767,45 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.ok(dv.rows.some((r) => r.key === "r" && r.kind === "milestone" && r.verified), "Done: an accepted one is a milestone with the evidence");
     k.db.close();
 }
+// basis (011): an optional reference to the confirmation an event stands on; stored, shown with the event, exported and imported, never read by the fold
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("basis.db");
+    const own = { actor: withActor(k, { id: "95", email: "bown@x.ru", name: "bown", roles: [] }), via: "cli" };
+    const T = C.todayTz();
+    C.initPlan(k, own, { name: "bs", title: "Basis" });
+    C.upsertTrack(k, own, "bs", { key: "T", title: "T" });
+    C.addItem(k, own, "bs", { key: "a", track: "T", title: "A", dur: 1 });
+    C.addItem(k, own, "bs", { key: "b", track: "T", title: "B", dur: 1 });
+    const evs = (key) => C.planView(k, own, "bs").items.find((i) => i.key === key).events;
+    // an event with a basis keeps it (trimmed); without one nothing changes
+    const r = C.addEvent(k, own, "bs", "a", { ev: "start", at: T, basis: "  https://chat.example/pl/abc123  " });
+    assert.equal(r.basis, "https://chat.example/pl/abc123", "basis: the answer carries it, trimmed");
+    assert.equal(evs("a")[0].basis, "https://chat.example/pl/abc123", "basis: the stage journal shows it");
+    C.addEvent(k, own, "bs", "b", { ev: "start", at: T });
+    assert.equal(evs("b")[0].basis ?? null, null, "basis: an event without one has none");
+    assert.equal(Object.hasOwn(evs("b")[0], "basis"), false, "basis: the field is absent, the view of old events does not change");
+    // refused: empty, blank, too long, not a string
+    for (const bad of ["", "   ", "x".repeat(501), 5]) assert.throws(() => C.addEvent(k, own, "bs", "a", { ev: "wait", why: "waiting for the answer", at: T, basis: bad }), code("invalid"), `basis: ${JSON.stringify(String(bad).slice(0, 12))} is refused`);
+    assert.doesNotThrow(() => C.addEvent(k, own, "bs", "a", { ev: "wait", why: "waiting for the answer", at: T, basis: "x".repeat(500) }), "basis: 500 characters is the limit");
+    // the status fold does not read it: the same events with and without a basis give the same state
+    C.addEvent(k, own, "bs", "a", { ev: "done", effect: "the effect", at: T, basis: "answer:42" });
+    C.addEvent(k, own, "bs", "b", { ev: "done", effect: "the effect", at: T });
+    const st = (key) => C.planView(k, own, "bs").items.find((i) => i.key === key).status;
+    assert.equal(st("a"), st("b"), "basis: the status fold is the same with and without a basis");
+    // export → import keeps it; an export without it imports as before
+    const ex = C.exportPlan(k, own, "bs");
+    assert.ok(ex.events.some((e) => e.ev === "start" && e.basis === "https://chat.example/pl/abc123"), "export: the event carries its basis");
+    assert.ok(ex.events.every((e) => e.basis === undefined || typeof e.basis === "string"), "export: no null basis");
+    const k2 = newStore("basis2.db");
+    C.importPlan(k2, local, { name: "bs2", plan: C.exportPlan(k, own, "bs", { structure: true }), events: ex.events, logs: ex.logs ?? [] });
+    const back = C.planView(k2, local, "bs2").items.find((i) => i.key === "a").events;
+    assert.equal(back.find((e) => e.ev === "start").basis, "https://chat.example/pl/abc123", "import: the basis comes back");
+    const k3 = newStore("basis3.db");
+    C.importPlan(k3, local, { name: "bs3", plan: C.exportPlan(k, own, "bs", { structure: true }), events: ex.events.map(({ basis, ...e }) => e), logs: ex.logs ?? [] });
+    assert.equal(C.planView(k3, local, "bs3").items.find((i) => i.key === "a").events.find((e) => e.ev === "start").basis ?? null, null, "import: an export without a basis imports as before");
+    k.db.close(); k2.db.close(); k3.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

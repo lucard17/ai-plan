@@ -155,6 +155,7 @@ Rights: the structure right for a plan or a stage; for a question its author, it
 | Command | |
 | --- | --- |
 | `add` / `set` `--check mr\|protocol\|schema\|research\|decision` `--checker <person>` | name how the result is confirmed and who accepts it (`-` clears) |
+| any event command (`start`, `done`, `mr`, `wait`, `accept`, `reject`, `shift`, …) `--basis "<link or id>"` | the confirmation the entry stands on (1–500 characters): a link to a chat message, a post or an answer id. Stored with the event and shown by `show` and the stage panel; not checked, not used by the schedule |
 | `done <plan>/<key>` | on a stage with a check — a report: status `reported`, the stage waits for a check (the stages that wait for it may start) |
 | `accept <plan>/<key> --evidence "…" [--why "…"]` | the checker accepts: the stage is `done`, verified, with the evidence |
 | `reject <plan>/<key> --why "…"` | the checker returns the stage to work |

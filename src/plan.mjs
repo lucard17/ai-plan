@@ -2796,7 +2796,9 @@ const X = exec(place), LOG_SUFFIX = PLACE[place].suffix;
 if (place === "remote" && REMOTE_DENY.has(cmd) && cmd !== "build") throw new PlanError("bad_request", `${cmd} is local only: plan ${NAME} is on the server (${URL_})`);
 // rights, the plan exists, a closed plan is read-only: checked before parsing the command's arguments (core operations check the same themselves; the server on its side)
 const { plan } = place === "local" ? core.openPlan(s, ctx, cmd, NAME) : {};
-const ev = async (key, e) => said(place, await X.addEvent(NAME, key, { ...e, at: flags.at, ...takeOf() }));
+// --basis (011): the confirmation the entry stands on (a link or an id), for any event command
+const basisOf = () => { if (flags.basis === undefined) return {}; if (flags.basis === true || !String(flags.basis).trim()) die("--basis needs a value: a link or an id of the confirmation"); return { basis: String(flags.basis) }; };
+const ev = async (key, e) => said(place, await X.addEvent(NAME, key, { ...e, at: flags.at, ...takeOf(), ...basisOf() }));
 // acceptance (010) in a stage line (ls, show): "check mr by X" — how the result is confirmed and who accepts it; a report waits for a check,
 // an accepted one carries the evidence, a rejected one the reason. The day — dd.mm, as in the rest of the output; a long text — one line, cut
 const ddm = (x) => (x ? `${String(x).slice(8, 10)}.${String(x).slice(5, 7)}` : "—");
@@ -2969,7 +2971,7 @@ switch (cmd) {
             const who = (kind) => [...v.events].reverse().find((e) => e.ev === kind && e.state !== "annulled")?.actor?.name ?? null;
             console.log(chkLine(v.item, { accept: who("accept"), reject: who("reject") }));
         }
-        for (const e of v.events) console.log(evFixLine(e, `${e.at} ${e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}` : ""}${e.cost != null ? ` cost ${fmtCost(e.cost)}` : ""}${e.why ? ` — ${e.why}` : ""}${e.effect ? ` — ${e.effect}` : ""}`));
+        for (const e of v.events) console.log(evFixLine(e, `${e.at} ${e.ev}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}` : ""}${e.cost != null ? ` cost ${fmtCost(e.cost)}` : ""}${e.why ? ` — ${e.why}` : ""}${e.effect ? ` — ${e.effect}` : ""}${e.basis ? ` · basis: ${e.basis}` : ""}`));
         // "remaining": the current one and the history (newest first)
         if (v.item.now) console.log(`remaining: ${nowLine(v.item.now)} (${v.item.now.at}, ${qWho(v.item.now.author)})`);
         for (const n of (v.item.nowLog ?? []).slice(v.item.now ? 1 : 0)) console.log(`  was ${n.at}: ${nowLine(n.text == null ? null : n)} (${qWho(n.author)})`);

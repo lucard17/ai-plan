@@ -138,7 +138,7 @@ const ORDER = { "before?": V.wait, "after_item?": V.wait };
 const REMOVED = V.obj({ key: V.key, "uid?": V.uuid, "title?": V.text, "track?": (v, f) => (typeof v === "string" && v.length <= 64 ? v : bad(`${f}: string`)), "track_uid?": V.uuid });
 const PLAN = V.obj({ "name?": V.name, "inbox?": V.bool, "uid?": V.uuid, "source_uid?": V.uid, "removed?": V.arr(REMOVED, 10_000), title: V.text, "area?": V.null(V.text), "note?": V.text, "goal?": V.key, "milestone?": V.key, "baseline?": V.date, "agent?": V.key, tracks: V.arr(TRACK, 200), items: V.arr(ITEM, 2000) });   // milestone and goal are one milestone (goal is the old name)
 const STRUCTURE = V.obj({ "title?": V.text, "note?": V.text, "goal?": V.key, "milestone?": V.key, "agent?": V.key, "tracks?": V.arr(TRACK, 200), items: V.arr(ITEM, 2000) });
-const EVENT_SPEC = { at: V.date, key: V.key, ev: V.ev, "mr?": V.mr, "why?": V.text, "effect?": V.text, "days?": V.days, "cost?": V.cost, "uid?": V.uid, "item_uid?": V.uuid, "via?": V.via };
+const EVENT_SPEC = { at: V.date, key: V.key, ev: V.ev, "mr?": V.mr, "why?": V.text, "effect?": V.text, "days?": V.days, "cost?": V.cost, "basis?": V.text, "uid?": V.uid, "item_uid?": V.uuid, "via?": V.via };
 const LOG_SPEC = { at: V.date, text: V.text, "unplanned_why?": V.null(V.text), "unplanned_from?": V.null(V.text), "item?": V.null(V.key), "mr?": V.null(V.mrList), "who?": V.null(V.key), "uid?": V.uid, "item_uid?": V.null(V.uuid), "via?": V.via };
 const EVENT = V.obj(EVENT_SPEC);
 const BASELINE = V.obj({ at: V.date, why: V.text, data: (v, f) => (typeof v === "string" && v.length <= BODY_MAX ? v : bad(`${f}: JSON string`)), "keymap?": V.null((v, f) => (typeof v === "string" && v.length <= BODY_MAX ? v : bad(`${f}: string`))) });
@@ -250,7 +250,7 @@ const B = {
     // rollout_target/rollout_unit: the rollout target; null clears it (CLI --rollout -)
     patchItem: V.obj({ ...ORDER, "title?": V.text, "dur?": V.null(V.dur), "track?": V.key, "after?": V.null(V.date), "waits?": V.null(V.arr(V.wait)), "mr?": V.arr(V.mr), "who?": V.null(V.key), "note?": V.null(V.text), "unplanned?": V.null(V.unplanned), "unplanned_from?": V.null(V.text), "agent?": V.null(V.key), "rollout_target?": V.null(PTARGET), "rollout_unit?": V.null(PUNIT), "check?": V.null(CHECK), "checker?": V.null(V.key) }),
     // take: the reason to "take" someone else's stage (a session agent; core: only start / mr / deployed / done / wait)
-    event: V.obj({ ev: V.ev, "why?": V.text, "effect?": V.text, "mr?": V.mr, "days?": V.days, "cost?": V.cost, "at?": V.date, "take?": V.text, "due?": V.null(V.text) }),
+    event: V.obj({ ev: V.ev, "why?": V.text, "effect?": V.text, "mr?": V.mr, "days?": V.days, "cost?": V.cost, "basis?": V.text, "at?": V.date, "take?": V.text, "due?": V.null(V.text) }),
     // fix of a stage event: annul | restore | at; time format and meaning (order, future) are the core's
     fixEvent: V.obj({ ev: (v, f) => (core.EVENT_FIXES.has(v) ? v : bad(`${f}: ${[...core.EVENT_FIXES].join(" | ")}`)), "at?": V.text, why: V.text }),
     log: V.obj({ text: V.text, "item?": V.key, "mr?": V.mrList, "who?": V.key, "at?": V.date, "unplanned?": V.text, "from?": V.text }),

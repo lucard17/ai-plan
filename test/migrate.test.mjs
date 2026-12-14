@@ -18,8 +18,8 @@ if (!baseUrl) { console.log("migrate SKIP (no PLAN_TEST_PG_URL)"); process.exit(
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MIG1 = join(HERE, "../src/migrations/001_base.sql");
-// the port's working directory has ten migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares, 006 ext refs, 007 plan snaps, 008 bot leads, 009 promises, 010 acceptance): the code schema version is 10
-const CODE_VERSION = 10;
+// the port's working directory has eleven migrations (001 base, 002 co-owners, 003 spaces, 004 boards, 005 draft shares, 006 ext refs, 007 plan snaps, 008 bot leads, 009 promises, 010 acceptance, 011 basis): the code schema version is 11
+const CODE_VERSION = 11;
 const urlOf = (name) => { const u = new URL(baseUrl); u.pathname = "/" + name; return u.href; };
 const rand = () => Math.floor(Math.random() * 1e8).toString(36);
 const dbName = "plan_m_" + process.pid + "_" + rand();
@@ -65,7 +65,7 @@ const schemaRows = (conn) => rows(conn, "select version from plan_schema order b
 // ── pure functions: no live database, but under the same SKIP (one file) ──
 test("migrate: migrationsIn and codeSchemaVersion — working directory", () => {
     const files = migrationsIn();
-    eq(files.length, CODE_VERSION, "the port has exactly ten migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql, 006_ext_refs.sql, 007_plan_snaps.sql, 008_bot_leads.sql, 009_promises.sql, 010_acceptance.sql");
+    eq(files.length, CODE_VERSION, "the port has exactly eleven migrations: 001_base.sql, 002_co_owners.sql, 003_spaces.sql, 004_boards.sql, 005_draft_shares.sql, 006_ext_refs.sql, 007_plan_snaps.sql, 008_bot_leads.sql, 009_promises.sql, 010_acceptance.sql, 011_basis.sql");
     eq(files[1].name, "co_owners", "the name of 002 is co_owners");
     eq(files[2].name, "spaces", "the name of 003 is spaces");
     eq(files[3].name, "boards", "the name of 004 is boards");
@@ -75,10 +75,11 @@ test("migrate: migrationsIn and codeSchemaVersion — working directory", () => 
     eq(files[7].name, "bot_leads", "the name of 008 is bot_leads");
     eq(files[8].name, "promises", "the name of 009 is promises");
     eq(files[9].name, "acceptance", "the name of 010 is acceptance");
+    eq(files[10].name, "basis", "the name of 011 is basis");
     eq(files[0].version, 1, "the first is version 1");
     eq(files[0].name, "base", "the name of 001 is base");
     eq(files[files.length - 1].version, codeSchemaVersion(), "codeSchemaVersion is the highest version");
-    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 10");
+    eq(codeSchemaVersion(), CODE_VERSION, "code schema version is 11");
 });
 
 test("migrate: a gap or a duplicate file number — refused with the names", () => {
@@ -235,10 +236,10 @@ test("migrate: working directory — a clean database reaches the code version (
     const w = openPgSync(urlOf(realName));
     try {
         const code = codeSchemaVersion();
-        eq(code, CODE_VERSION, "code version is 10");
+        eq(code, CODE_VERSION, "code version is 11");
         const r = migrate(w);
         eq(r.from, 0, "from"); eq(r.to, code, "to — the code version");
-        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises", "acceptance"], "applied — base, co_owners, spaces, boards, draft_shares, ext_refs, plan_snaps, bot_leads, promises and acceptance");
+        eqJson(r.applied, ["base", "co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises", "acceptance", "basis"], "applied — base, co_owners, spaces, boards, draft_shares, ext_refs, plan_snaps, bot_leads, promises, acceptance and basis");
         eqJson(migrate(w).applied, [], "repeat — nothing");
         eqJson(checkSchema(w), { db: code, code }, "checkSchema — current");
     } finally { w.close(); }
@@ -251,7 +252,7 @@ test("migrate: 001 → 002 (co-owners) on a database with data — additive, the
         eq(migrate(w, { dir: only1 }).to, 1, "the database is at 001");
         w.prepare("insert into plans (name, title, created_at, owner_user_id, uid) values ('epic', 'Epic', '2026-01-01', '7', 'aaaaaaaa-0000-4000-8000-000000000001')").run();
         const r = migrate(w);
-        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 10, applied: ["co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises", "acceptance"] }, "002…010 applied on top of 001");
+        eqJson({ from: r.from, to: r.to, applied: r.applied }, { from: 1, to: 11, applied: ["co_owners", "spaces", "boards", "draft_shares", "ext_refs", "plan_snaps", "bot_leads", "promises", "acceptance", "basis"] }, "002…011 applied on top of 001");
         eq(one(w, "select additive from plan_schema where version = 2").additive, true, "002 is recorded as additive");
         eq(one(w, "select count(*)::int as n from plan_owner_marks").n, 0, "the journal is empty: nothing changes for existing plans");
         eq(one(w, "select owner_user_id from plans where name = 'epic'").owner_user_id, "7", "the plan keeps its single owner");
@@ -286,6 +287,9 @@ test("migrate: 001 → 002 (co-owners) on a database with data — additive, the
         assert(/append-only/.test(errOf(() => w.prepare("delete from promises").run())), "promises delete is refused");
         // 009 → 010 on a populated base: the acceptance columns of items are added, null for the stages already there (done closes them as before)
         eq(one(w, "select additive from plan_schema where version = 10").additive, true, "010 (acceptance) is recorded as additive");
+        // 010 → 011: events.basis is added, null for the events already there; 1…500 characters or null
+        eq(one(w, "select additive from plan_schema where version = 11").additive, true, "011 (basis) is recorded as additive");
+        eq(one(w, "select is_nullable y from information_schema.columns where table_name = 'events' and column_name = 'basis'").y, "YES", "events.basis is nullable: an old writer leaves it null");
         eqJson(rows(w, "select column_name n, is_nullable y from information_schema.columns where table_name = 'items' and column_name in ('check_kind', 'checker', 'checker_uid', 'check_set_at') order by column_name").map((r) => `${r.n}:${r.y}`),
             ["check_kind:YES", "check_set_at:YES", "checker:YES", "checker_uid:YES"], "the four acceptance columns of items are nullable");
         w.prepare("insert into items (plan, key, track, title, dur, sort, uid) values ('epic', 'a', 'T', 'A', 1, 1, 'aaaaaaaa-0000-4000-8000-000000000002')").run();

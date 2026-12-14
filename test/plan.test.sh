@@ -417,7 +417,7 @@ if [ "$have_browser" = 1 ]; then
     for c in "init ab \"Acceptance page\"" "track T \"Track\" --plan ab" "add r1 T \"Reported\" 1 --check mr --checker chkx --plan ab" "add r2 T \"Accepted\" 1 --check protocol --checker chkx --plan ab" "add r3 T \"Rejected\" 1 --check mr --checker chkx --plan ab" \
         "start ab/r1" "done ab/r1 --effect \"the MR is open\"" "start ab/r2" "done ab/r2 --effect \"the protocol is ready\"" "start ab/r3" "done ab/r3 --effect \"the draft\""; do
         out=$(eval "PLAN_DB=\"$AB_DB\" \"\$P\" $c" 2>&1) || bad "accept fixture: $c — $out"; done
-    for c in "accept ab/r2 --evidence \"https://git.example.com/group/repo/-/merge_requests/12\"" "reject ab/r3 --why \"the protocol is not the one we agreed\""; do
+    for c in "accept ab/r2 --evidence \"https://git.example.com/group/repo/-/merge_requests/12\" --basis \"answer:7q\"" "reject ab/r3 --why \"the protocol is not the one we agreed\""; do
         out=$(eval "PLAN_DB=\"$AB_DB\" PLAN_ACTOR='$ABCHK' \"\$P\" $c" 2>&1) || bad "accept fixture (checker): $c — $out"; done
     abport=$(freeport); PLAN_DB="$AB_DB" "$P" serve --port "$abport" >/dev/null 2>&1 & abpid=$!
     ready "$abport" "$abpid" "serve accept" && browser "http://127.0.0.1:$abport" accept /p/ab r1 r2 r3
@@ -4569,6 +4569,19 @@ if ready "$coport" "$copid" "serve --shared (co-owners)"; then
     expect "boards: the closed space's board is hidden" '"code":"not_found"' curl -s "${COB[@]}" "$CU/api/boards/view?board=team/vault/none"
     kill "$copid" 2>/dev/null; wait "$copid" 2>/dev/null
 fi
+# basis (011): --basis on an event command is stored and shown by show; an empty or valueless one is refused; an event without it is as before
+BS_DB="$(newdb basis)"
+bq() { PLAN_DB="$BS_DB" "$P" "$@"; }
+bq init bq "Basis" >/dev/null; bq track T "Track" --plan bq >/dev/null; bq add a T "stage a" 1 --plan bq >/dev/null; bq add b T "stage b" 1 --plan bq >/dev/null
+expect "basis CLI: start with a basis"       "recorded"          bq start bq/a --basis "https://chat.example/pl/abc123"
+expect "basis CLI: show prints the basis"    "basis: https://chat.example/pl/abc123" bq show bq/a
+expect "basis CLI: a flag without a value"   "--basis needs a value" bq start bq/b --basis
+expect "basis CLI: an empty basis"           "--basis needs a value" bq start bq/b --basis "  "
+expect "basis CLI: too long"                 "--basis is a non-empty string of at most 500" bq start bq/b --basis "$(printf 'x%.0s' $(seq 1 501))"
+expect "basis CLI: done keeps a basis"       "recorded"          bq done bq/a --effect "done for sure" --basis "answer:42"
+expect "basis CLI: show prints the second"   "basis: answer:42"  bq show bq/a
+expect "basis CLI: an event without one"     "recorded"          bq start bq/b
+if bq show bq/b 2>&1 | grep -q "basis:"; then bad "basis CLI: an event without a basis prints none"; else ok "basis CLI: an event without a basis prints none"; fi
 # summary: on PG the run's bases leave the server before the summary (the fallback for a crash/signal is plan_tmpdir_hook in cleanup, tmpdir.sh);
 # the summary line (compare "core ok"/"authz ok" of the core and rights suites)
 plan_pg_cleanup || bad "pg cleanup: the run's bases were not removed from the server"

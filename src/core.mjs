@@ -538,7 +538,7 @@ function warmPlanEvents(db, pairs) { // [name, uid]
     for (const [n, u] of need) if (u != null && !c.has(`ev|${n}`)) c.set(`ev|${n}`, M.get(u) ?? []);
 }
 // a plan's whole event journal (removed stages included), for a transfer: the key is the current address, item_uid is the stage; authors adds the entry's author
-const allEvents = (db, name, { authors = false } = {}) => db.prepare(`select e.at, ${ITEM_KEY("i", "e.key")} key, e.ev, e.mr, e.why, e.effect, e.days, e.cost, e.uid, e.item_uid${authors ? ", e.actor_user_id, e.via, e.actor_agent" : ""}
+const allEvents = (db, name, { authors = false } = {}) => db.prepare(`select e.at, ${ITEM_KEY("i", "e.key")} key, e.ev, e.mr, e.why, e.effect, e.days, e.cost, e.basis, e.uid, e.item_uid${authors ? ", e.actor_user_id, e.via, e.actor_agent" : ""}
     from events e left join items i on i.uid = e.item_uid where e.plan_uid = ${PU} order by e.id`).all(name)
     .map((e) => Object.fromEntries(Object.entries(e).filter(([, v]) => v !== null)));
 // a plan's log entries for a transfer: item / who are the current addresses of the stage and the person (a snapshot if the entity is gone)
@@ -620,8 +620,8 @@ function insertEvent(db, ctx, plan, e, who = authorOf(ctx), { recordedAt = new D
     const pu = needPlanUid(db, plan);
     const iu = itemRef(db, plan, e.item_uid, e.key);
     if (!iu) fail("invalid", `event ${e.at} ${e.ev}: no stage ${e.key}`);
-    return db.prepare(`insert into events (plan, at, key, ev, mr, why, effect, days, recorded_at, actor_user_id, via, uid, actor_agent, plan_uid, item_uid, cost) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${ignore ? " on conflict do nothing" : ""}`)
-        .run(plan, e.at, e.key, e.ev, e.mr ?? null, e.why ?? null, e.effect ?? null, e.days ?? null, recordedAt, who.actor, who.via, e.uid ?? randomUUID(), who.agent, pu, iu, e.cost ?? null);
+    return db.prepare(`insert into events (plan, at, key, ev, mr, why, effect, days, recorded_at, actor_user_id, via, uid, actor_agent, plan_uid, item_uid, cost, basis) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)${ignore ? " on conflict do nothing" : ""}`)
+        .run(plan, e.at, e.key, e.ev, e.mr ?? null, e.why ?? null, e.effect ?? null, e.days ?? null, recordedAt, who.actor, who.via, e.uid ?? randomUUID(), who.agent, pu, iu, e.cost ?? null, e.basis ?? null);
 }
 function insertLog(db, plan, l, who, { uid = l.uid ?? randomUUID(), recordedAt = new Date().toISOString(), remoteId = null, ignore = false } = {}) {
     const pu = needPlanUid(db, plan);
@@ -3091,7 +3091,7 @@ function journalShape(evs, logs, src) {
     const inc = incomingItems(src);
     for (const e of evs) {
         if (!isObj(e) || !isStr(e.key) || !isStr(e.at) || !EVENTS.has(e.ev)) bad("an event is { at, key, ev ∈ start|review|wait|mr|deployed|done|shift|drop }");
-        if (!optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || !optStr(e.uid) || !optStr(e.item_uid) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !costOk(e.cost))) bad(`event ${e.at} ${e.key}: mr, why, effect, uid, item_uid are strings, days is an integer, cost is working days > 0`);
+        if (!optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || !optStr(e.basis) || !optStr(e.uid) || !optStr(e.item_uid) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !costOk(e.cost))) bad(`event ${e.at} ${e.key}: mr, why, effect, uid, item_uid are strings, days is an integer, cost is working days > 0`);
         eventShape(null, e);
     }
     if (!Array.isArray(logs)) bad("logs is an array");
@@ -4669,7 +4669,7 @@ function upsertPlanTx(s, ctx, { name, plan: src, events: evs = [], logs = [], ba
                 if (ex.plan_uid !== pu || cols.some((c) => (ex[c] ?? null) !== (x[c] ?? null)) || (keyCol && (ex.cur ?? null) !== (x[keyCol] ?? null))) fail("conflict", `uid ${x.uid} is taken by another record`);
                 return false;
             });
-            const newEvs = fresh("events", evs, ["at", "ev", "mr", "why", "effect", "days", "cost"], "key");
+            const newEvs = fresh("events", evs, ["at", "ev", "mr", "why", "effect", "days", "cost", "basis"], "key");
             const newLogs = fresh("logs", logs, ["at", "text", "mr", "unplanned_why", "unplanned_from"], "item");
             const newCloses = fresh("plan_closes", closes, ["at", "ev", "why", "forced"]);
             const newParks = fresh("plan_parks", parks, ["at", "ev", "why"], "key");
@@ -5010,7 +5010,7 @@ function syncShape(x) {
     if (!isStr(x.plan.title) || !optStr(x.plan.baseline)) bad("title must be a string");
     for (const f of ["events", "logs", "closes", "baselines", "people", "parks", "questions", "question_events", "nows", "pilots", "pilot_events", "pilot_marks", "event_fixes", "cards", "item_cards", "snaps", "refs", "promises", "plan_snaps"]) if (x[f] !== undefined && !Array.isArray(x[f])) bad(`${f} must be an array`);
     const rec = (r) => isObj(r) && isStr(r.uid) && isStr(r.at) && isStr(r.recorded_at) && optStr(r.actor_user_id) && optStr(r.via) && optStr(r.actor_agent) && optStr(r.item_uid);
-    for (const e of x.events ?? []) if (!rec(e) || !isStr(e.key) || !EVENTS.has(e.ev) || !optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !(e.ev === "hitch" && costOk(e.cost)))) bad("event");
+    for (const e of x.events ?? []) if (!rec(e) || !isStr(e.key) || !EVENTS.has(e.ev) || !optStr(e.mr) || !optStr(e.why) || !optStr(e.effect) || !optStr(e.basis) || (e.days != null && !Number.isInteger(e.days)) || (e.cost != null && !(e.ev === "hitch" && costOk(e.cost)))) bad("event");
     for (const l of x.logs ?? []) if (!rec(l) || !isStr(l.text) || !optStr(l.item) || !optStr(l.mr) || !optStr(l.who) || !optStr(l.unplanned_why) || !optStr(l.unplanned_from) || (l.id != null && !Number.isSafeInteger(l.id))) bad("log entry");
     for (const c of x.closes ?? []) if (!rec(c) || !["close", "reopen"].includes(c.ev) || !isStr(c.why) || !optStr(c.forced)) bad("close");
     for (const b of x.baselines ?? []) if (!isObj(b) || !isStr(b.at) || !isStr(b.why) || !isStr(b.data) || !optStr(b.keymap)) bad("baseline snapshot");
@@ -5635,6 +5635,14 @@ function removeItemTx(s, ctx, name, key) {
 // a journal event: start · review · wait · mr · deployed · done · shift · drop; written only if the plan passes check after it
 // requirements for an event by kind are the same for writing an event, import and publish (reconciliation on the server); plan: check that the stage exists
 export function eventShape(plan, e) {
+    const r = eventShape0(plan, e);
+    // basis (011): the confirmation the entry stands on, an optional string 1…BASIS_MAX for any kind of event
+    if (e.basis == null) return r;
+    if (typeof e.basis !== "string" || !e.basis.trim() || e.basis.trim().length > BASIS_MAX) fail("invalid", `${e.ev}: --basis is a non-empty string of at most ${BASIS_MAX} characters (a link or an id of the confirmation)`);
+    return { ...r, basis: e.basis.trim() };
+}
+export const BASIS_MAX = 500;
+function eventShape0(plan, e) {
     if (!isObj(e) || !EVENTS.has(e.ev)) fail("invalid", `event is { key, ev ∈ ${[...EVENTS].join("|")} }`);
     const { key, ev, why, effect, mr, days, cost } = e;
     if (plan && !plan.items.some((i) => i.key === key)) fail("invalid", `event ${ev}: no stage ${key}`);
@@ -5689,17 +5697,17 @@ function acceptRight(s, ctx, plan, it, cmd) {
     if (isPlanOwner(planRow(s, plan.name), a)) return; // the plan row (owner, co-owners): openPlan's plan carries no owner, and isPlanOwner lets everyone into an ownerless plan
     no("for its checker or the plan owner");
 }
-function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, take, due } = {}) {
+function addEventTx(s, ctx, name, key, { ev, why, effect, mr, days, cost, at, take, due, basis } = {}) {
     if (!EVENTS.has(ev)) fail("bad_request", `unknown event ${String(ev).slice(0, 40)} (${[...EVENTS].join("|")})`);
     // review (an event before questions existed) is compatible: a question to this stage, the text is why; the review event is no longer written
     if (ev === "review") {
         if (!why) fail("invalid", "review: --why is required");
-        if (effect != null || mr != null || days != null || cost != null) fail("invalid", "review: only --why and --due (a question to the stage)");
+        if (effect != null || mr != null || days != null || cost != null || basis != null) fail("invalid", "review: only --why and --due (a question to the stage)");
         const r = askTx(s, ctx, name, { text: why, items: [key], at, due }, { cmd: "review" });
         return { plan: name, key: r.items[0], ev: "review", at: r.at, question: r.id, to: r.to };
     }
     const { plan, events } = openPlan(s, ctx, ev, name);
-    const e = eventShape(null, { key: need(plan, key, s), ev, why, effect, mr, days, cost });
+    const e = eventShape(null, { key: need(plan, key, s), ev, why, effect, mr, days, cost, basis });
     if (ev === "shift" && plan.items.find((i) => i.key === e.key)?.dur === null) fail("invalid", "shift: a stage without an estimate has nothing to shift: its measure is the fact; to set an estimate: set --dur N");
     // acceptance (010): the stage must name a check and be reported (a done at or after the moment the check was set); the right goes by the
     // stage — its checker, else the plan owner — and never by its assignee (design "Rights")
@@ -5769,7 +5777,7 @@ const foldFixes = (e, fixes) => {
 // the stage view takes its own subset: the same id order as a single query
 const planEventsRaw = (db, plan) => smemo(db, `evx|${plan.uid}`, () => {
     const by = new Map();
-    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent, recorded_at, item_uid iu from events where plan_uid = ? order by id").all(plan.uid);
+    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, basis, actor_user_id, via, actor_agent, recorded_at, item_uid iu from events where plan_uid = ? order by id").all(plan.uid);
     for (const r of rows) (by.get(r.iu) ?? by.set(r.iu, []).get(r.iu)).push(r);
     return { by, fx: eventFixes(db, rows.map((r) => r.uid)) };
 });
@@ -5780,7 +5788,7 @@ const buildEventViews = (rows, fx, itemKey, A, canFix) => rows.map((r, n) => {
         // view: views-equal compares the plan byte by byte, new fields (n, can, state, at_was, fixes) only after the shared ones
         return { at, key: itemKey, ev: r.ev,
             ...(r.mr != null ? { mr: r.mr } : {}), ...(r.why != null ? { why: r.why } : {}), ...(r.effect != null ? { effect: r.effect } : {}),
-            ...(r.days != null ? { days: r.days } : {}), ...(r.cost != null ? { cost: r.cost } : {}),
+            ...(r.days != null ? { days: r.days } : {}), ...(r.cost != null ? { cost: r.cost } : {}), ...(r.basis != null ? { basis: r.basis } : {}),
             uid: r.uid, ...A.of(r), n: n + 1,
             ...(canFix ? { can: { fix: !!canFix(r) } } : {}),   // "fix" from the panel: the same right as for the write (fix-event)
             state: annulled ? "annulled" : "in force", ...(fixes.some((f) => f.ev === "at" && f.at_new != null) ? { at_was: r.at } : {}),
@@ -5788,7 +5796,7 @@ const buildEventViews = (rows, fx, itemKey, A, canFix) => rows.map((r, n) => {
     });
 const itemEventViews = (db, plan, itemUid, itemKey, A, canFix) => {
     if (scache(db)) { const { by, fx } = planEventsRaw(db, plan); return buildEventViews(by.get(itemUid) ?? [], fx, itemKey, A, canFix); }
-    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, actor_user_id, via, actor_agent, recorded_at from events where item_uid = ? and plan_uid = ? order by id").all(itemUid, plan.uid);
+    const rows = db.prepare("select uid, ev, at, mr, why, effect, days, cost, basis, actor_user_id, via, actor_agent, recorded_at from events where item_uid = ? and plan_uid = ? order by id").all(itemUid, plan.uid);
     return buildEventViews(rows, eventFixes(db, rows.map((r) => r.uid)), itemKey, A, canFix);
 };
 // fixes in a move (export, publish, import) and in sync/mirror: the same fields as in the base; sync also has id (cursor f), write time and author

@@ -788,7 +788,7 @@ try {
         const j = await evalJs(`(() => { const ev = [...document.querySelectorAll('.side.open .ev')].find((x) => x.querySelector('.el')?.textContent.startsWith('accepted by'));
             if (!ev) return null; const a = ev.querySelector('.m a');
             return { el: ev.querySelector('.el')?.textContent ?? "", m: ev.querySelector('.m')?.textContent ?? "", href: a?.getAttribute('href') ?? "" }; })()`);
-        j && j.el === `accepted by ${v.accBy}` && j.href === v.ev && j.m.includes(v.ev)
+        j && j.el === `accepted by ${v.accBy}` && j.href === v.ev && j.m.includes(v.ev) && j.m.includes("basis: answer:7q")
             ? ok(`accept: the accepted line — "${j.el}", the evidence is a link`) : bad(`accept: no accepted line — ${JSON.stringify(j)}, the view ${JSON.stringify(v)}`);
         // the rejected stage: the panel's rejected line — the day, who and the reason
         await go(`${path}#${rej}`);

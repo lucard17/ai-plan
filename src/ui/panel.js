@@ -677,7 +677,7 @@ function fillPanel(side, i, c) {
         side.append(h("div", { class: `ev${ann ? " ann" : ""}`, "data-ev": e.uid ?? null },
             // the journal is the stage's own: accept and reject (010) are named "accepted by <who>" / "rejected by <who>" (stageEvText)
             h("div", { class: "el" }, `${stageEvText(e)}${e.mr ? ` ${e.mr}` : ""}${e.days ? ` ${e.days > 0 ? "+" : ""}${e.days}${T(" working days")}` : ""}${e.cost != null ? `${T(" · cost ")}${e.cost < 0.05 ? "< 0.1" : String(Math.round(e.cost * 10) / 10)}${T(" working days")}` : ""}`),
-            h("div", { class: "m" }, [fmtS(e.at.slice(0, 10)), e.why && mdInline(e.why, view, c), e.effect && mdInline(e.effect, view, c)].filter(Boolean).flatMap((x, n) => (n ? [" · ", x] : [x]))),
+            h("div", { class: "m" }, [fmtS(e.at.slice(0, 10)), e.why && mdInline(e.why, view, c), e.effect && mdInline(e.effect, view, c), e.basis && h("span", {}, T("basis: "), mdInline(e.basis, view, c))].filter(Boolean).flatMap((x, n) => (n ? [" · ", x] : [x]))),
             h("div", { class: `au${!e.via || e.via === "legacy" ? " legacy" : ""}`, title: T("who recorded · through what") }, authorLine(view, e)),
             fa ? h("div", { class: "fx" }, `${T("annulled ")}${authorLine(view, fa.author)} ${fmtS(String(fa.at).slice(0, 10))}: ${fa.why ?? ""}`) : null,
             fr ? h("div", { class: "fx" }, `${T("restored ")}${authorLine(view, fr.author)}: ${fr.why ?? ""}`) : null,

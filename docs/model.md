@@ -177,6 +177,10 @@ structure: it is not needed.
   it (`checker`). On such a stage `done` is a report: the stage is `reported` (finished for the schedule, waiting for a check); the checker
   closes it with `accept` and the evidence, or returns it with `reject` and a reason. The assignee never accepts their own stage. A stage
   with no `check` closes on `done` as before. The events `accept` and `reject` are in the stage journal like the others.
+- **Basis of an event** (011, `events.basis`) — any journal event may carry an optional short reference to the confirmation it stands on (a link
+  to a chat message, a post or an answer id; 1–500 characters). It is stored and shown with the event (CLI `show`, the stage panel, export,
+  import, sync); the service does not open it or check that it exists, and the fold, the schedule and the rights never read it. Old events
+  have none.
 - **Named snapshots** (`plan_snaps`) — a plan fixed at a moment under a name: its structure (stage and track uids, so a rename is
   seen as a rename) and the computed rows at that moment; the name is unique per plan forever, `now` is reserved, the baseline is
   untouched. `export` and `sync` carry them like the other journals — `sync` by the cursor `y`.

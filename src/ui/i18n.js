@@ -397,6 +397,7 @@ const PLAN_RU = {
     "earlier": "раньше",
     "effect": "эффект",
     "effect: ": "эффект: ",
+    "basis: ": "основание: ",
     "effort": "трудоёмкость",
     "effort: ": "трудоёмкость: ",
     "empty diagram": "пустая схема",
