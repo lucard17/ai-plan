@@ -4886,16 +4886,27 @@ export function draftOf(s, ctx, d, cmd = "export") {
     return { name: d, src: here ?? r.draft_of, srcUid: r.draft_of_uid ?? null, server: r.draft_src === "server", structure, title: plan.title };
 }
 const notHere = (x) => { if (x.server) fail("bad_request", `draft ${x.name}: source ${x.src} is on the server: diff and apply go through the client (aiplan draft)`); };
-// the draft's difference with the current source: a dry run of applyStructure
+// the fingerprint of a draft's structure (plan-draft-expect): 16 hex characters of the sha256 of its canonical JSON (keys sorted, so the same content gives
+// the same fingerprint); a reviewer's "ok" is tied to it, `draft apply --expect` refuses when the draft has changed since
+const canonJson = (v) => (Array.isArray(v) ? `[${v.map(canonJson).join(",")}]` : isObj(v) ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonJson(v[k])}`).join(",")}}` : JSON.stringify(v) ?? "null");
+export const draftFingerprint = (structure) => createHash("sha256").update(canonJson(structure)).digest("hex").slice(0, 16);
+// the difference of the draft with the current source: a dry run of applyStructure
 export function draftDiff(s, ctx, d) {
     const x = draftOf(s, ctx, d);
     notHere(x);
-    return { ...applyStructure(s, ctx, x.src, { structure: x.structure, why: `draft ${d}`, dry: true }), name: d, src: x.src };
+    return { ...applyStructure(s, ctx, x.src, { structure: x.structure, why: `draft ${d}`, dry: true }), name: d, src: x.src, fingerprint: draftFingerprint(x.structure) };
+}
+// the check of --expect: the fingerprint of the draft now against the one the question was asked about
+export function draftExpect(x, expect) {
+    if (expect == null) return;
+    const now = draftFingerprint(x.structure);
+    if (String(expect).trim() !== now) fail("conflict", `draft ${x.name} changed after the question: its fingerprint is ${now}, expected ${String(expect).trim()} — ask again about the current version (aiplan draft diff ${x.name})`);
 }
 // apply a draft to its source (the right is the source owner's) and close the draft, in one transaction
-function applyDraftTx(s, ctx, d, { why } = {}) {
+function applyDraftTx(s, ctx, d, { why, expect } = {}) {
     const x = draftOf(s, ctx, d, "apply");
     notHere(x);
+    draftExpect(x, expect);
     return tx(s.db, () => {
         const r = applyStructure(s, ctx, x.src, { structure: x.structure, why: why ?? `from draft ${d}`, dry: false });
         closeDraft(s, ctx, d, `applied to ${x.src}`);

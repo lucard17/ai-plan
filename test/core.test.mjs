@@ -4806,6 +4806,31 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(C.planView(k3, local, "bs3").items.find((i) => i.key === "a").events.find((e) => e.ev === "start").basis ?? null, null, "import: an export without a basis imports as before");
     k.db.close(); k2.db.close(); k3.db.close();
 }
+// draft fingerprint (plan-draft-expect): the same content gives the same fingerprint, any edit changes it, apply --expect refuses a draft changed after the question
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("fp.db");
+    const own = { actor: withActor(k, { id: "96", email: "fown@x.ru", name: "fown", roles: [] }), via: "cli" };
+    C.initPlan(k, own, { name: "fp", title: "Fingerprint" }); C.upsertTrack(k, own, "fp", { key: "T", title: "Track" });
+    C.addItem(k, own, "fp", { key: "a", track: "T", title: "stage a", dur: 1 });
+    const d = C.createDraft(k, own, "fp").name;
+    const f1 = C.draftDiff(k, own, d).fingerprint;
+    assert.match(f1, /^[0-9a-f]{16}$/, "fingerprint: 16 hex characters");
+    assert.equal(C.draftDiff(k, own, d).fingerprint, f1, "fingerprint: the same content, the same fingerprint");
+    C.addItem(k, own, d, { key: "b", track: "T", title: "added in the draft", dur: 1 });
+    const f2 = C.draftDiff(k, own, d).fingerprint;
+    assert.notEqual(f2, f1, "fingerprint: an edit of the draft changes it");
+    assert.throws(() => C.applyDraft(k, own, d, { expect: f1 }), code("conflict"), "apply --expect: a draft changed after the question is refused");
+    assert.equal(C.planView(k, own, "fp").items.some((i) => i.key === "b"), false, "apply --expect: nothing was applied");
+    assert.throws(() => C.applyDraft(k, own, d, { expect: "  " }), code("conflict"), "apply --expect: a blank fingerprint is not a match");
+    const r = C.applyDraft(k, own, d, { expect: f2 });
+    assert.deepEqual(r.added ?? [], ["b"], "apply --expect: the reviewed version is applied");
+    assert.equal(C.planView(k, own, "fp").items.some((i) => i.key === "b"), true, "apply --expect: the stage is in the source");
+    const d2 = C.createDraft(k, own, "fp", { as: "fp~fown~second" }).name;
+    C.addItem(k, own, d2, { key: "c", track: "T", title: "no expect", dur: 1 });
+    assert.deepEqual(C.applyDraft(k, own, d2).added ?? [], ["c"], "apply without --expect works as before");
+    k.db.close();
+}
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

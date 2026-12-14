@@ -152,6 +152,10 @@ entity: all commands, views and the Gantt work on it with no special code.
   facts, not experiments.
 - `draft diff` compares with the **current** source, not with the moment of copying: the source lives on meanwhile. `draft apply` is the
   same `apply` of structure, with the right of the source's owner; after applying, the draft is closed.
+- **Fingerprint.** `draft diff` (and a dry-run `apply`) print a short fingerprint of the draft's structure (16 hex characters: the same content, the same
+  fingerprint). A reviewer's "ok" belongs to the version they were shown, so whoever asks puts the fingerprint into the question and passes it
+  back with `draft apply --yes --expect <fingerprint>`: a draft changed after the question is refused (`conflict`, nothing applied, the draft stays
+  open) and the author asks again about the current version. Without `--expect` apply works as before.
 - `draft --local` is a copy of a server plan into the local base (`<plan>~local`): offline editing that leaves no trace on the server;
   `diff`/`apply` go against the server.
 - Drafts do not appear in Hanging, All plans, people's Load, the report, Done and Feed: they are not work, but a variant of it.

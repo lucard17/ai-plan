@@ -4582,6 +4582,14 @@ expect "basis CLI: done keeps a basis"       "recorded"          bq done bq/a --
 expect "basis CLI: show prints the second"   "basis: answer:42"  bq show bq/a
 expect "basis CLI: an event without one"     "recorded"          bq start bq/b
 if bq show bq/b 2>&1 | grep -q "basis:"; then bad "basis CLI: an event without a basis prints none"; else ok "basis CLI: an event without a basis prints none"; fi
+# draft fingerprint (plan-draft-expect): diff prints it, apply --expect refuses a draft changed after the question, the matching one applies
+bq draft bq >/dev/null; bq add nd T "new in the draft" 1 --plan "bq~me" >/dev/null
+BFP="$(bq draft diff "bq~me" 2>&1 | sed -n 's/^fingerprint: //p')"
+case "$BFP" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) ok "draft CLI: diff prints a fingerprint";; *) bad "draft CLI: diff prints a fingerprint — got «$BFP»";; esac
+expect "draft CLI: the fingerprint of the same draft is stable" "fingerprint: $BFP" bq draft diff "bq~me"
+expect "draft CLI: a changed draft is refused"  "changed after the question" bq draft apply "bq~me" --yes --expect 0000000000000000
+expect "draft CLI: --expect needs a value"       "--expect needs the fingerprint" bq draft apply "bq~me" --yes --expect
+expect "draft CLI: the reviewed version applies" "applied to bq" bq draft apply "bq~me" --yes --expect "$BFP"
 # summary: on PG the run's bases leave the server before the summary (the fallback for a crash/signal is plan_tmpdir_hook in cleanup, tmpdir.sh);
 # the summary line (compare "core ok"/"authz ok" of the core and rights suites)
 plan_pg_cleanup || bad "pg cleanup: the run's bases were not removed from the server"

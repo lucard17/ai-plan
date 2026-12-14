@@ -258,7 +258,7 @@ const B = {
     off: V.obj({ "to?": V.date, "why?": V.text }),
     // draft: only the name (the source comes from the path; a copy from the server is CLI-only, in its own database); apply takes a reason for removed stages
     draft: V.obj({ "as?": V.name }),
-    draftApply: V.obj({ "why?": V.text }),
+    draftApply: V.obj({ "why?": V.text, "expect?": V.text }),
     // a read-only link to a draft: its lifetime in days (1…SHARE_DAYS_MAX, default SHARE_DAYS: the core)
     draftShare: V.obj({ "days?": (v, f) => (Number.isInteger(v) && v >= 1 && v <= core.SHARE_DAYS_MAX ? v : bad(`${f}: integer 1…${core.SHARE_DAYS_MAX}`)) }),
     // rename: a plan gets a new name (format: core), a stage / track / person gets a new key

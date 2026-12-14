@@ -1124,15 +1124,18 @@ if (cmd === "draft") {
         const diff = (x) => printDiff(x, console.log);
         const dried = (e) => { if (e instanceof PlanError && e.detail) diff(e.detail); throw e; };
         const why = flags.why && flags.why !== true ? String(flags.why) : undefined;
+        const expectOf = () => { if (flags.expect === undefined) return undefined; if (flags.expect === true || !String(flags.expect).trim()) die("--expect needs the fingerprint printed by aiplan draft diff"); return String(flags.expect).trim(); };
         if (where === "local") {
             if (sub === "drop") { core.dropDraft(s, ctx, d); console.log(`draft ${d} thrown away [local]`); process.exit(0); }
             const x = core.draftOf(s, ctx, d, sub === "diff" ? "export" : "apply");
+            if (sub === "apply" && flags.yes) core.draftExpect(x, expectOf());   // the reviewed version: refused when the draft changed after the question
             // the difference — against the current source: in this base (the core) or on the server (REST: a dry run of apply)
             const run = (dry) => (x.server ? remote.request(...REST.applyStructure(x.srcUid ?? x.src, { structure: x.structure, why: why ?? (dry ? `draft ${d}` : `from draft ${d}`), dry }))
-                : dry ? core.draftDiff(s, ctx, d) : core.applyDraft(s, ctx, d, { why }));
+                : dry ? core.draftDiff(s, ctx, d) : core.applyDraft(s, ctx, d, { why, expect: expectOf() }));
             if (x.server && !URL_) throw new PlanError("bad_request", `draft ${d}: source ${x.src} is on the server — set PLAN_URL (env or ~/.config/aiplan/env)`);
             const r = await Promise.resolve().then(() => run(sub === "diff" || !flags.yes)).catch(dried);
             diff(r);
+            console.log(`fingerprint: ${r.fingerprint ?? core.draftFingerprint(x.structure)}`);
             if (r.applied && x.server) core.closeDraft(s, ctx, d, `applied to ${x.src}`);
             console.log(r.applied ? `applied to ${x.src}${x.server ? " [server]" : " [local]"}; draft ${d} closed` : sub === "diff" ? `draft ${d} against ${x.src}` : "dry run — to apply: --yes");
             process.exit(0);
@@ -1142,8 +1145,9 @@ if (cmd === "draft") {
         if (!row?.draft_of) throw new PlanError("invalid", `${d} is not a draft (aiplan draft <plan> — to create one)`);
         const base = `${pp(row.draft_of)}/drafts/${enc(d)}`;
         if (sub === "drop") { await remote.request("DELETE", base); console.log(`draft ${d} thrown away [server]`); process.exit(0); }
-        const r = await (sub === "diff" || !flags.yes ? remote.request("GET", `${base}/diff`) : remote.request("POST", `${base}/apply`, noNull({ why }))).catch(dried);
+        const r = await (sub === "diff" || !flags.yes ? remote.request("GET", `${base}/diff`) : remote.request("POST", `${base}/apply`, noNull({ why, expect: expectOf() }))).catch(dried);
         diff(r);
+        if (r.fingerprint) console.log(`fingerprint: ${r.fingerprint}`);
         console.log(r.applied ? `applied to ${row.draft_of} [server]; draft ${d} closed` : sub === "diff" ? `draft ${d} against ${row.draft_of}` : "dry run — to apply: --yes");
         process.exit(0);
     }
