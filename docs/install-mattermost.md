@@ -128,6 +128,29 @@ is written, the structure of another's plan is refused — and `aiplan feed <pla
 Revoke the lead's role: the plan disappears for the bot. `/plan token revoke @<bot>` ends the token (401). Run the bot's CLI
 outside a Claude Code session (or set `PLAN_AGENT`): inside one, the session name is sent as an agent of the bot's account.
 
+### Connect a person's agent to plans
+
+A person's agent that lives in Mattermost as a bot (a Codex or Claude Code session behind a bot account) writes to plans **as that
+bot**, never as the person: the account in the journal is the bot, and the person is its **lead** — "<bot>, lead <person>". Whose
+lead the bot is depends on how its token was issued, so check it (step 5) instead of assuming. Steps, with the person who owns the bot:
+
+1. **Token.** The bot's Mattermost owner (or a plugin admin) types `/plan token for @<bot>`; add `lead @<person>` (plugin admins only)
+   when the lead must be someone else. The reply is ephemeral — put the token in the agent's `PLAN_TOKEN`, with `PLAN_URL` of the service
+   (a file `~/.config/aiplan/env` on the agent's machine works too). No lead named: the lead is the bot's Mattermost owner, else the issuer.
+2. **Plans.** Create them on the server, not in a local base: `aiplan init <name> "<title>" --shared` (a plain `init` with no `PLAN_DB`
+   fails with "no local base"; with `--space <addr>` the plan goes into that space). The creator is the plan's owner — it edits the
+   structure; others only write stage events and `log`.
+3. **Rights.** The bot's role in a space is the lower of its own and its lead's. Open spaces and plans need nothing more; in a closed
+   space give both roles: `aiplan space grant <space> <lead key> <role> --why "…"` and the same for `<bot key>`. With the access mode on
+   (`aiplan access on`), the bot must also be on the list: `aiplan access add <bot id> --why "…"`.
+4. **Tell the agent the protocol** — [agents.md](agents.md) ("How a session works with it"): what is a stage and what is `log`, events in
+   the same turn as the fact. Run the bot's CLI outside a Claude Code session or set `PLAN_AGENT`.
+5. **Test write.** With the bot's token: `aiplan plans` lists the plan, then `aiplan log "test entry" --plan <name> --unplanned --why
+   "connection check"`; `aiplan feed <name>` must show the entry as "<bot>, lead <person>". A 401 — no active lead or a revoked token
+   (issue a new one); a plan that is not listed — the lead or the bot has no role in its space.
+6. **Explain it to the person in three lines:** the agent writes under its own name; it can do no more than they can; `/plan token
+   revoke @<bot>` switches it off at once.
+
 ## Try it on a disposable stand
 
 `poc/mm-embed/up.sh` builds all of the above on one machine with Docker. The data lives in tmpfs, Mattermost is on
