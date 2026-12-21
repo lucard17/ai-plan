@@ -24,6 +24,9 @@
 //   node browser.mjs <base> done <path>                    Done: log entries are folded; "+N log entries" unfolds N rows and folds back; "log entries unfolded";
 //                                                                the "via" filter is in the address
 //   node browser.mjs <base> areas <path> <area> <plan>  Areas: the plan is in its area's group, the rest in "other"; the area line in the "⋯" menu
+//   node browser.mjs <base> uicopy <path> <plan>       the plan's uid and its permanent link next to the title: "⧉ id" copies the uid, "⧉ link"
+//                                                                copies <origin>/s/<uid> (the link leads to the plan), "✓ copied" at the button;
+//                                                                "All plans" has no plan id row or copy buttons
 //   node browser.mjs <base> promises <path> <plain key> <late key>  promises (009) on the page: the stage panel's "promised … · N h"
 //                                                                line (the late part — red), the tick at the promised moment on the
 //                                                                Gantt row, the plan promise and the effort sums in the header, the
@@ -809,6 +812,30 @@ try {
         const line = await evalJs("document.querySelector('.pop .mi.area')?.textContent ?? ''");
         line.includes(area) ? ok(`areas: in the "⋯" menu — "${line}"`) : bad(`areas: menu line — "${line}"`);
         if (errors.length) bad(`areas: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "uicopy") {
+        // the plan's uid and its permanent link next to the plan title: "⧉ id" copies the uid, "⧉ link" copies <origin>/s/<uid> (which leads to
+        // the plan), the button says "✓ copied"; the view carries the uid; "All plans" has no plan id row or copy buttons. args: path, plan
+        const [path, plan] = args;
+        await go(path);
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json(); return { uid: w.uid ?? null, plan: w.plan }; })()`);
+        /^[0-9a-f-]{36}$/.test(v.uid ?? "") ? ok(`uicopy: the plan view carries its uid (${v.uid})`) : bad(`uicopy: the plan view has no uid — ${JSON.stringify(v)}`);
+        const ui = await evalJs(`(() => { const w = document.querySelector('.top .pidw'); if (!w) return null;
+            return { code: w.querySelector('code.pid')?.textContent ?? "", btns: [...w.querySelectorAll('button.cp')].map((b) => b.textContent), h1: document.querySelector('.top h1')?.textContent ?? "" }; })()`);
+        ui && ui.code === plan && ui.btns.join("|") === "⧉ id|⧉ link" ? ok(`uicopy: the plan id row — "${ui.code}" with "⧉ id" and "⧉ link"`) : bad(`uicopy: the plan id row — ${JSON.stringify(ui)}`);
+        const copy = (label) => evalJs(`(async () => { window.__copied = null; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } });
+            const b = [...document.querySelectorAll('.top .pidw button.cp')].find((x) => x.textContent === ${JSON.stringify(label)}); if (!b) return null; b.click(); await new Promise((r) => setTimeout(r, 50)); return { got: window.__copied, now: b.textContent }; })()`);
+        const id = await copy("⧉ id");
+        id?.got === v.uid ? ok(`uicopy: "⧉ id" copies the plan uid`) : bad(`uicopy: "⧉ id" — ${JSON.stringify(id)}, expected ${v.uid}`);
+        id?.now === "✓ copied" ? ok(`uicopy: the button says "✓ copied" after the click`) : bad(`uicopy: the button after the click — ${JSON.stringify(id)}`);
+        const lk = await copy("⧉ link"), want = `${new URL(base).origin}/s/${v.uid}`;
+        lk?.got === want ? ok(`uicopy: "⧉ link" copies the permanent link ${want}`) : bad(`uicopy: "⧉ link" — ${JSON.stringify(lk)}, expected ${want}`);
+        await go(`/s/${v.uid}`);
+        const land = await evalJs(`({ path: location.pathname, pid: document.querySelector('.top .pidw code.pid')?.textContent ?? "" })`);
+        land.path === `/p/${plan}` && land.pid === plan ? ok(`uicopy: the permanent link /s/<uid> leads to /p/${plan}`) : bad(`uicopy: the permanent link landed on ${JSON.stringify(land)}`);
+        await go("/all");
+        const all = await evalJs(`({ pidw: document.querySelectorAll('.top .pidw').length, pids: document.querySelectorAll('.top code.pid').length })`);
+        !all.pidw && !all.pids ? ok(`uicopy: "All plans" has no plan id or copy buttons`) : bad(`uicopy: "All plans" header — ${JSON.stringify(all)}`);
+        if (errors.length) bad(`uicopy: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "subset") {
         // several plans in one Gantt: checks in Plans → "Show together" → /all?plans=…, the canvas has exactly the checked ones; the checks
         // survive a redraw and the set's page has the same ones; "All plans" is all again

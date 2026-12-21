@@ -360,6 +360,8 @@ const PLAN_RU = {
     "comments": "комментарии",
     "continuation of pilot ": "продолжение пилота ",
     "copy link": "копировать ссылку",
+    "copy the plan uid": "копировать uid плана",
+    "copy the permanent link to the plan": "копировать постоянную ссылку на план",
     "copy the stage card: id, status, dates, MR, description, link": "копировать карточку этапа: id, статус, даты, MR, описание, ссылка",
     "copy: ": "копировать: ",
     "cost of waiting: ": "цена ожидания: ",

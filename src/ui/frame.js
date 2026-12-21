@@ -699,6 +699,7 @@ body.plan-drag{cursor:col-resize;user-select:none}
 .pg .who-dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:0 0 10px}
 .pg h1{font-size:18px;margin:0;color:var(--hi);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:0 1 auto}
 .pg .top{display:flex;align-items:center;gap:10px;min-height:30px;margin-bottom:8px;white-space:nowrap}
+.pg .top .pidw{display:inline-flex;align-items:center;gap:6px} .pg .top .pidw .cp{padding:1px 6px}
 .pg .top > *{flex:0 0 auto} .pg .top > h1{flex:0 1 auto} .pg .fill{flex:1 1 auto !important}
 .pg .top .m{color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 .pg .goal{font-size:12.5px;font-weight:600} .pg .goal.ok{color:color-mix(in oklab, #4ade80 70%, var(--text))} .pg .goal.bad{color:color-mix(in oklab, #f87171 70%, var(--text))}

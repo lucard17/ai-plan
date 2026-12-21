@@ -284,7 +284,10 @@ export function renderGantt(container, view, state = {}) {
     if (view.share) put(work, h("div", { class: "shareban", role: "note", "data-share": view.share.draft },
         T("Draft "), h("code", {}, view.share.draft), T(" of "), h("code", {}, view.share.src), T(" — read-only, shared until "), view.share.until));
     put(work, h("div", { class: "top" },
-            h("h1", { title: view.title }, view.title), view.groups ? null : h("code", { class: "pid" }, view.plan),
+            h("h1", { title: view.title }, view.title), view.groups ? null : h("span", { class: "pidw" }, h("code", { class: "pid" }, view.plan),
+                // the plan's uid and its permanent link — like the stage panel's "⧉ id" and "⧉ link" (not on a shared draft, not in a build file)
+                view.uid && !view.share ? copyBtn("⧉ id", () => view.uid, T("copy the plan uid")) : null,
+                view.uid && !view.share && origin() ? copyBtn(T("⧉ link"), () => `${shareBase(view)}/s/${view.uid}`, T("copy the permanent link to the plan")) : null),
             view.closed ? h("span", { class: "closed", title: view.closed.why }, `${T("closed ")}${fmtS(view.closed.at)}`) : null, parkedEl, goalEl, promiseEl, effortEl, aboutBtn, h("span", { class: "fill" }),
             popBtn(state, "help", "?", legend, T("legend and hints")),
             popBtn(state, "menu", "⋯", () => h("div", {},

@@ -3803,7 +3803,7 @@ function ganttView(s, ctx, p, evs, logSuffix) {
     const estimate = estimateOf(rs);
     // inputs from other plans are the Gantt's ghost bars: the target's title, status and dates (an available target is seen by every reader of the plan)
     const external = X ? [...new Set(p.items.flatMap((i) => (i.waits ?? []).filter(isCross)))].sort().map((w) => X.item(w)).filter(Boolean) : [];
-    return { kind: "gantt", plan: p.name, title: p.title, note: p.note, ...ownersField(s, p.name), today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), tracks: p.tracks, items, mrUrl: MR_URL,
+    return { kind: "gantt", plan: p.name, uid: p.uid, title: p.title, note: p.note, ...ownersField(s, p.name), today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), tracks: p.tracks, items, mrUrl: MR_URL,
         milestone: gmv, goal: gmv,
         ...(pk.plan ? { parked: parkInfo(A, pk.plan) } : {}), ...(estimate ? { estimate } : {}), ...(external.length ? { external } : {}) };
 }
