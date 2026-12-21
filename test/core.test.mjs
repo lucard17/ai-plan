@@ -3805,6 +3805,11 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.deepEqual(actorOfText("under sam").lead, { id: "81", key: "bsam", name: "bsam" }, "bots: an entry shows the lead it was written under");
     assert.deepEqual(actorOfText("under ann").lead, { id: "82", key: "bann", name: "bann" }, "bots: … and the new lead after the change");
     assert.equal(actorOfText("by a person").lead, undefined, "bots: a person's entry names no lead");
+    // the people list (views' people, the People section and the pickers) names the bot's CURRENT lead — bot: true, lead: { id, key, name };
+    // a person's row has no bot mark and no lead
+    const pl = SP.people(k), pBot = pl.find((p) => p.key === "bpm"), pSam = pl.find((p) => p.key === "bsam"), pAnn = pl.find((p) => p.key === "bann");
+    assert.deepEqual(pBot && { bot: pBot.bot, lead: pBot.lead }, { bot: true, lead: { id: "82", key: "bann", name: "bann" } }, "bots: the people list names the bot's current lead");
+    assert.deepEqual([pSam.bot, pSam.lead, pAnn.bot, pAnn.lead], [undefined, undefined, undefined, undefined], "bots: a person's row in the people list has no bot mark and no lead");
     // export and sync carry the lead journal of the bots among the authors (bot_leads), so a reader names the lead as the views do
     assert.deepEqual(SP.exportPlan(k, adm, "tp", { logs: true }).bot_leads?.map((r) => [r.bot_user_id, r.lead_user_id]), [["83", "81"], ["83", "82"]], "bots: export carries the leads of the bot authors");
     assert.deepEqual(SP.syncPlan(k, adm, "tp").bot_leads?.map((r) => r.lead_user_id), ["81", "82"], "bots: … and so does sync");

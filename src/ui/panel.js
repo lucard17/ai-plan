@@ -585,7 +585,7 @@ function fillPanel(side, i, c) {
     const prLine = i.promise ? promiseLine(i.promise, i.promiseLate) : null; // promises (009): the "promised … · N h" line, null without one
     const dl = h("dl", {},
         h("dt", {}, T("status")), h("dd", {}, i.waitingOwner ? [T("waits for a decision — "), mdInline(i.why, view, c)] : i.waitingExternal ? [T("waits for something external — "), mdInline(i.why, view, c)] : st.label),
-        h("dt", {}, T("assignee")), h("dd", {}, (i.who && people.get(i.who)?.name) ?? i.who ?? "—"),
+        h("dt", {}, T("assignee")), h("dd", {}, i.who && people.get(i.who) ? personLabel(people.get(i.who)) : i.who ?? "—"),
         ...(i.agent ? [h("dt", {}, T("agent")), h("dd", { class: "agent" }, agentText(i.agent))] : []),
         ...(i.plan ? [h("dt", {}, T("plan")), h("dd", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(i.plan)}` }, view.groups?.find((g) => g.key === i.plan)?.title ?? i.plan))] : []),
         h("dt", {}, T("forecast")), h("dd", {}, i.parked ? parkText(i) : `${fmtS(i.start)} – ${fmtS(i.end)}`),

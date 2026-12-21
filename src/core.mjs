@@ -3514,7 +3514,17 @@ const journalAuthors = (s, table, plan) => smemo(s.db, `ja|${table}|${plan}`, ()
 // MR link template, e.g. https://gitlab.example.com/group/{repo}/-/merge_requests/{n}; not set — MRs are shown as repo!N without a link (D7)
 const MR_URL = String(process.env.PLAN_MR_URL ?? "").trim() || null;
 // the list comes from peopleRows (the same query per scope; the order is set there too): the row shape is as before, without service columns
-const peopleList = (s) => smemo(s.db, "pplv", () => peopleRows(s.db).map((p) => ({ key: p.key, name: p.name, color: colorOr(p.color, "#94a3b8"), kind: p.kind, owner_key: p.owner_key, off: [...(s.poff.get(p.key) ?? [])].sort() })));
+// the list comes from peopleRows (the same query per scope; the order is set there too): the row shape is as before, without service columns;
+// a BOT (an account with rows in bot_leads, migration 008) also names its current lead — bot: true, lead: { id, key, name }, the same shape
+// the record authors carry (authorsRows), so the People section and the people pickers show the lead next to the bot: "<bot>, lead <person>"
+const peopleList = (s) => smemo(s.db, "pplv", () => {
+    const leads = botLeads(s.db), byAcct = new Map(peopleRows(s.db).filter((p) => p.account_id != null).map((p) => [String(p.account_id), p]));
+    return peopleRows(s.db).map((p) => {
+        const l = p.account_id != null ? leadOf(leads.get(String(p.account_id)), null) : null, lp = l ? byAcct.get(String(l.lead_user_id)) : null;
+        return { key: p.key, name: p.name, color: colorOr(p.color, "#94a3b8"), kind: p.kind, owner_key: p.owner_key, off: [...(s.poff.get(p.key) ?? [])].sort(),
+            ...(l ? { bot: true, lead: { id: String(l.lead_user_id), key: lp?.key ?? null, name: lp?.name ?? `account ${l.lead_user_id}` } } : {}) };
+    });
+});
 // batch preloading of what the views read (readScope): plans rows, structure, journals, closes, parked, baselines, "remaining", questions, pilots,
 // one "in (…)" query per group of misses; if everything is already cached, not a single query. Outside a scope it is a no-op
 // stage starts in a batch over a set of plans: st| is the same answer as the single query of agentsOfBuild (order by id: the last start wins)

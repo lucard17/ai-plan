@@ -27,6 +27,9 @@
 //   node browser.mjs <base> uicopy <path> <plan>       the plan's uid and its permanent link next to the title: "⧉ id" copies the uid, "⧉ link"
 //                                                                copies <origin>/s/<uid> (the link leads to the plan), "✓ copied" at the button;
 //                                                                "All plans" has no plan id row or copy buttons
+//   node browser.mjs <base> botlead <path> <key>        a bot's lead: "<bot>, lead <person>" in the People section, the "who" picker and the Feed's
+//                                                                author picker (as the author line names it); the bot's journal entry carries the lead,
+//                                                                a person's entry does not
 //   node browser.mjs <base> promises <path> <plain key> <late key>  promises (009) on the page: the stage panel's "promised … · N h"
 //                                                                line (the late part — red), the tick at the promised moment on the
 //                                                                Gantt row, the plan promise and the effort sums in the header, the
@@ -836,6 +839,38 @@ try {
         const all = await evalJs(`({ pidw: document.querySelectorAll('.top .pidw').length, pids: document.querySelectorAll('.top code.pid').length })`);
         !all.pidw && !all.pids ? ok(`uicopy: "All plans" has no plan id or copy buttons`) : bad(`uicopy: "All plans" header — ${JSON.stringify(all)}`);
         if (errors.length) bad(`uicopy: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "botlead") {
+        // the lead of a bot in the People section, the "who" picker and the Feed's author picker: "<bot>, lead <person>" (as the author line
+        // names it); the bot's entry in the stage journal carries the lead, a person's entry does not. args: path (/p/<plan>), stage key
+        const [path, key] = args, plan = path.split("/")[2];
+        await go(path);
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
+            const bot = w.people.find((p) => p.bot), lead = bot ? w.people.find((p) => p.key === bot.lead.key) : null;
+            return { bot: bot ? { key: bot.key, name: bot.name, lead: bot.lead } : null, lead: lead ? { key: lead.key, name: lead.name, bot: lead.bot ?? null, lead: lead.lead ?? null } : null,
+                stray: w.people.filter((p) => !p.bot && p.lead).length }; })()`);
+        v.bot && v.bot.lead && v.bot.lead.name && v.stray === 0 ? ok(`botlead: the view — bot ${v.bot.key} with lead ${JSON.stringify(v.bot.lead)}, no lead on other people`) : bad(`botlead: the view — ${JSON.stringify(v)}`);
+        const wantBot = v.bot ? `${v.bot.name}, lead ${v.bot.lead.name}` : "";
+        await evalJs("localStorage.setItem('tools.plan.sec', '\"people\"'); localStorage.setItem('tools.plan.secOpen', 'true')"); await go(path);
+        const rows = await evalJs(`[...document.querySelectorAll('.sp .spb .ni')].map((a) => ({ t: a.querySelector('.tt b')?.textContent ?? '', k: a.querySelector('.tt small')?.textContent ?? '' }))`);
+        rows.some((r) => r.t === wantBot && r.k === v.bot?.key) ? ok(`botlead: People section — "${wantBot}"`) : bad(`botlead: People section bot row — ${JSON.stringify(rows.slice(0, 8))}, wanted "${wantBot}"`);
+        v.lead && rows.some((r) => r.k === v.lead.key && r.t === v.lead.name) ? ok(`botlead: People section — the lead's own row stays "${v.lead.name}"`) : bad(`botlead: People section lead row — ${JSON.stringify(rows.slice(0, 8))}`);
+        // the "who" picker on the Gantt: the bot's option names its lead, a person's option stays the plain name
+        const who = await evalJs("[...document.querySelectorAll('.ctl select')].flatMap((s) => [...s.options].map((o) => [o.value, o.textContent]))");
+        who.some(([k2, t]) => k2 === v.bot?.key && t === wantBot) && (!v.lead || who.some(([k2, t]) => k2 === v.lead.key && t === v.lead.name))
+            ? ok(`botlead: the "who" picker names the bot's lead`) : bad(`botlead: "who" options — ${JSON.stringify(who)}`);
+        // the bot's entry in the stage journal: the author line carries the lead; a person's entry does not
+        await go(`${path}#${key}`);
+        const au = await evalJs("[...document.querySelectorAll('.side.open .ev .au')].map((x) => x.textContent)");
+        au.some((x) => x.startsWith(wantBot)) ? ok(`botlead: the journal's author line of the bot — "${au.find((x) => x.startsWith(wantBot))}"`) : bad(`botlead: journal authors — ${JSON.stringify(au)}`);
+        v.lead && au.filter((x) => x.startsWith(v.lead.name)).length && !au.filter((x) => x.startsWith(v.lead.name)).some((x) => x.includes(", lead "))
+            ? ok(`botlead: a person's entry names no lead`) : bad(`botlead: a person's entry — ${JSON.stringify(au)}`);
+        // the Feed: the author picker and the bot's row name its lead
+        await go(`/feed?plan=${plan}`);
+        const fw = await evalJs("[...document.querySelectorAll('select[data-f=who] option')].map((o) => o.textContent)");
+        fw.includes(wantBot) ? ok(`botlead: the Feed "author" picker names the bot's lead`) : bad(`botlead: Feed author options — ${JSON.stringify(fw)}`);
+        const fa = await evalJs("[...document.querySelectorAll('.feed tr .au')].map((x) => x.textContent)");
+        fa.some((x) => x.startsWith(wantBot)) ? ok(`botlead: the Feed row's author names the bot's lead`) : bad(`botlead: Feed authors — ${JSON.stringify(fa)}`);
+        if (errors.length) bad(`botlead: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "subset") {
         // several plans in one Gantt: checks in Plans → "Show together" → /all?plans=…, the canvas has exactly the checked ones; the checks
         // survive a redraw and the set's page has the same ones; "All plans" is all again

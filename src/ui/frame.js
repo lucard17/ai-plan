@@ -229,6 +229,9 @@ function authorText(view, r) {
 }
 // the label "author · via what": via is shown when it is known and does not repeat "agent"
 const authorLine = (view, r) => { const t = authorText(view, r); return !r?.via || r.via === "legacy" || r.via === "agent" ? t : `${t} · ${VIA_LABEL[r.via] ?? r.via}`; };
+// a person's label in the people lists and pickers: a bot (a person with lead from peopleList) names its current lead there, as the author
+// line names the lead of an entry — "<bot>, lead <person>"
+const personLabel = (p) => (!p ? "" : `${p.name}${p.lead ? `${T(", lead ")}${p.lead.name}` : ""}`);
 // copying: the text to the clipboard and a short "copied" at the button
 function copy(text, btn) {
     const done = () => { if (!btn) return; const was = btn.textContent; btn.textContent = T("✓ copied"); btn.classList.add("ok"); setTimeout(() => { btn.textContent = was; btn.classList.remove("ok"); }, 1200); };
@@ -428,8 +431,8 @@ function secPeople(view) {
     const row = (p, sub) => {
         const c = sum[p.key] ?? [0, 0, 0];
         const on = cur === p.key;
-        return h("a", { class: `ni${sub ? " ni-sub" : ""}${on ? " on" : ""}`, href: `${B(view)}/all${on ? "" : `?who=${encodeURIComponent(p.key)}`}`, title: on ? T("remove the filter") : `${T("stages of ")}${p.name}${T(" across all plans")}` },
-            sub ? h("span", { class: "tw" }, "└") : null, h("i", { class: "who-dot", style: `background:${p.color}` }), tt(p.name, p.key),
+        return h("a", { class: `ni${sub ? " ni-sub" : ""}${on ? " on" : ""}`, href: `${B(view)}/all${on ? "" : `?who=${encodeURIComponent(p.key)}`}`, title: on ? T("remove the filter") : `${T("stages of ")}${personLabel(p)}${T(" across all plans")}` },
+            sub ? h("span", { class: "tw" }, "└") : null, h("i", { class: "who-dot", style: `background:${p.color}` }), tt(personLabel(p), p.key),
             pill(c[0], "a", T("in progress")), pill(c[1], "w", T("waits for a decision")), pill(c[2], "s", T("stale: in progress with no events for 5+ working days")));
     };
     // agents — under their person (kind = agent, owner_key); while the fields are missing — all in one list

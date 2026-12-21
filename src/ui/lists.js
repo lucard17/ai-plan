@@ -218,7 +218,7 @@ export function renderDone(container, view, state = {}) {
     const anyOpen = !!state.allLogs;
     work.append(h("div", { class: "ctl" },
         h("label", {}, T("plan"), select(f.plan, [[null, T("all")], ...plans.map(([n, t]) => [n, `${t} · ${n}`])], "plan")),
-        h("label", {}, T("who"), select(f.who, [[null, T("all")], ...humans.map((p) => [p.key, p.name])], "who")),
+        h("label", {}, T("who"), select(f.who, [[null, T("all")], ...humans.map((p) => [p.key, personLabel(p)])], "who")),
         h("label", {}, T("via"), select(f.via, [[null, T("all")], ...FEED_VIA], "via")),
         h("label", { title: T("expand log entries under all stages and plans") }, h("input", { type: "checkbox", "data-f": "all", checked: anyOpen ? "" : null, onchange: (ev) => { state.allLogs = ev.target.checked; renderDone(container, view, state); } }), T("log entries expanded"))));
     const box = h("div", { class: "hang done", "data-keep": "list" });
@@ -284,7 +284,7 @@ export function renderFeed(container, view, state = {}) {
     // local agents; people without an account and without records are not in the list — there is nothing to pick for them
     const au = view.authors ?? [], humans = au.filter((p) => p.kind !== "agent"), agents = au.filter((p) => p.kind === "agent");
     const sub = (a) => [a.key, `${T("└ agent ")}${a.name}`];
-    const whoOpts = [[null, T("all")], ...humans.flatMap((p) => [[p.key, p.name], ...agents.filter((a) => a.owner_key === p.key).map(sub)]),
+    const whoOpts = [[null, T("all")], ...humans.flatMap((p) => [[p.key, personLabel(p)], ...agents.filter((a) => a.owner_key === p.key).map(sub)]),
         ...(view.baseOwner ? [["~base", T("base owner")], ...agents.filter((a) => !a.owner_key).map(sub)] : agents.filter((a) => !a.owner_key).map((a) => [a.key, `${T("agent ")}${a.name}`])),
         ...agents.filter((a) => a.owner_key && !humans.some((p) => p.key === a.owner_key)).map((a) => [a.key, `${T("agent ")}${a.name}`])];
     if (f.who && !whoOpts.some(([k]) => k === f.who)) whoOpts.push([f.who, f.who]);
@@ -570,7 +570,7 @@ function qCards(view, state, rerender, panel, tab) {
             el.append(det);
             if (can.redirect) {
                 const sel = h("select", { "data-q": `${r.id}:to` }, h("option", { value: "" }, T("to whom…")), ...(r.to?.owner ? [] : [h("option", { value: "owner" }, T("plan owner"))]),
-                    ...humans.filter((p) => p.key !== r.to?.key).map((p) => h("option", { value: p.key }, p.name)));
+                    ...humans.filter((p) => p.key !== r.to?.key).map((p) => h("option", { value: p.key }, personLabel(p))));
                 sel.value = drafts.get(`${r.id}\nto`) ?? "";
                 sel.addEventListener("change", () => drafts.set(`${r.id}\nto`, sel.value));
                 const why = field(r, "rwhy", "input", { placeholder: T("why (optional)") });
@@ -615,7 +615,7 @@ export function renderQuestions(container, view, state = {}) {
     const on = [f.plan, f.who, f.to, f.mine].filter(Boolean).length;
     work.append(h("div", { class: "ctl" },
         h("label", {}, T("plan"), select(f.plan, planOpts, "plan")),
-        h("label", {}, T("addressee"), select(f.to, [[null, T("all")], ["owner", T("plan owner")], ...humans.map((p) => [p.key, p.name])], "to")),
+        h("label", {}, T("addressee"), select(f.to, [[null, T("all")], ["owner", T("plan owner")], ...humans.map((p) => [p.key, personLabel(p)])], "to")),
         h("label", {}, h("input", { type: "checkbox", "data-f": "mine", checked: f.mine ? "" : null, onchange: (ev) => go({ mine: ev.target.checked || null }) }), T("only to me")),
         on ? h("a", { class: "tb", href: qHref(view, { plan: null, who: null, to: null, mine: null }, tab), style: "text-decoration:none" }, T("reset")) : null,
         writer ? null : h("span", { class: "m", title: T("build file and a page without writes") }, T("answer — with the aiplan answer command"))));

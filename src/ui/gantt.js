@@ -318,7 +318,7 @@ export function renderGantt(container, view, state = {}) {
     const zoomSel = select(state.zoom, [["day", T("days")], ["week", T("weeks")], ["month", T("months")]], setZoom);
     zoomSel.setAttribute("data-zoom", state.zoom);
     work.append(h("div", { class: "ctl" },
-        h("label", {}, T("who"), select(filter.who, [[null, T("all")], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${p.name} · ${p.key}` : p.name])], (v) => { filter.who = v; rerender(); })),
+        h("label", {}, T("who"), select(filter.who, [[null, T("all")], ...[...people.values()].map((p) => [p.key, sameName(p) ? `${personLabel(p)} · ${p.key}` : personLabel(p)])], (v) => { filter.who = v; rerender(); })),
         h("label", {}, T("show"), select(filter.show, [[null, T("everything")], ...FILTERS.map(([k, t]) => [k, t])], (v) => { filter.show = v; rerender(); })),
         // "All plans": one plan — one bar (collapse all), or every stage (expand all)
         view.groups ? h("button", { class: "tb", type: "button", "data-rollup": collapsed.size ? "expand" : "collapse",

@@ -434,6 +434,21 @@ if [ "$have_browser" = 1 ]; then
     ready "$sbport" "$sbpid" "serve subset" && browser "http://127.0.0.1:$sbport" subset /p/sa sa,sc sa,sb,sc
     kill "$sbpid" 2>/dev/null; wait "$sbpid" 2>/dev/null
 fi
+# the lead of a bot in the People section, the "who" picker and the Feed's author picker (own base): a lead (account 81) and a bot
+# (account 83, a bot_leads row) are people; the bot starts a stage and the lead leaves a log entry on it
+if [ "$have_browser" = 1 ]; then
+    BL_DB="$(newdb botlead)"
+    for c in "init bp \"Bot lead\"" "track T \"Track\" --plan bp" "add s T \"stage\" 1 --plan bp"; do
+        out=$(eval "PLAN_DB=\"$BL_DB\" \"\$P\" $c" 2>&1) || bad "botlead fixture: $c — $out"; done
+    BL_LEAD='{"id":"81","email":"sam@x.ru","name":"Sam Lee"}'
+    BL_BOT='{"id":"83","email":"pmbot@x.ru","name":"pm-bot","roles":["bot"],"bot":true,"lead":{"id":"81","name":"Sam Lee"}}'
+    out=$(PLAN_DB="$BL_DB" PLAN_ACTOR="$BL_LEAD" "$P" log "the lead's entry" --item bp/s 2>&1) || bad "botlead fixture (lead): $out"
+    out=$(PLAN_DB="$BL_DB" PLAN_ACTOR="$BL_BOT" "$P" start bp/s 2>&1) || bad "botlead fixture (bot): $out"
+    dbx "$BL_DB" "insert into bot_leads (bot_user_id, lead_user_id, since, recorded_at) values ('83', '81', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')"
+    blp=$(freeport); PLAN_DB="$BL_DB" "$P" serve --port "$blp" >/dev/null 2>&1 & blpid=$!
+    ready "$blp" "$blpid" "serve bot lead" && browser "http://127.0.0.1:$blp" botlead /p/bp s
+    kill "$blpid" 2>/dev/null; wait "$blpid" 2>/dev/null
+fi
 kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
 expect "reopen without --why: refused" "--why"            "$P" reopen cl
 expect "reopen of an open plan: refused" "is not closed"  "$P" reopen ex --why "test"
