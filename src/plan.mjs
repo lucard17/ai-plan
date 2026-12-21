@@ -1979,12 +1979,14 @@ if (cmd === "feed") {
     // hide: mirrors of the server that answered; their writes are in the server part (bothPlaces)
     const print = async (X, place, hide) => {
         const v = await X.feedView({ ...o, logSuffix: PLACE[place].suffix });
+        // the people directory is apart from the view now (GET /api/people): the author lines name agents' owners and bots' leads
+        const ppl = await X.people();
         if (place === "remote") observe(v.rows.flatMap((r) => [seenPlan(r.plan, r.planUid), ...(r.key && r.itemUid ? [seenItem(r.planUid, r.key, r.itemUid)] : [])]));
         if (hide?.size) v.rows = v.rows.filter((r) => !hide.has(r.plan));
         // parked: "⏸ parked plan X / stage X/k — «why»", "▶ unparked …"; an implicit return is a mark on the event line
         const what = (r) => (r.key ? `stage ${r.plan}/${r.key}` : `plan ${r.plan}`);
-        for (const r of v.rows) console.log(r.src === "park" ? `${when(r.t)}  ${author(r, v.people).padEnd(24)} ${r.ev === "park" ? "⏸ parked" : "▶ unparked"} ${what(r)}${r.text ? ` — «${r.text}»` : ""}`
-            : `${when(r.t)}  ${author(r, v.people).padEnd(24)} ${(r.key ? `${r.plan}/${r.key}` : r.plan).padEnd(18)} ${(EVN[r.ev] ?? r.ev).padEnd(8)} ${[r.id, r.mr.join(", "), r.days ? `${r.days > 0 ? "+" : ""}${r.days} work d` : null, r.cost != null ? `cost ${fmtCost(r.cost)}` : null, r.ev === "redirect" ? `→ ${r.to ?? "plan owner"}` : null, r.unplanned ? `⚡ unplanned: ${r.unplanned.why}` : null, r.src === "now" ? nowLine(r.now) : r.text, r.pilot?.where ? `where: ${r.pilot.where}` : null,
+        for (const r of v.rows) console.log(r.src === "park" ? `${when(r.t)}  ${author(r, ppl).padEnd(24)} ${r.ev === "park" ? "⏸ parked" : "▶ unparked"} ${what(r)}${r.text ? ` — «${r.text}»` : ""}`
+            : `${when(r.t)}  ${author(r, ppl).padEnd(24)} ${(r.key ? `${r.plan}/${r.key}` : r.plan).padEnd(18)} ${(EVN[r.ev] ?? r.ev).padEnd(8)} ${[r.id, r.mr.join(", "), r.days ? `${r.days > 0 ? "+" : ""}${r.days} work d` : null, r.cost != null ? `cost ${fmtCost(r.cost)}` : null, r.ev === "redirect" ? `→ ${r.to ?? "plan owner"}` : null, r.unplanned ? `⚡ unplanned: ${r.unplanned.why}` : null, r.src === "now" ? nowLine(r.now) : r.text, r.pilot?.where ? `where: ${r.pilot.where}` : null,
                 r.src === "pilot" && (r.ev === "pilot" || r.ev === "check") ? `check ${pNext(r.pilot?.next)}` : null, r.pilot?.to ? `→ ${r.pilot.to}` : null, r.effect && `effect: ${r.effect}`, r.back && `back in dates${r.back.includes("plan") ? r.back.includes("item") ? " (stage and plan)" : " (plan)" : ""}`].filter(Boolean).join(" · ")}`);
         if (!v.rows.length) console.log("no writes");
         // further pages: the same filters (except --before); --limit only when given explicitly
@@ -2223,7 +2225,9 @@ if (cmd === "serve") {
     // Loopback only: with --host <network> any client of the network would get the page (and the token in it), so there are no page writes then
     const LOOPBACK = ["127.0.0.1", "localhost", "::1"].includes(host);
     const WRITE = LOOPBACK ? (await import("node:crypto")).randomBytes(24).toString("base64url") : null;
-    const html = (res, v, api) => { const r = core.htmlResponse(dir(v), { live: api, vendor: "/ui/vendor", ...(WRITE ? { write: WRITE } : {}) }); res.writeHead(200, { ...r.headers, "cache-control": "no-store" }); res.end(r.body); };
+    // a served page also embeds the first copy of the cross-plan parts (side: the people directory, the plans list, the load across open
+    // plans) — the page revalidates them apart from the view (plan-view-light)
+    const html = (res, v, api) => { const r = core.htmlResponse(dir(v), { live: api, vendor: "/ui/vendor", side: core.sideView(s, ctx), ...(WRITE ? { write: WRITE } : {}) }); res.writeHead(200, { ...r.headers, "cache-control": "no-store" }); res.end(r.body); };
     // an invisible plan and a missing plan are the same for the page: null (→ 404)
     const found = (fn) => { try { return fn(); } catch (e) { if (e instanceof PlanError && e.code === "not_found") return null; throw e; } };
     if (!flags.shared) {
@@ -2370,6 +2374,15 @@ if (cmd === "serve") {
                     const v = core.allView(s, ctx, { logSuffix: LOG_SUFFIX, plans: ps });
                     return url.pathname === "/all" ? html(res, v, ps ? `/api/all?plans=${encodeURIComponent(ps.join(","))}` : "/api/all") : json(res, v);
                 }
+                // the cross-plan parts of the screens, out of the views (plan-view-light): the side panel's plans, the load across open
+                // plans (?plans=a,b,c — as /api/all), the people directory (the shared service has GET /api/people; local serve adds it here)
+                if (url.pathname === "/api/plans-index") return json(res, core.plansIndexView(s, ctx));
+                if (url.pathname === "/api/load-all") {
+                    const ps = plansParam(url.searchParams.get("plans"));
+                    if (ps?.error) throw new PlanError(...ps.error);
+                    return json(res, core.loadAllView(s, ctx, { plans: ps }));
+                }
+                if (url.pathname === "/api/people") return json(res, core.people(s, ctx));
                 // the first page is "For me" (without PLAN_ACTOR nothing is "mine": a note and the link to Hanging); Hanging is /hanging
                 if (url.pathname === "/") return html(res, core.meView(s, ctx), "/api/for-me");
                 if (url.pathname === "/hanging") return html(res, core.hangingView(s, ctx), "/api/hanging");

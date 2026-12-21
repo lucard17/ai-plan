@@ -293,6 +293,13 @@ Rights: plan, stage, track — the plan owner; a person — as an edit of the di
 - **A permanent link** `/s/<uuid>` (a plan, a stage, a journal record) — 302 to the current address `/p/<plan>[#<key>]`: in a local `serve` and in
   `serve --shared` (identity from the gateway; without it, absent or not visible to the account — 404, like a nonexistent one; the redirect is under `x-tools-base`).
   In the shell — `/ui/s/<uuid>`: a page without data, the address comes by token from `GET /api/link/<uuid>` (view `redirect`). "⧉ link" in the stage panel is this link.
+- **A view is only what its screen shows; the cross-plan parts are their own answers** (plan-view-light): `GET /api/people` (the people
+  directory), `GET /api/plans-index` (the side panel's list of plans with the hanging counters) and `GET /api/load-all[?plans=a,b,c]` (the
+  load of every person across open plans; with `plans` — only these, as on "All plans") — the reader's rights and the same ETag/304 + gzip
+  as the views (a local `serve` has the same three paths, plain JSON). The page keeps the last copy (`SIDE` in `ui/frame.js`): a local
+  `serve` embeds the first copy in the page's boot, the shell fetches it with its token; it is merged into every view before drawing and
+  revalidated by its ETag after a write, on every sixth view poll and when a hidden tab comes back. The views no longer carry `people`,
+  `plans` and `loadAll`; the build file (`aiplan build`) keeps `people` inline in its single view.
 - **The host app's tab address follows the page** (`src/ui/shell.js`, a guest of the host's tool protocol v1 — [`embedding.md`](embedding.md)):
   inside the shell's frame the page sends `hello`, on `context` — `ready` with the route, on its own navigation — `route.changed`, and accepts
   `navigate.to`. The route is the path after `<service>/ui` with parameters and `#key` (`/p/hash?who=x#t3b`, `/questions?state=all`, `/`).

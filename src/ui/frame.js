@@ -761,6 +761,49 @@ function drawView(container, v, state) {
     state.drawn = true; state.fresh = false;
     const d = document.documentElement.dataset; d.draws = String(Number(d.draws ?? 0) + 1);
 }
+// ── the cross-plan parts of the screens, out of the views (plan-view-light) ──
+// A view carries only what its screen shows. The people directory, the side panel's list of plans (with the hanging counters) and the load
+// across open plans come from GET /api/people, /api/plans-index and /api/load-all (?plans=… — a set on "All plans"): SIDE keeps the last
+// copy for the page life (the boot embeds the first copy in a served page: PLAN_SIDE; the shell fetches them with its token), withSide
+// merges them into every view before drawing, and the page revalidates them by ETag (the browser answers a 304 from its cache, the copy
+// stays the same): after a write from the page, on every sixth view poll and when a hidden tab comes back.
+const SIDE = { people: null, plans: null, loadAll: null, loadKey: null, busy: null, polls: 0 };
+if (typeof PLAN_SIDE !== "undefined" && PLAN_SIDE) { SIDE.people = PLAN_SIDE.people ?? null; SIDE.plans = PLAN_SIDE.plans ?? null; SIDE.loadAll = PLAN_SIDE.loadAll ?? null; SIDE.loadKey = ""; }
+let SIDE_VIEW = null; // the last view given to withSide — its set of plans tells which load is wanted
+const sideLoadKey = (v) => (v && v.plan === "/all" && Array.isArray(v.subset) && v.subset.length ? v.subset.join(",") : "");
+// a view before drawing: the three parts from SIDE (a copy of the object: the view itself stays as it came; without people yet — as is,
+// the screen falls back to keys). The load of a set of plans is merged only when it was fetched for this same view
+function withSide(v) {
+    if (!v || typeof v !== "object") return v;
+    const key = sideLoadKey(v), lk = SIDE.loadKey === key;
+    const need = (v.people === undefined && SIDE.people) || (v.plans === undefined && SIDE.plans) || (v.loadAll === undefined && SIDE.loadAll && lk);
+    if (!need) return v;
+    // an array view (the boards list) stays an array: a copy with the same own properties (base included)
+    const o = Array.isArray(v) ? Object.assign(v.slice(), v) : { ...v };
+    if (o.people === undefined && SIDE.people) o.people = SIDE.people;
+    if (o.plans === undefined && SIDE.plans) o.plans = SIDE.plans;
+    if (o.loadAll === undefined && SIDE.loadAll && lk) o.loadAll = SIDE.loadAll;
+    return o;
+}
+// one part by its address (PLAN_GET: Bearer in the shell, the plain path in local serve; the browser revalidates it by ETag).
+// true — the copy changed (the screen is drawn again)
+function sidePart(path, slot, key) {
+    if (typeof PLAN_GET !== "function") return Promise.resolve(false);
+    return Promise.resolve().then(() => PLAN_GET(path)).then((v) => {
+        if (v == null || typeof v !== "object") return false;
+        const same = slot === "loadAll" ? SIDE.loadKey === key && JSON.stringify(v) === JSON.stringify(SIDE.loadAll) : JSON.stringify(v) === JSON.stringify(SIDE[slot]);
+        SIDE[slot] = v; if (slot === "loadAll") SIDE.loadKey = key;
+        return !same;
+    }, () => false);
+}
+// revalidate the three parts for the last view; true — something changed. One revalidation in flight at a time
+function sideRefresh() {
+    if (SIDE.busy) return SIDE.busy;
+    const key = sideLoadKey(SIDE_VIEW);
+    SIDE.busy = Promise.all([sidePart("/api/people", "people"), sidePart("/api/plans-index", "plans"),
+        sidePart(`/api/load-all${key ? `?plans=${encodeURIComponent(key)}` : ""}`, "loadAll", key)]).then((r) => { SIDE.busy = null; return r.some(Boolean); }, () => { SIDE.busy = null; return false; });
+    return SIDE.busy;
+}
 // view polling: fetchText() → JSON text, null (nothing to show) or { failed: HTTP code } (the view was not given: no plan, no access, a failure);
 // a refusal on a screen where the view is not drawn yet (the first answer, a soft navigation) — a placeholder instead of the previous view: the address is already new, and a write
 // from another screen would go to the wrong place; on a drawn one — like a network error, until the next poll. The same text — we do nothing; while the person has
@@ -773,28 +816,39 @@ const STATE_HOOKS = ["popHooked", "historyHooked", "hooked", "visHooked"];
 function live(container, { first, fetchText, base }) {
     const state = {};
     let last = first ? JSON.stringify(first) : "";
-    const draw = (v) => { if (base != null) v.base = base; drawView(container, v, state); };
+    let shown = null; // the last view drawn — drawn again when the cross-plan parts change (withSide)
+    const draw = (v) => { if (base != null) v.base = base; shown = v; SIDE_VIEW = v; drawView(container, withSide(v), state); };
     if (first) draw(first);
     const every = Math.max(300, Number(new URLSearchParams(location.search).get("poll")) || 10000);
     // a slow answer does not stack polls on each other: while one is going, the next is skipped; epoch — the view number
     let busy = -1, epoch = 0;
+    // the cross-plan parts: revalidated on the cadence (every sixth poll) and at once when the view's load set differs from the loaded one
+    const sideTick = () => sideRefresh().then((changed) => { if (changed && shown) drawView(container, withSide(shown), state); });
     const poll = async (force = false) => {
         const my = epoch;
         if (busy === my) return;
         let t;
         busy = my;
-        try { t = await fetchText(); } catch { return; } finally { if (busy === my) busy = -1; }
-        if (my !== epoch || t == null || t === last) return;
+        try {
+            // the shell has no boot copy: the first view waits for the people directory (the names are from it)
+            if (!SIDE.people && !SIDE.busy) await sideRefresh();
+            t = await fetchText();
+        } catch { return; } finally { if (busy === my) busy = -1; }
+        if (my !== epoch || t == null) return;
+        SIDE.polls++;
+        if (SIDE.polls % 6 === 0 || SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
+        if (t === last) return;
         if (typeof t === "object") { if (!state.drawn) container.replaceChildren(h("div", { class: "miss", style: "padding:24px;color:var(--muted);font:14px system-ui,sans-serif" }, `${T("The page did not open: no such page or no access (HTTP ")}${Number(t.failed) || "?"})`)); return; }
         if (!force && document.getSelection()?.isCollapsed === false) return;
         last = t;
         draw(JSON.parse(t));
+        if (SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
     };
-    // a hidden tab (another tab in front, a minimized window) does not poll; when it is shown again it polls at once
+    // a hidden tab (another tab in front, a minimized window) does not poll; when it is shown again it polls at once (and the cross-plan parts)
     setInterval(() => { if (!document.hidden) poll(); }, every);
-    if (!state.visHooked) { state.visHooked = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); }); }
-    // after a write from the page (an answer to a question) the screen refreshes at once, without waiting for the poll
-    const refresh = () => poll();
+    if (!state.visHooked) { state.visHooked = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) { sideTick(); poll(); } }); }
+    // after a write from the page (an answer to a question) the screen refreshes at once, without waiting for the poll — view and cross-plan parts
+    const refresh = () => { sideTick(); return poll(); };
     state.refresh = refresh;
     poll.reset = () => {
         epoch++; last = "";

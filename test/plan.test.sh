@@ -383,10 +383,12 @@ expect "report: log entry of the closed" "log entry of the closed" "$P" report -
 expect "the close journal does not change" "append-only"  dbx "$PLAN_DB" "delete from plan_closes"
 port=$(freeport); "$P" serve --port "$port" >/dev/null 2>&1 & spid=$!
 ready "$port" "$spid" "serve"
-# a closed plan does not hang; it is in the page's plan list, with the close date (the "closed" group at the bottom of the side list)
-hang_cl="$(curl -s "127.0.0.1:$port/api/hanging" | node -e 'let b="";process.stdin.on("data",(d)=>b+=d).on("end",()=>{const v=JSON.parse(b);
-    console.log(v.rows.some((r)=>r.plan==="cl"||r.plan==="cl2")?"hangs":"", v.plans.filter((p)=>p.closed).map((p)=>p.name).sort().join(","))})')"
-[ "$hang_cl" = " cl,cl2" ] && ok "serve: a closed plan is not in Hanging, it is closed in the plan list" || bad "serve: closed plans in Hanging/the list — «${hang_cl}»"
+# a closed plan does not hang; it is in the page's plan list (/api/plans-index), with the close date (the "closed" group at the bottom of the side list)
+hang_rows="$(curl -s "127.0.0.1:$port/api/hanging" | node -e 'let b="";process.stdin.on("data",(d)=>b+=d).on("end",()=>{const v=JSON.parse(b);
+    console.log(v.rows.some((r)=>r.plan==="cl"||r.plan==="cl2")?"hangs":"")})')"
+hang_plans="$(curl -s "127.0.0.1:$port/api/plans-index" | node -e 'let b="";process.stdin.on("data",(d)=>b+=d).on("end",()=>{const v=JSON.parse(b);
+    console.log(v.filter((p)=>p.closed).map((p)=>p.name).sort().join(","))})')"
+[ "$hang_rows" = "" ] && [ "$hang_plans" = "cl,cl2" ] && ok "serve: a closed plan is not in Hanging, it is closed in the plan list" || bad "serve: closed plans in Hanging/the list — «$hang_rows» / «$hang_plans»"
 curl -s "127.0.0.1:$port/api/all" | grep -q '"key":"cl"\|"key":"cl2"' && bad "serve: a closed plan on /all" || ok "serve: no closed plan on /all"
 expect "serve: /all has the open ones" '"key":"ex"'       curl -s "127.0.0.1:$port/api/all"
 expect "serve: direct address of a closed plan" '"closed":{"at"' curl -s "127.0.0.1:$port/api/p/cl"
@@ -397,6 +399,8 @@ expect "serve: Done has the closed plan's log entry" "log entry of the closed" c
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areas /p/ex "Check" ex
 # the plan's uid and permanent link next to the title: "⧉ id" copies the uid, "⧉ link" copies /s/<uid> (leads to the plan); "All plans" has none
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" uicopy /p/ex ex
+# the cross-plan parts apart from the view (plan-view-light): boot copy names, poll cadence, the endpoints
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" sideload /p/ex Bob
 # a plan's load lists only its own people: Dora is loaded only in "other", so she is not a load row of ex (loadAll gives the "total" only)
 for c in "person dora Dora" "track T Track --plan other" "add ld T elsewhere 3 --plan other" "set ld --who dora --plan other" "start ld --plan other"; do
     out=$("$P" $c 2>&1) || bad "load fixture: $c — $out"; done
@@ -687,7 +691,7 @@ expect "migrate-identity: repeat makes no changes" "recorded [local]: me → 101
 expect "migrate-identity: the merged one is the owner's agent" "agent|me" mi sql --plan mi "select kind || '|' || owner_key k from people where key = 'cl'"
 expect "migrate-identity: people shows the merged one as the owner's agent" "Claude  · agent me" mi people
 expect "migrate-identity: a merged agent is never an assignee" "no assignee cl" mi set mi/a --who cl
-expect "migrate-identity: the merged one's log entry is an agent's write with an owner" '"key":"cl","name":"Claude","color":"#94a3b8","kind":"agent","owner_key":"me"' node --input-type=module -e "const c = await import('$root/src/core.mjs'); const s = c.openStore('$MI_DB'); const v = c.planView(s, { actor: null, via: 'cli' }, 'mi'); console.log(JSON.stringify(v.people), JSON.stringify(v.logs ?? ''))"
+expect "migrate-identity: the merged one's log entry is an agent's write with an owner" '"key":"cl","name":"Claude","color":"#94a3b8","kind":"agent","owner_key":"me"' node --input-type=module -e "const c = await import('$root/src/core.mjs'); const s = c.openStore('$MI_DB'); const v = c.people(s, { actor: null, via: 'cli' }); console.log(JSON.stringify(v), JSON.stringify(c.planView(s, { actor: null, via: 'cli' }, 'mi').logs ?? ''))"
 expect "migrate-identity: a person with an account is not merged" "we do not merge people" mi migrate-identity --merge me=zed
 expect "migrate-identity: an agent in --merge: refused" "is an agent, not a person" mi migrate-identity --merge cl=me
 expect "the agent assignee is merged" '"who": "me"'     mi show mi/a
@@ -1242,7 +1246,7 @@ expect "REST: area by a non-owner: 403" "403" st -X PATCH "${H[@]}" "${J[@]}" -d
 expect "REST: area"                '"area":"Storage"' curl -s -X PATCH "${HOWN[@]}" "${J[@]}" -d '{"area":" Storage "}' "$U/api/plans/z3"
 expect "REST: area in the plan list" '"name":"z3","title":"' curl -s "${HOWN[@]}" "$U/api/plans?all=1"
 curl -s "${HOWN[@]}" "$U/api/plans?all=1" | grep -q '"area":"Storage"' && ok "REST: area in /api/plans" || bad "REST: no area in /api/plans"
-curl -s "${HOWN[@]}" "$U/api/plans/z3" | grep -q '"name":"z3","title":"[^"]*","area":"Storage"' && ok "REST: area in the page's plan index" || bad "REST: no area in the page's index"
+curl -s "${HOWN[@]}" "$U/api/plans-index" | grep -q '"name":"z3","title":"[^"]*","area":"Storage"' && ok "REST: area in the page's plan index" || bad "REST: no area in the page's index"
 expect "REST: area not a string: 400" "400" st -X PATCH "${HOWN[@]}" "${J[@]}" -d '{"area":5}' "$U/api/plans/z3"
 expect "REST: area in two lines: 422" "422" st -X PATCH "${HOWN[@]}" "${J[@]}" -d '{"area":"a\nb"}' "$U/api/plans/z3"
 expect "REST: area null removes it" '"area":null' curl -s -X PATCH "${HOWN[@]}" "${J[@]}" -d '{"area":null}' "$U/api/plans/z3"
@@ -1274,19 +1278,24 @@ expect "me"                        '"key":"bob2"' curl -s "${H[@]}" "$U/api/me"
 expect "REST: logs as a list"      'through the server' curl -s "${H[@]}" "$U/api/logs?plan=shr"
 expect "REST: plan is a Gantt view" '"kind":"gantt"' curl -s "${H[@]}" "$U/api/plans/shr"
 expect "REST: all"                 '"groups":[' curl -s "${H[@]}" "$U/api/all"
-# a set of plans on "All plans" (?plans=a,b): only they, people's load by them; a bad name and > PLANS_MAX are 400; a nonexistent and
+# a set of plans on "All plans" (?plans=a,b): only they; a bad name and > PLANS_MAX are 400; a nonexistent and
 # an invisible one is dropped silently, the answer with it and without it is the same (it does not tell "missing" from "not visible")
 grp() { curl -s "$@" | node -e 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{const v=JSON.parse(b);const g=v.groups.map(x=>x.key);
-  const load=Object.values(v.loadAll).flatMap(d=>Object.values(d).flat()).map(x=>x.split("/")[0]);
-  console.log(`groups=${[...g].sort().join(",")} title=${v.title} subset=${(v.subset??[]).join(",")} load_outside=${load.filter(x=>!g.includes(x)).length}`)})'; }
-expect "REST: all?plans: only the set" 'groups=r1 title=Selected plans subset=r1 load_outside=0' grp "${HOWN[@]}" "$U/api/all?plans=r1"
+  console.log(`groups=${[...g].sort().join(",")} title=${v.title} subset=${(v.subset??[]).join(",")}`)})'; }
+expect "REST: all?plans: only the set" 'groups=r1 title=Selected plans subset=r1' grp "${HOWN[@]}" "$U/api/all?plans=r1"
 expect "REST: all?plans: two plans" 'groups=r1,shr ' grp "${HOWN[@]}" "$U/api/all?plans=r1,shr"
-expect "REST: all without plans: all, no subset" 'title=All plans subset= ' grp "${HOWN[@]}" "$U/api/all"
+expect "REST: all without plans: all, no subset" 'title=All plans subset=' grp "${HOWN[@]}" "$U/api/all"
 expect "REST: all?plans: no such plan → empty, 200" 'groups= title=Selected plans' grp "${HOWN[@]}" "$U/api/all?plans=nope"
 expect "REST: all?plans bad name: 400" "400" st "${HOWN[@]}" "$U/api/all?plans=..%2Fx"
 expect "REST: all?plans more than 50: 400" "400" st "${HOWN[@]}" "$U/api/all?plans=$(seq -s, -f 'p%g' 1 51)"
 [ "$(curl -s "${H[@]}" "$U/api/all?plans=shr,nope")" = "$(curl -s "${H[@]}" "$U/api/all?plans=shr")" ] \
   && ok "REST: all?plans: a nonexistent one does not change the answer" || bad "REST: all?plans: the answer with a nonexistent plan differs"
+# the cross-plan parts of the screens, out of the views (plan-view-light): their own endpoints, same rights and the same ETag/304
+expect "REST: plans-index: the list of plans with counters" '"name":"r1"' curl -s "${HOWN[@]}" "$U/api/plans-index"
+expect "REST: load-all: an object" '"bob":{' curl -s "${HOWN[@]}" "$U/api/load-all"
+expect "REST: load-all?plans: a set" '{}' curl -s "${HOWN[@]}" "$U/api/load-all?plans=r1"
+expect "REST: load-all?plans bad name: 400" "400" st "${HOWN[@]}" "$U/api/load-all?plans=..%2Fx"
+curl -s "${HOWN[@]}" "$U/api/plans/shr" | grep -q '"people":\|"plans":\|"loadAll":' && bad "REST: the plan view carries people, plans or loadAll" || ok "REST: the plan view has no people, plans or loadAll"
 expect "REST: done"                '"kind":"done"' curl -s "${H[@]}" "$U/api/done?since=2020-01-01"
 expect "REST: done since not a date: 400" "400" st "${H[@]}" "$U/api/done?since=2020-99-01"
 # feed: events and log entries by write time, strict filters (unknown is 400), pages by the cursor next → before
@@ -2010,7 +2019,7 @@ fd="$("$P" feed --plan srv --ev log 2>/dev/null)"; case "$fd" in *"@local"*) bad
 # local serve: mirrors in the lists (mirror: true — the "mirrors" group), loading in the background (PLAN_MIRROR_MS instead of a minute)
 lport=$(freeport); XDG_RUNTIME_DIR="$T/rtm" PLAN_URL="$SURL" PLAN_SERVICE_KEY="$SKEY" PLAN_REMOTE_ACTOR="$A1" PLAN_MIRROR_MS=300 "$P" serve --port "$lport" >/dev/null 2>"$T/lserve.err" & lpid=$!
 ready "$lport" "$lpid" "local serve with mirrors"
-curl -s "127.0.0.1:$lport/api/hanging" | node -e 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{const p=JSON.parse(b).plans.find(x=>x.name==="srv");process.exit(p&&p.mirror===true&&p.owner===false?0:1)})' && ok "serve: the mirror in the plan list (mirror: true)" || bad "serve: no mirror srv in plans"
+curl -s "127.0.0.1:$lport/api/plans-index" | node -e 'let b="";process.stdin.on("data",d=>b+=d).on("end",()=>{const p=JSON.parse(b).find(x=>x.name==="srv");process.exit(p&&p.mirror===true&&p.owner===false?0:1)})' && ok "serve: the mirror in the plan list (mirror: true)" || bad "serve: no mirror srv in plans"
 curl -s "127.0.0.1:$lport/api/all" | grep -q '"key":"srv"' && ok "serve: the mirror on \"All plans\"" || bad "serve: no mirror on /all"
 o1 log "background load" --plan srv --unplanned --why "$UW" >/dev/null
 got=0; for _ in $(seq 100); do curl -s "127.0.0.1:$lport/api/done?since=2020-01-01" | grep -q "background load" && { got=1; break; }; sleep 0.1; done

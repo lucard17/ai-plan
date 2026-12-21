@@ -1403,8 +1403,7 @@ function questionsView0(s, ctx, { plan = null, state = "open", who = null, to = 
     // open ones: oldest on top (they have waited longest); closed ones: freshest on top
     rows.sort((a, b) => (a.state === "open") !== (b.state === "open") ? (a.state === "open" ? -1 : 1)
         : a.state === "open" ? a.at.localeCompare(b.at) || a.recordedAt.localeCompare(b.recordedAt) : (b.answer?.at ?? b.dropped?.at ?? "").localeCompare(a.answer?.at ?? a.dropped?.at ?? "") || b.recordedAt.localeCompare(a.recordedAt));
-    return { kind: "questions", title: "Questions", today: todayTz(), rows, filter: { plan, state, who, to, mine: !!mine || undefined }, me: ctx.actor?.key ?? null,
-        plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    return { kind: "questions", title: "Questions", today: todayTz(), rows, filter: { plan, state, who, to, mine: !!mine || undefined }, me: ctx.actor?.key ?? null, mrUrl: MR_URL };
 }
 // one question by address (Q-<n>, number, uuid) of plan name
 function questionView0(s, ctx, name, ref) {
@@ -1857,7 +1856,7 @@ function pilotsView0(s, ctx, { plan = null, state = "open" } = {}) {
     const rows = pilotsOf(s.db, names.map((n) => planUid(s.db, n))).filter((p) => state === "all" || (state === "open") === (p.state === "open")).map((p) => pilotView(s, ctx, A, p, { titles, nowAt }));
     rows.sort((a, b) => (a.state === "open") !== (b.state === "open") ? (a.state === "open" ? -1 : 1)
         : a.state === "open" ? nextKey(a.next).localeCompare(nextKey(b.next)) || a.since.localeCompare(b.since) : (b.end?.at ?? "").localeCompare(a.end?.at ?? "") || b.n - a.n);
-    return { kind: "pilots", title: "Pilots", today: todayTz(), now: nowAt, rows, filter: { plan, state }, plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    return { kind: "pilots", title: "Pilots", today: todayTz(), now: nowAt, rows, filter: { plan, state }, mrUrl: MR_URL };
 }
 function pilotOne0(s, ctx, name, ref) {
     allow(s, ctx, "ls", name);
@@ -3575,6 +3574,20 @@ export function pilotsView(s, ctx, o = {}) { return readScope(s, () => pilotsVie
 export function pilotOne(s, ctx, name, ref) { return readScope(s, () => pilotOne0(s, ctx, name, ref)); }
 export function listPlans(s, ctx, o = {}) { return readScope(s, () => listPlans0(s, ctx, o)); }
 export function planView(s, ctx, name, o = {}) { return readScope(s, () => { warmReads(s, o.standalone ? [name] : [name, ...openNames(s, ctx)]); return planView0(s, ctx, name, o); }); }
+// the cross-plan parts of the screens, out of the views (plan-view-light): the side panel's list of plans with their hanging counters, the
+// load of every person across open plans (with plans — only these of the open visible ones, in set order, as allView), the people
+// directory (core.people). The reader's rights are the same as in the views: only the plans the actor sees.
+export function plansIndexView(s, ctx) { return readScope(s, () => { warmReads(s, planNames(s, ctx)); return plansIndex(s, ctx); }); }
+export function loadAllView(s, ctx, { plans = null } = {}) {
+    return readScope(s, () => {
+        if (!plans) return loadAll(s, ctx, null);
+        const open = new Set(openNames(s, ctx)), names = plans.filter((n) => open.has(n));
+        warmReads(s, names);
+        return loadAll(s, ctx, names);
+    });
+}
+// the first copy of the three for a served page's boot (a local serve embeds it into the HTML: the first draw is complete, no flicker)
+export function sideView(s, ctx) { return { people: peopleList(s), plans: plansIndexView(s, ctx), loadAll: loadAllView(s, ctx) }; }
 export function itemView(s, ctx, name, key) { return readScope(s, () => { warmReads(s, [name]); return itemView0(s, ctx, name, key); }); }
 export function rows(s, ctx, name) { return readScope(s, () => { warmReads(s, [name]); return rows0(s, ctx, name); }); }
 export function findView(s, ctx, o = {}) { return readScope(s, () => findView0(s, ctx, o)); }
@@ -3813,7 +3826,7 @@ function ganttView(s, ctx, p, evs, logSuffix) {
     const estimate = estimateOf(rs);
     // inputs from other plans are the Gantt's ghost bars: the target's title, status and dates (an available target is seen by every reader of the plan)
     const external = X ? [...new Set(p.items.flatMap((i) => (i.waits ?? []).filter(isCross)))].sort().map((w) => X.item(w)).filter(Boolean) : [];
-    return { kind: "gantt", plan: p.name, uid: p.uid, title: p.title, note: p.note, ...ownersField(s, p.name), today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), tracks: p.tracks, items, mrUrl: MR_URL,
+    return { kind: "gantt", plan: p.name, uid: p.uid, title: p.title, note: p.note, ...ownersField(s, p.name), today: todayTz(), daysOff: [...s.off].sort(), tracks: p.tracks, items, mrUrl: MR_URL,
         milestone: gmv, goal: gmv,
         ...(pk.plan ? { parked: parkInfo(A, pk.plan) } : {}), ...(estimate ? { estimate } : {}), ...(external.length ? { external } : {}) };
 }
@@ -3838,8 +3851,11 @@ function planView0(s, ctx, name, { logSuffix = "", standalone = false } = {}) {
     if (planPr) v.promise = promiseView(planPr);
     const hs = v.items.map((it) => ({ st: it.status, h: it.promise?.hours })).filter((x) => x.h != null);
     v.hours = { open: hs.filter((x) => !FINISHED.has(x.st)).reduce((a, x) => a + x.h, 0), all: hs.reduce((a, x) => a + x.h, 0) };
-    if (standalone) return v;
-    v.closed = closedOf(s, name) ?? undefined; v.area = planRow(s, name).area ?? null; v.plans = plansIndex(s, ctx); v.loadAll = loadAll(s, ctx);
+    // the build file is one offline HTML: it keeps the people directory inline (a served page fetches it apart: /api/people)
+    if (standalone) { v.people = peopleList(s); return v; }
+    // the cross-plan parts (people, the plans index, the load across plans) are not in a view: they come from /api/people,
+    // /api/plans-index and /api/load-all (core plansIndexView, loadAllView, people)
+    v.closed = closedOf(s, name) ?? undefined; v.area = planRow(s, name).area ?? null;
     return v;
 }
 // a stage and its events; a dropped one: { dropped: true } and the journal
@@ -3954,7 +3970,7 @@ function hangingView0(s, ctx, { mine = false, agent = null, allAgents = false, o
         h.n++;
         return false;
     });
-    return { kind: "hanging", title: "Hanging", today: todayTz(), rows, plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL,
+    return { kind: "hanging", title: "Hanging", today: todayTz(), rows, mrUrl: MR_URL,
         ...(me && !onlyKey ? { agent: me, ...(hidden.size ? { hidden: [...hidden.values()] } : {}) } : {}) };
 }
 // "For me" (the first page): questions waiting for the account's answer (open, addressed to it, "the plan owner" included when it owns the plan),
@@ -3962,7 +3978,7 @@ function hangingView0(s, ctx, { mine = false, agent = null, allAgents = false, o
 // already in questions — and the open questions it (or its agent) asked of others. Without an account (local serve) nothing is "mine": empty lists
 const ME_KINDS = new Set(["progress", "external", "owner", "stale", "observe", "late", "check"]);
 function meView0(s, ctx) {
-    const v = { kind: "me", title: "For me", today: todayTz(), me: ctx.actor?.key ?? null, questions: [], asked: [], stages: [], plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    const v = { kind: "me", title: "For me", today: todayTz(), me: ctx.actor?.key ?? null, questions: [], asked: [], stages: [], mrUrl: MR_URL };
     if (!ctx.actor) return v;
     v.questions = questionsView0(s, ctx, { mine: true }).rows;
     const toMeIds = new Set(v.questions.map((r) => r.id));
@@ -3988,7 +4004,7 @@ function allView0(s, ctx, { logSuffix = "", plans = null } = {}) {
     const here = new Set(views.flatMap((v) => v.items.map((i) => `${v.plan}/${i.key}`)));
     // ghost bars: only targets in plans not on the canvas (closed, drafts); outs already on the canvas are drawn as arrows
     const external = [...new Map(views.flatMap((v) => v.external ?? []).filter((e) => !here.has(e.key)).map((e) => [e.key, e])).values()];
-    return { kind: "gantt", plan: "/all", title: want ? "Selected plans" : "All plans", ...(want ? { subset: names } : {}), loadAll: loadAll(s, ctx, want ? names : null), today: todayTz(), daysOff: [...s.off].sort(), people: peopleList(s), mrUrl: MR_URL, plans: plansIndex(s, ctx),
+    return { kind: "gantt", plan: "/all", title: want ? "Selected plans" : "All plans", ...(want ? { subset: names } : {}), today: todayTz(), daysOff: [...s.off].sort(), mrUrl: MR_URL,
         groups: views.map((v) => ({ key: v.plan, title: v.title, milestone: v.milestone ?? v.goal, goal: v.goal })),
         tracks: views.flatMap((v) => v.tracks.map((t) => ({ ...t, key: pk(v.plan, t.key), group: v.plan }))),
         items: views.flatMap((v) => v.items.map((i) => { const outs = i.outs?.filter((o) => !here.has(o.key));
@@ -3997,7 +4013,7 @@ function allView0(s, ctx, { logSuffix = "", plans = null } = {}) {
         ...(external.length ? { external } : {}) };
 }
 function doneView0(s, ctx, { since = defaultSince(), plan, logSuffix = "" } = {}) {
-    return { kind: "done", title: "Done", today: todayTz(), since, rows: doneRows(s, ctx, since, plan, logSuffix), plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    return { kind: "done", title: "Done", today: todayTz(), since, rows: doneRows(s, ctx, since, plan, logSuffix), mrUrl: MR_URL };
 }
 // ── day and week report: done, what moved, unplanned, hitches, time, waits for the plan owner ──
 // period: day is day D (today in the plan time zone by default), week is the Mon–Sun week that contains D
@@ -4296,7 +4312,7 @@ function feedView0(s, ctx, { plan, actor, via, ev, kind, before, since, limit = 
     return { kind: "feed", title: "Feed", today: todayTz(), rows, next: more && last ? `${last.recorded_at}~${last.src}~${last.id}` : null, before: before ?? null,
         filter: { plan: plan ?? null, who: actor ?? null, via: via ?? null, ev: ev ?? null, kind: kind ?? null, since: since ?? null },
         // author order is by key: select distinct sets no order (SQLite and PG return different orders, and the "author" filter would jump)
-        authors: [...who.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), baseOwner: base, plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+        authors: [...who.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)), baseOwner: base, mrUrl: MR_URL };
 }
 // filters of the feed and "Questions" pages → the view query (local serve, plan.mjs); shell routes are in ui/route.mjs shellRoute
 export const feedQuery = (query) => feedQueryOf(query, FEED_VOCAB);
@@ -6251,7 +6267,7 @@ export function htmlResponse(v, opts = {}) {
 // the page language: "ru" for a Russian locale (ru, ru-RU, ru_RU), otherwise English; from the gateway (x-acting-user-locale) or PLAN_LANG
 export const pageLang = (x) => (/^ru(?:$|[-_])/i.test(String(x ?? "").trim()) ? "ru" : "en");
 export function renderPage(v, opts = {}) {
-    const { live: liveUrl = null } = opts;
+    const { live: liveUrl = null, side = null } = opts;
     const nonce = opts.nonce ?? newNonce();
     if (!/^[A-Za-z0-9+/=]{22,}$/.test(nonce)) throw new Error("renderPage: nonce must be base64 of at least 16 bytes");
     const na = ` nonce="${nonce}"`;
@@ -6269,6 +6285,9 @@ export function renderPage(v, opts = {}) {
     const lang = pageLang(opts.lang ?? process.env.PLAN_LANG);
     const vendorBoot = `const PLAN_TZ = ${jsonForScript(PLAN_TZ)}, PLAN_LANG = ${jsonForScript(lang)};
 const PLAN_VENDOR = ${jsonForScript(vendorUrl ? { base: vendorUrl, mermaid: VENDOR.mermaid } : null)};
+// the first copy of the cross-plan parts (people, the side panel's plans, the load across open plans) — the local serve's boot only;
+// the shell fetches them with its token (plan-view-light)
+const PLAN_SIDE = ${jsonForScript(side)};
 const PLAN_NONCE = document.currentScript?.nonce ?? "";
 let PLAN_WRITE = null, PLAN_READ = null, PLAN_GET = null;
 // reads revalidate (cache: "no-cache"): the service answers an unchanged view with 304 by its ETag, the browser serves the body it has
@@ -6646,7 +6665,7 @@ function outcomesView0(s, ctx, { state = "active" } = {}) {
     const rows = outcomesAll(s.db).map((o) => outcomeEntry(s, ctx, A, o, mks.get(o.uid) ?? [], pts.get(o.uid) ?? [], today))
         .filter((r) => state === "all" || (state === "active" ? outActive(r.state) : r.state === state));
     rows.sort((a, b) => (outActive(a.state) === outActive(b.state) ? a.n - b.n : outActive(a.state) ? -1 : 1));
-    return { kind: "outcomes", title: "Goals", today, now: nowTzMinute(), rows, filter: { state }, plans: plansIndex(s, ctx), people: peopleList(s), mrUrl: MR_URL };
+    return { kind: "outcomes", title: "Goals", today, now: nowTzMinute(), rows, filter: { state }, mrUrl: MR_URL };
 }
 function outcomeView0(s, ctx, ref) {
     const o = needOutcome(s, ref);

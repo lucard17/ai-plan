@@ -30,6 +30,9 @@
 //   node browser.mjs <base> botlead <path> <key>        a bot's lead: "<bot>, lead <person>" in the People section, the "who" picker and the Feed's
 //                                                                author picker (as the author line names it); the bot's journal entry carries the lead,
 //                                                                a person's entry does not
+//   node browser.mjs <base> sideload <path> <person>   the cross-plan parts (plan-view-light): the first draw names people from the boot
+//                                                                copy; the view is polled, the side endpoints only on the cadence (every sixth
+//                                                                poll); the view answer has no people/plans/loadAll, the endpoints answer
 //   node browser.mjs <base> promises <path> <plain key> <late key>  promises (009) on the page: the stage panel's "promised … · N h"
 //                                                                line (the late part — red), the tick at the promised moment on the
 //                                                                Gantt row, the plan promise and the effort sums in the header, the
@@ -720,10 +723,10 @@ try {
         // args: path, plan, the name of someone loaded only in another plan. The load is pinned (a panel) to read its rows apart from the stage list.
         const [path, plan, outsider] = args;
         await go("/"); await evalJs("localStorage.setItem('tools.plan.loadPin', 'true')"); await go(path);
-        const lw = await evalJs(`(async () => { const v = await (await fetch('/api/p/${plan}')).json();
-            const mine = [...new Set(v.items.filter((i) => i.who && i.start).map((i) => v.people.find((p) => p.key === i.who)?.name))];
-            return { rows: [...document.querySelectorAll('.loadp .lrow .t')].map((x) => x.textContent), mine, outsiderLoaded: v.people.some((p) => p.name === ${JSON.stringify(outsider)} && v.loadAll?.[p.key]) }; })()`);
-        lw?.outsiderLoaded && lw.rows.length === lw.mine.length && lw.rows.every((n) => lw.mine.includes(n)) ? ok("load: a plan's load lists only its own people") : bad(`load people: ${JSON.stringify(lw)}`);
+        const lw = await evalJs(`(async () => { const v = await (await fetch('/api/p/${plan}')).json(), ppl = await (await fetch('/api/people')).json(), la = await (await fetch('/api/load-all')).json();
+            const mine = [...new Set(v.items.filter((i) => i.who && i.start).map((i) => ppl.find((p) => p.key === i.who)?.name))];
+            return { rows: [...document.querySelectorAll('.loadp .lrow .t')].map((x) => x.textContent), mine, outsiderLoaded: ppl.some((p) => p.name === ${JSON.stringify(outsider)} && la?.[p.key]), side: ["people", "plans", "loadAll"].filter((k) => k in v) }; })()`);
+        lw?.outsiderLoaded && lw.rows.length === lw.mine.length && lw.rows.every((n) => lw.mine.includes(n)) && !lw.side.length ? ok("load: a plan's load lists only its own people; people and loadAll come from their own endpoints") : bad(`load people: ${JSON.stringify(lw)}`);
     } else if (mode === "promises") {
         // promises (009) on the page: the stage panel's "promised … · N h" line (the late part — red), the thin tick at the
         // promised moment on the Gantt row, the plan promise and the effort sums in the header, the plan-level row on /hanging.
@@ -764,9 +767,9 @@ try {
         // — the panel's rejected line with the reason. args: path, a reported stage, an accepted stage, a rejected stage
         const [path, rep, acc, rej] = args, plan = path.split("/")[2];
         await go(`${path}#${rep}`);
-        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json(), ppl = await (await fetch('/api/people')).json();
             const it = w.items.find((i) => i.key === ${JSON.stringify(rep)}), ac = w.items.find((i) => i.key === ${JSON.stringify(acc)}), rj = w.items.find((i) => i.key === ${JSON.stringify(rej)});
-            return { st: it?.status, check: it?.check, checker: it?.checker ?? null, ckName: w.people.find((p) => p.key === it?.checker)?.name ?? null, reportedAt: it?.reportedAt ?? null,
+            return { st: it?.status, check: it?.check, checker: it?.checker ?? null, ckName: ppl.find((p) => p.key === it?.checker)?.name ?? null, reportedAt: it?.reportedAt ?? null,
                 accSt: ac?.status, ev: ac?.verified?.evidence ?? null, accBy: [...(ac?.events ?? [])].reverse().find((e) => e.ev === "accept")?.actor?.name ?? null,
                 rejSt: rj?.status, rejWhy: rj?.rejected?.why ?? null, rejBy: [...(rj?.events ?? [])].reverse().find((e) => e.ev === "reject")?.actor?.name ?? null }; })()`);
         v.st === "reported" && v.accSt === "done" && v.rejSt === "progress" && v.reportedAt
@@ -844,10 +847,10 @@ try {
         // names it); the bot's entry in the stage journal carries the lead, a person's entry does not. args: path (/p/<plan>), stage key
         const [path, key] = args, plan = path.split("/")[2];
         await go(path);
-        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
-            const bot = w.people.find((p) => p.bot), lead = bot ? w.people.find((p) => p.key === bot.lead.key) : null;
+        const v = await evalJs(`(async () => { const ppl = await (await fetch('/api/people')).json();
+            const bot = ppl.find((p) => p.bot), lead = bot ? ppl.find((p) => p.key === bot.lead.key) : null;
             return { bot: bot ? { key: bot.key, name: bot.name, lead: bot.lead } : null, lead: lead ? { key: lead.key, name: lead.name, bot: lead.bot ?? null, lead: lead.lead ?? null } : null,
-                stray: w.people.filter((p) => !p.bot && p.lead).length }; })()`);
+                stray: ppl.filter((p) => !p.bot && p.lead).length }; })()`);
         v.bot && v.bot.lead && v.bot.lead.name && v.stray === 0 ? ok(`botlead: the view — bot ${v.bot.key} with lead ${JSON.stringify(v.bot.lead)}, no lead on other people`) : bad(`botlead: the view — ${JSON.stringify(v)}`);
         const wantBot = v.bot ? `${v.bot.name}, lead ${v.bot.lead.name}` : "";
         await evalJs("localStorage.setItem('tools.plan.sec', '\"people\"'); localStorage.setItem('tools.plan.secOpen', 'true')"); await go(path);
@@ -871,6 +874,26 @@ try {
         const fa = await evalJs("[...document.querySelectorAll('.feed tr .au')].map((x) => x.textContent)");
         fa.some((x) => x.startsWith(wantBot)) ? ok(`botlead: the Feed row's author names the bot's lead`) : bad(`botlead: Feed authors — ${JSON.stringify(fa)}`);
         if (errors.length) bad(`botlead: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "sideload") {
+        // the cross-plan parts come apart from the view (plan-view-light): the view answer has no people/plans/loadAll; the three endpoints
+        // answer; the first draw names people from the boot copy; on a quick poll the view is asked every time and the side parts only on
+        // the cadence (every sixth poll). args: path (/p/<plan>), a person's name shown in the "who" picker
+        const [path, person] = args, plan = path.split("/")[2];
+        await go(`${path}?poll=300`);
+        const names = await evalJs(`[...document.querySelectorAll('.ctl select option')].map((o) => o.textContent)`);
+        names.includes(person) ? ok(`sideload: the first draw names people from the boot copy ("${person}")`) : bad(`sideload: names on the first draw — ${JSON.stringify(names)}`);
+        const cnt = (re) => evalJs(`[...performance.getEntriesByType('resource')].filter((e) => ${re}.test(e.name)).length`);
+        const VIEW = "/\\/api\\/p\\//", SIDE = "/\\/api\\/(people|plans-index|load-all)/";
+        const v0 = await cnt(VIEW), s0 = await cnt(SIDE);
+        await until(`[...performance.getEntriesByType('resource')].filter((e) => ${VIEW}.test(e.name)).length >= ${v0 + 6}`, 12000);
+        await sleep(400);
+        const v1 = await cnt(VIEW), s1 = await cnt(SIDE);
+        v1 - v0 >= 6 && s1 - s0 >= 3 && s1 - s0 <= 4 ? ok(`sideload: the view is polled (${v1 - v0} requests) while the side parts come on the cadence (${s1 - s0} requests for 3 parts)`) : bad(`sideload: requests — view ${v0}→${v1}, side ${s0}→${s1}`);
+        const v = await evalJs(`(async () => { const w = await (await fetch('/api/p/${plan}')).json();
+            const [ppl, ix, la] = await Promise.all(["/api/people", "/api/plans-index", "/api/load-all"].map((u) => fetch(u).then((r) => r.json())));
+            return { keys: ["people", "plans", "loadAll"].filter((k) => k in w), people: Array.isArray(ppl) && ppl.length > 0, plans: Array.isArray(ix) && ix.length > 0, load: !!la && typeof la === "object" }; })()`);
+        !v.keys.length && v.people && v.plans && v.load ? ok(`sideload: the view has no cross-plan parts; /api/people, /api/plans-index and /api/load-all answer`) : bad(`sideload: view keys ${JSON.stringify(v.keys)}, endpoints ${JSON.stringify([v.people, v.plans, v.load])}`);
+        if (errors.length) bad(`sideload: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "subset") {
         // several plans in one Gantt: checks in Plans → "Show together" → /all?plans=…, the canvas has exactly the checked ones; the checks
         // survive a redraw and the set's page has the same ones; "All plans" is all again

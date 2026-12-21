@@ -390,6 +390,7 @@ function stagePanel(view, state, root, pane) {
         if (hit && Date.now() - hit.at < 10000) return hit.v;
         const pv = await PLAN_READ(plan);
         pv.base = view.base; // panel links — under the same prefix (the shared service shell)
+        withSide(pv); // the plan view read by PLAN_READ has no people: the panel names the assignee and the authors from SIDE
         cache.set(plan, { at: Date.now(), v: pv });
         return pv;
     };

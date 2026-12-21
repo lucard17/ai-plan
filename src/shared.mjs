@@ -626,6 +626,10 @@ const ROUTES = [
     ["POST", /^\/api\/cards\/([^/]+)\/backlink$/, { body: B.cardBacklink }, (s, ctx, { p, b }) => core.cardBacklinkRecord(s, ctx, p[0], b)],
     // "All plans"; plans=a,b,c means only these (the core drops invisible and missing ones silently)
     ["GET", /^\/api\/all$/, { query: ["plans"] }, (s, ctx, { q }) => core.allView(s, ctx, { plans: q.plans ?? null })],
+    // the cross-plan parts of the screens, out of the views (plan-view-light): the side panel's plans with their counters, the load of
+    // every person across open plans (?plans=a,b,c — only these, as on "All plans"), the people directory (GET /api/people)
+    ["GET", /^\/api\/plans-index$/, {}, (s, ctx) => core.plansIndexView(s, ctx)],
+    ["GET", /^\/api\/load-all$/, { query: ["plans"] }, (s, ctx, { q }) => core.loadAllView(s, ctx, { plans: q.plans ?? null })],
     // stage search: q is a substring (key, title, description, track), prefix is a key prefix; visibility is the core's (plan= of someone else's private plan is 404)
     ["GET", /^\/api\/find$/, { query: ["q", "prefix", "plan", "all"] }, (s, ctx, { q }) => core.findView(s, ctx, { q: q.q, prefix: q.prefix, plan: q.plan, all: !!q.all })],
     ["GET", /^\/api\/done$/, { query: ["since", "plan"] }, (s, ctx, { q }) => core.doneView(s, ctx, q)],

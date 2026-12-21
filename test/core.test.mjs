@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 process.env.PLAN_TZ ??= "Europe/Moscow"; const { createDraft, draftDiff, applyDraft, dropDraft, hangingView, openStore, PlanError, withActor, withAgent, agentKey, eventShape, upsertPlan, initPlan, importPlan, patchPlan, setOff, removeOff, offList, upsertTrack, addItem, addEvent, addLog, planView, itemView, applyStructure, exportPlan, checkPlan, listPlans, doneView, feedView,
-    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, pageLang, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, ownerAdd, ownerRemove, ownerList, observeNames, lookupName, park, unpark, todayTz, rowOrder }
+    findView, snippetOf, closePlan, createMirror, refreshMirror, syncPlan, allView, plansIndexView, loadAllView, sideView, UUID_RE, scriptSafe, reloadStore, VENDOR, renderPage, pageLang, rows, rebaseline, renamePlan, rekeyItem, rekeyTrack, rekeyPerson, dbLabel, resolvePlan, resolveAny, removeItem, patchItem, upsertPerson, ownerAdd, ownerRemove, ownerList, observeNames, lookupName, park, unpark, todayTz, rowOrder }
     = await import("../src/core.mjs");
 
 import { openPgSync } from "../src/pgsync.mjs";
@@ -361,7 +361,7 @@ assert.ok(errs.some((x) => /\.mjs/.test(x)), "the details go to the service's st
     assert.match(lost.lost, /no plan/);
     assert.ok(m.db.prepare("select mirror_lost_at a from plans where name = 'ms'").get().a, "the access lost mark");
     assert.ok(listPlans(m, local).find((p) => p.name === "ms").mirror.lost, "plans sees the loss");
-    assert.equal(hangingView(m, local).plans.some((p) => p.name === "ms"), false, "a plan that lost access is outside the views");
+    assert.equal(plansIndexView(m, local).some((p) => p.name === "ms"), false, "a plan that lost access is outside the views");
     assert.equal((await createMirror(m, "ms", "http://srv", fetch())).restored, true, "a repeated mirror restores access");
     assert.equal(m.db.prepare("select mirror_lost_at a from plans where name = 'ms'").get().a, null);
 }
@@ -397,8 +397,9 @@ assert.ok(errs.some((x) => /\.mjs/.test(x)), "the details go to the service's st
     assert.ok(v.items.every((i) => i.slack == null && !i.critical), "no slack and no critical path");
     assert.ok(rows(k, own, "pk").rows.every((r) => r.start === null && r.slip === null && r.park === "plan"), "rows: no dates and no slip");
     assert.equal(rows(k, own, "pk").estimate, 6);
-    assert.equal(Object.keys(v.loadAll.own ?? {}).length + Object.keys(v.loadAll.bob ?? {}).length, 0, "no load for people");
-    assert.deepEqual(v.plans.find((p) => p.name === "pk").parked, true, "plan list: parked");
+    const la = loadAllView(k, own);
+    assert.equal(Object.keys(la.own ?? {}).length + Object.keys(la.bob ?? {}).length, 0, "no load for people");
+    assert.deepEqual(plansIndexView(k, own).find((p) => p.name === "pk").parked, true, "plan list: parked");
     assert.ok(listPlans(k, own).find((p) => p.name === "pk").parked, "plans: parked");
     addEvent(k, own, "pk", "c", { ev: "wait", why: "waiting for a window" });
     assert.equal(hangingView(k, own).rows.length, 0, "waiting for something external while parked does not hang");
@@ -959,7 +960,12 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.equal(va.items.length, 2, "the plan has only its own stages");
     assert.deepEqual(planView(xs, L, "cc").items[0].outs.map((o) => [o.key, o.title]), [["cb/y", "Middle"]], "the target's outputs are dependent stages of other plans");
     assert.deepEqual(itemView(xs, L, "cb", "y").item.outs.map((o) => o.key), ["ca/x"]);
-    assert.equal(Object.values(va.loadAll ?? {}).flatMap((d) => Object.values(d).flat()).filter((t) => t.startsWith("ca/")).length, 0, "load: without assignees it is empty, no other plans' stages");
+    assert.equal(Object.values(loadAllView(xs, L)).flatMap((d) => Object.values(d).flat()).filter((t) => t.startsWith("ca/")).length, 0, "load: without assignees it is empty, no other plans' stages");
+    // the cross-plan parts are out of the views (plan-view-light): their own answers, and the build-file view keeps people inline
+    assert.deepEqual(["people", "plans", "loadAll"].filter((k) => k in va), [], "plan view: no people, plans or loadAll in the view");
+    const side = sideView(xs, L);
+    assert.ok(Array.isArray(side.plans) && side.plans.length > 0 && Array.isArray(side.people) && typeof side.loadAll === "object", "sideView: the three parts of the endpoints");
+    assert.ok(Array.isArray(planView(xs, L, "ca", { standalone: true }).people), "the build-file view keeps people inline");
     const all = allView(xs, L);
     assert.deepEqual(all.items.find((i) => i.key === "ca/x").waits, ["cb/y", "ca/x0"], "\"All plans\": a cross-plan target by the canvas key");
     assert.equal(all.external, undefined, "\"All plans\": a target on the canvas is an arrow, no ghost");
@@ -1159,7 +1165,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     addEvent(m, ua, "mp", "q", { ev: "review", why: "a question in A's private plan — visible only to A" });
     m.db.prepare("update plans set visibility = 'private' where name = 'mp'").run();
     createDraft(m, ua, "ms");
-    const views = (ctx) => { const h = hangingView(m, ctx), a = allView(m, ctx); return JSON.stringify([h.rows, h.plans, a.loadAll, a.plans]); };
+    const views = (ctx) => { const h = hangingView(m, ctx), ix = plansIndexView(m, ctx); return JSON.stringify([h.rows, ix, loadAllView(m, ctx)]); };
     m.memoStats = { hit: 0, miss: 0 };
     const va = views(ua);
     assert.ok(va.includes("ms~ma") && va.includes("secret A"), "A sees its draft and private plan");
@@ -1534,7 +1540,7 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const toBob = C.askQuestion(ms, own, "me", { text: "the owner asks bob, no stage", to: "bob" });
     const none = C.meView(ms, L0);
     assert.deepEqual([none.kind, none.me, none.questions, none.asked, none.stages], ["me", null, [], [], []], "me: without an account nothing is mine");
-    assert.ok(Array.isArray(none.plans) && none.plans.some((p) => p.name === "me"), "me: the sections panel still gets the plans");
+    assert.ok(Array.isArray(C.plansIndexView(ms, L0)) && C.plansIndexView(ms, L0).some((p) => p.name === "me"), "me: the sections panel still gets the plans (plansIndexView)");
     const mb = C.meView(ms, bob);
     assert.deepEqual(mb.questions.map((r) => r.id), [toBob.id], "me: questions addressed to me");
     assert.equal(mb.questions[0].can.answer, true, "me: the card carries can, as in Questions");
@@ -4025,10 +4031,10 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.throws(() => C.askQuestion(k, rd, d, { text: "x" }), code("not_found"), "share: no questions through the share");
     assert.throws(() => C.addItem(k, rd, d, { key: "z", track: "T", title: "z", dur: 1 }), code("not_found"), "share: no structure through the share");
     assert.ok(!C.listPlans(k, rd, { all: true }).some((p) => p.name === d), "share: not in the reader's plans");
-    assert.ok(!C.planView(k, rd, "pub").plans.some((p) => p.name === d), "share: not in the reader's plan list of the page");
+    assert.ok(!C.plansIndexView(k, rd).some((p) => p.name === d), "share: not in the reader's plan list of the page");
     assert.ok(!C.hangingView(k, rd).rows.some((r) => r.plan === d), "share: not in Hanging");
     assert.ok(!(C.allView(k, rd).groups ?? []).some((g) => g.key === d), "share: not in All plans");
-    assert.ok(!Object.values(C.planView(k, rd, "pub").loadAll ?? {}).some((days) => JSON.stringify(days).includes(d)), "share: not in people's load");
+    assert.ok(!Object.values(C.loadAllView(k, rd)).some((days) => JSON.stringify(days).includes(d)), "share: not in people's load");
     // the owner's plans: "shared until"; another account's list has no such field
     assert.equal(C.listPlans(k, own).find((p) => p.name === d).shared?.until, sh.until, "share: the owner's plans show the expiry");
 
@@ -4093,6 +4099,21 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
         assert.equal(v3.status, 200, "etag: after a write the old tag gets the new body");
         assert.notEqual(v3.headers.get("etag"), et, "etag: … with a new tag");
         assert.equal((await call("POST", "/api/plans/src/drafts/nope/share", "90", {})).headers.get("cache-control"), "no-store", "etag: not on writes");
+        // the cross-plan parts (plan-view-light): their own GET endpoints with the same ETag/304; a view carries none of them
+        const gs = (p, h = {}) => fetch(`${base}${p}`, { headers: { "x-service-key": SK, "x-acting-user-id": "90", ...h } });
+        for (const p of ["/api/plans-index", "/api/load-all", "/api/people"]) {
+            const a1 = await gs(p, { "accept-encoding": "identity" }), aet = a1.headers.get("etag");
+            assert.equal(a1.status, 200, `etag ${p}: given`);
+            assert.ok(/^W\/"[\w-]+"$/.test(aet ?? ""), `etag ${p}: a weak ETag of the body`);
+            assert.equal(a1.headers.get("cache-control"), "private, no-cache", `etag ${p}: revalidated, not refetched`);
+            assert.equal((await gs(p, { "if-none-match": aet, "accept-encoding": "identity" })).status, 304, `etag ${p}: an unchanged answer is 304`);
+        }
+        const pv0 = await (await call("GET", "/api/plans/src", "90")).json();
+        assert.deepEqual(["people", "plans", "loadAll"].filter((x) => x in pv0), [], "a view carries no people, plans or loadAll");
+        const [epP, epX, epL] = [await (await gs("/api/people")).json(), await (await gs("/api/plans-index")).json(), await (await gs("/api/load-all")).json()];
+        assert.ok(Array.isArray(epP) && Array.isArray(epX) && epL && typeof epL === "object", "the three endpoints answer their parts");
+        assert.equal((await gs("/api/load-all?plans=src")).status, 200, "load-all?plans: a set is accepted");
+        assert.equal((await gs("/api/load-all?plans=..%2Fx")).status, 400, "load-all?plans: a bad name is 400");
         const sp = `/api/plans/src/drafts/${encodeURIComponent(d2)}/share`;
         assert.equal((await call("POST", sp, "91", {})).status, 404, "REST share: not the owner — 404");
         assert.equal((await call("POST", sp, "90", { days: 91 })).status, 400, "REST share: days 91 — 400");
