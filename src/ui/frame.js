@@ -442,7 +442,8 @@ function secPeople(view) {
     for (const p of people.filter((x) => !nested(x))) box.append(row(p), ...agentsOf(p.key).map((a) => row(a, true)));
     return box;
 }
-// "Areas": open plans by program area (plans.area, set by the owner: aiplan area); without an area — "other", last
+// "Areas": open plans by program area (plans.area, set by the owner: aiplan area); a named area's heading opens the area screen
+// (/all?area=<name> — the area's plans in one Gantt); without an area — "other", last, no screen
 function secAreas(view) {
     const box = h("div");
     const open = (view.plans ?? []).filter((p) => !p.closed && !p.draft_of);
@@ -452,8 +453,10 @@ function secAreas(view) {
     if (by.has("")) keys.push("");
     if (!keys.length) box.append(h("div", { class: "empty" }, T("no open plans")));
     for (const k of keys) {
-        const ps = by.get(k);
-        box.append(h("div", { class: "ng na", "data-area": k || "-" }, k || T("other"), h("small", {}, String(ps.length))));
+        const ps = by.get(k), on = !!k && view.plan === "/all" && view.area === k;
+        box.append(k
+            ? h("a", { class: `ng na${on ? " on" : ""}`, "data-area": k, href: `${B(view)}/all?area=${encodeURIComponent(k)}`, title: T("all plans of this area in one Gantt") }, k, h("small", {}, String(ps.length)))
+            : h("div", { class: "ng na", "data-area": "-" }, T("other"), h("small", {}, String(ps.length))));
         for (const p of ps) box.append(navLink(view, `/p/${encodeURIComponent(p.name)}`, view.plan === p.name, [tt(p.title, p.name), ...hangPills(p.kinds ?? {})], p.title));
     }
     if (!by.has("") || keys.length > 1) return box;
@@ -690,7 +693,7 @@ const CSS = `
 .pg .lrow .bd .pst{font-size:10.5px;line-height:15px;padding:0 6px 0 5px}
 .pg .plg{display:grid;gap:6px;min-width:320px} .pg .plg > div{display:flex;align-items:center;gap:8px} .pg .plg .m{color:var(--muted);font-size:12px}
 .pg .ng{display:flex;align-items:center;gap:6px;padding:10px 14px 3px;color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.06em;cursor:pointer;user-select:none}
-.pg .ng small{margin-left:auto;font-size:11px} .pg .ng:hover{color:var(--muted)} .pg .ng.na{cursor:default;color:var(--muted)}
+.pg .ng small{margin-left:auto;font-size:11px} .pg .ng:hover{color:var(--muted)} .pg .ng.na{cursor:default;color:var(--muted)} .pg a.ng.na{cursor:pointer;text-decoration:none} .pg a.ng.na:hover,.pg a.ng.na.on{color:var(--hi)}
 .pg .q{display:block;margin:0 12px 6px;width:calc(100% - 24px);box-sizing:border-box;background:var(--panel);border:1px solid var(--line2);border-radius:6px;color:var(--text);padding:5px 8px;font:inherit;font-size:12.5px}
 .pg .hint{color:var(--muted);font-size:11.5px;padding:0 14px 8px;line-height:20px;display:flex;flex-wrap:wrap;gap:2px 10px} .pg .hint span{white-space:nowrap} .pg .empty{color:var(--muted);font-size:12px;padding:6px 14px}
 .pg .add{display:block;margin:0 12px 8px;width:calc(100% - 24px);background:none;border:1px dashed var(--dim);color:var(--soft);border-radius:6px;padding:5px 8px;cursor:pointer;font:inherit;font-size:12.5px;text-align:left}
@@ -713,7 +716,7 @@ body.plan-drag{cursor:col-resize;user-select:none}
 .pg .ctl .pop{left:0;right:auto}
 .pg .mi{display:block;width:100%;text-align:left;background:none;border:0;color:var(--text);padding:6px 10px;border-radius:6px;cursor:pointer;font:inherit;font-size:13px;white-space:nowrap}
 .pg .mi:hover{background:var(--panel)} .pg .mi.ok{color:color-mix(in oklab, #4ade80 70%, var(--text))}
-.pg .mi.area{cursor:default;border-top:1px solid var(--line);border-radius:0;margin-top:4px;color:var(--muted)} .pg .mi.area:hover{background:none} .pg .mi.area b{color:var(--hi);font-weight:600}
+.pg .mi.area{cursor:default;border-top:1px solid var(--line);border-radius:0;margin-top:4px;color:var(--muted)} .pg .mi.area:hover{background:none} .pg .mi.area b{color:var(--hi);font-weight:600} .pg .mi.area a{text-decoration:none} .pg .mi.area a:hover b{text-decoration:underline}
 .pg .aboutbox{margin:0 0 10px;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--soft);font-size:13.5px;line-height:1.45;max-height:40vh;overflow:auto}
 .pg .aboutbox[hidden]{display:none} .pg .aboutbox a{color:color-mix(in oklab, #93c5fd 70%, var(--text))} .pg .aboutbox .m{color:var(--muted);font-size:12.5px;margin-top:6px} .pg .aboutbox .closed-why{color:var(--muted);margin-bottom:6px}
 /* "program state" in the about box (ui/gantt.js programState): blocks of rows — mark, stage/pilot/question link, dates; incidental — folded */
@@ -769,8 +772,14 @@ function drawView(container, v, state) {
 // stays the same): after a write from the page, on every sixth view poll and when a hidden tab comes back.
 const SIDE = { people: null, plans: null, loadAll: null, loadKey: null, busy: null, polls: 0 };
 if (typeof PLAN_SIDE !== "undefined" && PLAN_SIDE) { SIDE.people = PLAN_SIDE.people ?? null; SIDE.plans = PLAN_SIDE.plans ?? null; SIDE.loadAll = PLAN_SIDE.loadAll ?? null; SIDE.loadKey = ""; }
-let SIDE_VIEW = null; // the last view given to withSide — its set of plans tells which load is wanted
-const sideLoadKey = (v) => (v && v.plan === "/all" && Array.isArray(v.subset) && v.subset.length ? v.subset.join(",") : "");
+let SIDE_VIEW = null; // the last view given to withSide — its set of plans (or its area) tells which load is wanted
+// the load of the "All plans" canvas: a set of plans (?plans=a,b,c) or the area screen (?area=<name>) — the query part of /api/load-all;
+// the default screen (all open plans) — empty
+const sideLoadKey = (v) => {
+    if (!v || v.plan !== "/all") return "";
+    if (Array.isArray(v.subset) && v.subset.length) return `plans=${encodeURIComponent(v.subset.join(","))}`;
+    return v.area ? `area=${encodeURIComponent(v.area)}` : "";
+};
 // a view before drawing: the three parts from SIDE (a copy of the object: the view itself stays as it came; without people yet — as is,
 // the screen falls back to keys). The load of a set of plans is merged only when it was fetched for this same view
 function withSide(v) {
@@ -801,7 +810,7 @@ function sideRefresh() {
     if (SIDE.busy) return SIDE.busy;
     const key = sideLoadKey(SIDE_VIEW);
     SIDE.busy = Promise.all([sidePart("/api/people", "people"), sidePart("/api/plans-index", "plans"),
-        sidePart(`/api/load-all${key ? `?plans=${encodeURIComponent(key)}` : ""}`, "loadAll", key)]).then((r) => { SIDE.busy = null; return r.some(Boolean); }, () => { SIDE.busy = null; return false; });
+        sidePart(`/api/load-all${key ? `?${key}` : ""}`, "loadAll", key)]).then((r) => { SIDE.busy = null; return r.some(Boolean); }, () => { SIDE.busy = null; return false; });
     return SIDE.busy;
 }
 // view polling: fetchText() → JSON text, null (nothing to show) or { failed: HTTP code } (the view was not given: no plan, no access, a failure);
@@ -824,6 +833,8 @@ function live(container, { first, fetchText, base }) {
     let busy = -1, epoch = 0;
     // the cross-plan parts: revalidated on the cadence (every sixth poll) and at once when the view's load set differs from the loaded one
     const sideTick = () => sideRefresh().then((changed) => { if (changed && shown) drawView(container, withSide(shown), state); });
+    // a served page's boot copy of the load is for the default canvas: a set or an area on the first view needs its own load at once
+    if (shown && SIDE.loadKey !== sideLoadKey(shown)) sideTick();
     const poll = async (force = false) => {
         const my = epoch;
         if (busy === my) return;

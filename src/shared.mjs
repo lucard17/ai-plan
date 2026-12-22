@@ -20,7 +20,7 @@
 import { timingSafeEqual, createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import * as core from "./core.mjs";
-import { shellRoute, planSegment, plansParam } from "./ui/route.mjs";
+import { shellRoute, planSegment, plansParam, areaParam } from "./ui/route.mjs";
 
 const { PlanError, PLAN_NAME_RE, EVENTS, isDate } = core;
 export const keyOk = (a, b) => { const x = Buffer.from(typeof a === "string" ? a : ""), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
@@ -379,6 +379,8 @@ const Q = {
     who: (v) => V.key(v, "who"),
     // the "All plans" set (?plans=a,b,c): format and limit are in ui/route.mjs plansParam
     plans: (v) => { const r = plansParam(v); return r?.error ? bad(r.error[1]) : r; },
+    // the area screen (?area=<name>): an area name as ui/route.mjs areaParam; a bad one is 400, an unknown area — an empty Gantt
+    area: (v) => { const r = areaParam(v); return r?.error ? bad(r.error[1]) : r; },
     // search: text of 1…FIND_Q_MAX characters without control characters; a key prefix is key characters
     q: (v) => (v.trim() && v.length <= core.FIND_Q_MAX && !/[\p{Cc}]/u.test(v) ? v : bad(`q: text of 1…${core.FIND_Q_MAX} characters without control characters`)),
     prefix: (v) => (/^[\w.~-]{1,64}$/.test(v) ? v : bad("prefix: key prefix of [A-Za-z0-9_.~-], up to 64 characters")),
@@ -624,12 +626,13 @@ const ROUTES = [
     ["POST", /^\/api\/cards\/refresh$/, { body: B.cardRefresh }, (s, ctx, { b }) => core.cardRefreshView(s, ctx, { limit: b.limit ?? 50 })],
     ["POST", /^\/api\/cards\/([^/]+)\/snap$/, { body: B.cardSnap }, (s, ctx, { p, b }) => core.cardSnapUpdate(s, ctx, p[0], b.snap)],
     ["POST", /^\/api\/cards\/([^/]+)\/backlink$/, { body: B.cardBacklink }, (s, ctx, { p, b }) => core.cardBacklinkRecord(s, ctx, p[0], b)],
-    // "All plans"; plans=a,b,c means only these (the core drops invisible and missing ones silently)
-    ["GET", /^\/api\/all$/, { query: ["plans"] }, (s, ctx, { q }) => core.allView(s, ctx, { plans: q.plans ?? null })],
+    // "All plans"; plans=a,b,c means only these, area=<name> — only the plans of that area (the core drops invisible and missing ones silently)
+    ["GET", /^\/api\/all$/, { query: ["plans", "area"] }, (s, ctx, { q }) => core.allView(s, ctx, { plans: q.plans ?? null, area: q.area ?? null })],
     // the cross-plan parts of the screens, out of the views (plan-view-light): the side panel's plans with their counters, the load of
-    // every person across open plans (?plans=a,b,c — only these, as on "All plans"), the people directory (GET /api/people)
+    // every person across open plans (?plans=a,b,c — only these, as on "All plans"; ?area=<name> — the area screen's plans), the people
+    // directory (GET /api/people)
     ["GET", /^\/api\/plans-index$/, {}, (s, ctx) => core.plansIndexView(s, ctx)],
-    ["GET", /^\/api\/load-all$/, { query: ["plans"] }, (s, ctx, { q }) => core.loadAllView(s, ctx, { plans: q.plans ?? null })],
+    ["GET", /^\/api\/load-all$/, { query: ["plans", "area"] }, (s, ctx, { q }) => core.loadAllView(s, ctx, { plans: q.plans ?? null, area: q.area ?? null })],
     // stage search: q is a substring (key, title, description, track), prefix is a key prefix; visibility is the core's (plan= of someone else's private plan is 404)
     ["GET", /^\/api\/find$/, { query: ["q", "prefix", "plan", "all"] }, (s, ctx, { q }) => core.findView(s, ctx, { q: q.q, prefix: q.prefix, plan: q.plan, all: !!q.all })],
     ["GET", /^\/api\/done$/, { query: ["since", "plan"] }, (s, ctx, { q }) => core.doneView(s, ctx, q)],

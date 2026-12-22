@@ -118,6 +118,15 @@ export function plansParam(v) {
     const bad = names.find((n) => !PLAN_NAME_RE.test(n));
     return bad ? { error: ["invalid", `plans: plan name ${JSON.stringify(bad.slice(0, 80))}`] } : names;
 }
+// a program's area (plans.area): one line, up to AREA_MAX characters after trimming spaces; control characters and text direction marks
+// (bidi) are refused — the name is seen in lists by everyone. The core and the query strings of the "All plans" screen use this rule
+export const AREA_MAX = 64;
+export const areaOk = (a) => typeof a === "string" && !!a.trim() && a.trim().length <= AREA_MAX && !/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(a);
+// the area screen of "All plans" (?area=<name>): the trimmed area name | null (no parameter or empty) | { error } (not an area name)
+export function areaParam(v) {
+    if (v == null || v === "") return null;
+    return areaOk(v) ? v.trim() : { error: ["invalid", `area is an area name on one line, up to ${AREA_MAX} characters`] };
+}
 // a route under <service>/ui → { title, live } (live — the view address from the service root, always /api/… from this table) | { error: [code, text] } |
 // null (no such page). path — the raw path after /ui ("" and "/" — the root), query — URLSearchParams. "Done" without its own date — without
 // since: the default start of the period is counted by the server (its clock and the plan time zone), not by the page
@@ -126,9 +135,11 @@ export function shellRoute(path, query, vocab) {
     const m = p.match(/^\/p\/([^/]+)\/?$/);
     if (m) { const r = planSegment(m[1]); return r.error ? r : { title: "Plan", live: `/api/plans/${encodeURIComponent(r.name)}` }; }
     if (/^\/all\/?$/.test(p)) {
-        const ps = plansParam(query.get("plans"));
+        const ps = plansParam(query.get("plans")), ar = areaParam(query.get("area"));
         if (ps?.error) return ps;
-        return ps ? { title: "Selected plans", live: `/api/all?plans=${encodeURIComponent(ps.join(","))}` } : { title: "All plans", live: "/api/all" };
+        if (ar?.error) return ar;
+        const qs = [ps ? `plans=${encodeURIComponent(ps.join(","))}` : "", ar ? `area=${encodeURIComponent(ar)}` : ""].filter(Boolean).join("&");
+        return { title: ar ? `Area: ${ar}` : ps ? "Selected plans" : "All plans", live: `/api/all${qs ? `?${qs}` : ""}` };
     }
     if (/^\/done\/?$/.test(p)) { const sn = query.get("since"); return { title: "Done", live: isDate(sn) ? `/api/done?since=${sn}` : "/api/done" }; }
     if (/^\/feed\/?$/.test(p)) return { title: "Feed", live: `/api/feed${feedQueryOf(query, vocab)}` };

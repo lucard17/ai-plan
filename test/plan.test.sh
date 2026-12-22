@@ -393,10 +393,25 @@ curl -s "127.0.0.1:$port/api/all" | grep -q '"key":"cl"\|"key":"cl2"' && bad "se
 expect "serve: /all has the open ones" '"key":"ex"'       curl -s "127.0.0.1:$port/api/all"
 expect "serve: direct address of a closed plan" '"closed":{"at"' curl -s "127.0.0.1:$port/api/p/cl"
 expect "serve: page of a closed plan" "renderGantt"       curl -s "127.0.0.1:$port/p/cl2"
+# the area screen (plan-area-view): /api/all?area=<name> — only the open plans of the area (ex is "Check", other has none); an unknown area
+# is an empty Gantt; a bad area is 400; the load is over the area's plans; the page embeds the view and polls /api/all?area=<name>
+expect "serve: /api/all?area: the area's plans" '"groups":[{"key":"ex"' curl -s "127.0.0.1:$port/api/all?area=Check"
+expect "serve: /api/all?area: the title and the name" '"title":"Area: Check","area":"Check"' curl -s "127.0.0.1:$port/api/all?area=Check"
+curl -s "127.0.0.1:$port/api/all?area=Check" | grep -q '"key":"other"' && bad "serve: /all?area=Check has a plan of another area" || ok "serve: /all?area=Check has no plan of another area"
+expect "serve: /api/all?area: an unknown area is empty" '"groups":[],' curl -s "127.0.0.1:$port/api/all?area=Nope"
+expect "serve: /api/all?area: an unknown area still names the screen" '"title":"Area: Nope"' curl -s "127.0.0.1:$port/api/all?area=Nope"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "127.0.0.1:$port/api/all?area=a%0Ab")" = 400 ] && ok "serve: /api/all?area two lines: 400" || bad "serve: /api/all?area two lines is not 400"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "127.0.0.1:$port/api/all?area=$(printf 'x%.0s' $(seq 1 65))")" = 400 ] && ok "serve: /api/all?area over 64: 400" || bad "serve: /api/all?area over 64 is not 400"
+[ "$(curl -s "127.0.0.1:$port/api/load-all?area=Check")" = "$(curl -s "127.0.0.1:$port/api/load-all?plans=ex")" ] && ok "serve: /api/load-all?area: the load of the area's plans" || bad "serve: /api/load-all?area differs from the same plans"
+expect "serve: page /all?area: the view"        '"area":"Check"' curl -s "127.0.0.1:$port/all?area=Check"
+expect "serve: page /all?area: polling the area" 'fetch("/api/all?area=Check"' curl -s "127.0.0.1:$port/all?area=Check"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "127.0.0.1:$port/all?area=a%0Ab")" = 400 ] && ok "serve: page /all?area bad: 400" || bad "serve: page /all?area bad is not 400"
 expect "serve: Done has the closed plan's milestone" '"id":"cl/k"' curl -s "127.0.0.1:$port/api/done?since=2020-01-01"
 expect "serve: Done has the closed plan's log entry" "log entry of the closed" curl -s "127.0.0.1:$port/api/done?since=2020-01-01"
 # "Areas": ex is in its own, other is in "other", no closed ones
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areas /p/ex "Check" ex
+# the area screen: the heading links to /all?area=Check — only ex there, the title, no "Show together"; the menu's area link; a link; "Views"
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areaview /p/ex "Check" ex
 # the plan's uid and permanent link next to the title: "⧉ id" copies the uid, "⧉ link" copies /s/<uid> (leads to the plan); "All plans" has none
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" uicopy /p/ex ex
 # the cross-plan parts apart from the view (plan-view-light): boot copy names, poll cadence, the endpoints
@@ -1328,6 +1343,8 @@ expect "ui: the base comes from the page address, not the gateway header" 'new U
 expect "ui: plan polling is /api/plans/<p>" '"/api/plans/shr"' curl -s -H @"$KH" "$U/ui/p/shr"
 expect "ui: polling /all"          '"/api/all"' curl -s -H @"$KH" "$U/ui/all"
 expect "ui: polling the set /all?plans" '"/api/all?plans=r1%2Cshr"' curl -s -H @"$KH" "$U/ui/all?plans=r1,shr"
+expect "ui: polling the area /all?area" '"/api/all?area=Release"' curl -s -H @"$KH" "$U/ui/all?area=Release"
+expect "ui: polling the area and the set" '"/api/all?plans=r1%2Cshr&area=Release"' curl -s -H @"$KH" "$U/ui/all?area=Release&plans=r1,shr"
 expect "ui: a bad /all?plans is 422, like a bad plan name" "422" st -H @"$KH" "$U/ui/all?plans=..%2Fx"
 expect "ui: polling /done with since" '"/api/done?since=2026-01-05"' curl -s -H @"$KH" "$U/ui/done?since=2026-01-05"
 expect "ui: /done without since: the server counts the period start" '"/api/done"' curl -s -H @"$KH" "$U/ui/done?since=2026-02-31"

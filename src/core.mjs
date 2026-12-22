@@ -16,8 +16,8 @@ export { PLAN_TZ, parseDue, dueLabel };
 // address formats and shell page routes are shared with the page (ui/route.mjs, glued into it too): PLAN_NAME_RE is a plan name
 // (latin letters, digits, _ . ~ -, a draft is x~me, not starting with a dot or a hyphen, up to 64 characters, no paths); UUID_RE is an entity uid (a slug
 // of that form is forbidden, so an address cannot be mistaken for a uid); FEED_CURSOR_RE is a feed page cursor; isDate is a real calendar date
-import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf } from "./ui/route.mjs";
-export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate };
+import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf, AREA_MAX, areaOk } from "./ui/route.mjs";
+export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, AREA_MAX };
 
 const here = dirname(fileURLToPath(import.meta.url));
 // tool version: the shared service image (Dockerfile) is tagged :<major> and :<version>-<sha> by CI
@@ -2967,10 +2967,7 @@ function planName(name) {
 const DRAFT_ONLY = "~ in a name is only for drafts (aiplan draft)";
 function newPlanName(name) { planName(name); if (name.includes("~")) fail("invalid", `plan name ${name}: ${DRAFT_ONLY}`); return notUuid("plan name", name); }
 const noPlan = (s, name) => { if (s.db.prepare("select 1 from plans where name = ?").get(name)) fail("conflict", `plan ${name} already exists`); };
-// a program's area: one line, up to AREA_MAX characters after trimming spaces
-export const AREA_MAX = 64;
-// control characters and text direction marks (bidi) are refused: the area name is seen in lists by everyone
-const areaOk = (a) => typeof a === "string" && !!a.trim() && a.trim().length <= AREA_MAX && !/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(a);
+// a program's area (AREA_MAX, areaOk - the rule lives in ui/route.mjs, shared with the query strings of the "Areas" screen)
 // structure: tracks (if present) and items are arrays of objects with string keys; the rest (duplicates, tracks, a cycle, dur) is checked by check.
 // uid (of the plan, track, stage) is optional: a structure without them (an old export file) is matched by key; removed is the removed stages
 const optUid = (x) => x == null || (typeof x === "string" && UUID_RE.test(x));
@@ -3578,10 +3575,10 @@ export function planView(s, ctx, name, o = {}) { return readScope(s, () => { war
 // load of every person across open plans (with plans — only these of the open visible ones, in set order, as allView), the people
 // directory (core.people). The reader's rights are the same as in the views: only the plans the actor sees.
 export function plansIndexView(s, ctx) { return readScope(s, () => { warmReads(s, planNames(s, ctx)); return plansIndex(s, ctx); }); }
-export function loadAllView(s, ctx, { plans = null } = {}) {
+export function loadAllView(s, ctx, { plans = null, area = null } = {}) {
     return readScope(s, () => {
-        if (!plans) return loadAll(s, ctx, null);
-        const open = new Set(openNames(s, ctx)), names = plans.filter((n) => open.has(n));
+        if (!plans && area == null) return loadAll(s, ctx, null);
+        const names = allNames(s, ctx, { plans, area });
         warmReads(s, names);
         return loadAll(s, ctx, names);
     });
@@ -3593,7 +3590,7 @@ export function rows(s, ctx, name) { return readScope(s, () => { warmReads(s, [n
 export function findView(s, ctx, o = {}) { return readScope(s, () => findView0(s, ctx, o)); }
 export function hangingView(s, ctx, o = {}) { return readScope(s, () => hangingView0(s, ctx, o)); }
 export function meView(s, ctx) { return readScope(s, () => meView0(s, ctx)); }
-export function allView(s, ctx, o = {}) { return readScope(s, () => { warmReads(s, o.plans ?? openNames(s, ctx)); return allView0(s, ctx, o); }); }
+export function allView(s, ctx, o = {}) { return readScope(s, () => { warmReads(s, allNames(s, ctx, o)); return allView0(s, ctx, o); }); }
 export function doneView(s, ctx, o = {}) { return readScope(s, () => doneView0(s, ctx, o)); }
 export function reportView(s, ctx, o = {}) { return readScope(s, () => reportView0(s, ctx, o)); }
 export function feedView(s, ctx, o = {}) { return readScope(s, () => feedView0(s, ctx, o)); }
@@ -3991,20 +3988,26 @@ function meView0(s, ctx) {
     return v;
 }
 // all plans in one Gantt: a plan is a group, a track is a lane inside it; keys with the plan prefix. plans is a set (?plans=a,b,c, ui/route.mjs
-// plansParam): only these of the open visible ones, in set order (groups on the canvas as in the address); invisible and nonexistent names
-// are dropped silently, as if absent
-// (the answer does not tell "no" from "not visible"); people's load is by the set
-function allView0(s, ctx, { logSuffix = "", plans = null } = {}) {
-    const want = plans ? new Set(plans) : null;
+// plansParam): only these of the open visible ones, in set order (groups on the canvas as in the address). area is the area screen
+// (?area=<name>): only the open visible ones with this area. Both — the set limited to the area. Invisible and nonexistent names are
+// dropped silently, as if absent (the answer does not tell "no" from "not visible"); people's load is by these names
+const allNames = (s, ctx, { plans = null, area = null } = {}) => {
     const open = openNames(s, ctx), openSet = new Set(open);
-    const names = plans ? plans.filter((n) => openSet.has(n)) : open;
+    const base = plans ? plans.filter((n) => openSet.has(n)) : open;
+    const ar = area == null ? null : String(area).trim();
+    return ar == null ? base : base.filter((n) => (planRow(s, n).area ?? null) === ar);
+};
+function allView0(s, ctx, { logSuffix = "", plans = null, area = null } = {}) {
+    const want = plans ? new Set(plans) : null;
+    if (area != null) { if (!areaOk(area)) fail("invalid", `area is an area name on one line, up to ${AREA_MAX} characters`); area = area.trim(); }
+    const names = allNames(s, ctx, { plans, area });
     const views = names.map((n) => ganttView(s, ctx, loadPlan(s.db, n), loadEvents(s.db, n), logSuffix));
     // a stage key with the plan prefix; a cross-plan target is already in this form
     const pk = (n, k) => (isCross(k) ? k : `${n}/${k}`);
     const here = new Set(views.flatMap((v) => v.items.map((i) => `${v.plan}/${i.key}`)));
     // ghost bars: only targets in plans not on the canvas (closed, drafts); outs already on the canvas are drawn as arrows
     const external = [...new Map(views.flatMap((v) => v.external ?? []).filter((e) => !here.has(e.key)).map((e) => [e.key, e])).values()];
-    return { kind: "gantt", plan: "/all", title: want ? "Selected plans" : "All plans", ...(want ? { subset: names } : {}), today: todayTz(), daysOff: [...s.off].sort(), mrUrl: MR_URL,
+    return { kind: "gantt", plan: "/all", title: area != null ? `Area: ${area}` : want ? "Selected plans" : "All plans", ...(area != null ? { area } : {}), ...(want ? { subset: names } : {}), today: todayTz(), daysOff: [...s.off].sort(), mrUrl: MR_URL,
         groups: views.map((v) => ({ key: v.plan, title: v.title, milestone: v.milestone ?? v.goal, goal: v.goal })),
         tracks: views.flatMap((v) => v.tracks.map((t) => ({ ...t, key: pk(v.plan, t.key), group: v.plan }))),
         items: views.flatMap((v) => v.items.map((i) => { const outs = i.outs?.filter((o) => !here.has(o.key));

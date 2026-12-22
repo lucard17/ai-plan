@@ -294,8 +294,8 @@ Rights: plan, stage, track — the plan owner; a person — as an edit of the di
   `serve --shared` (identity from the gateway; without it, absent or not visible to the account — 404, like a nonexistent one; the redirect is under `x-tools-base`).
   In the shell — `/ui/s/<uuid>`: a page without data, the address comes by token from `GET /api/link/<uuid>` (view `redirect`). "⧉ link" in the stage panel is this link.
 - **A view is only what its screen shows; the cross-plan parts are their own answers** (plan-view-light): `GET /api/people` (the people
-  directory), `GET /api/plans-index` (the side panel's list of plans with the hanging counters) and `GET /api/load-all[?plans=a,b,c]` (the
-  load of every person across open plans; with `plans` — only these, as on "All plans") — the reader's rights and the same ETag/304 + gzip
+  directory), `GET /api/plans-index` (the side panel's list of plans with the hanging counters) and `GET /api/load-all[?plans=a,b,c | ?area=<name>]` (the
+  load of every person across open plans; with `plans` — only these, as on "All plans"; with `area` — the area screen's plans) — the reader's rights and the same ETag/304 + gzip
   as the views (a local `serve` has the same three paths, plain JSON). The page keeps the last copy (`SIDE` in `ui/frame.js`): a local
   `serve` embeds the first copy in the page's boot, the shell fetches it with its token; it is merged into every view before drawing and
   revalidated by its ETag after a write, on every sixth view poll and when a hidden tab comes back. The views no longer carry `people`,
@@ -1113,6 +1113,7 @@ core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, `boa
 | [Plan Gantt](#plan-gantt) | `/p/<plan>[?who&show&hide][#<key>]` | `planView` · `GET /api/plans/<plan>` (locally `/api/p/<plan>`) |
 | [All plans](#all-plans-and-selected-ones) | `/all[?who&show&zoom&collapse]` | `allView` · `GET /api/all` |
 | [Selected plans](#all-plans-and-selected-ones) | `/all?plans=a,b,c` (up to 50 names) | `allView` · `GET /api/all?plans=…` |
+| [Area screen](#all-plans-and-selected-ones) | `/all?area=<name>` | `allView` · `GET /api/all?area=…` |
 | [Done](#done-for-a-period) | `/done[?since&plan&who&via]` | `doneView` · `GET /api/done[?since=D]` |
 | [Feed](#feed) | `/feed[?plan&who&via&ev&kind&before]` | `feedView` · `GET /api/feed?…` (`who` → `actor`) |
 | [Questions](#questions-screen) | `/questions[?plan&state&who&to&mine][#q-<plan>-<n>]` | `questionsView` · `GET /api/questions?…&state=all` |
@@ -1147,7 +1148,8 @@ navigation:
   (`aiplan check`) and "hanging" counters. There are no plan tabs.
 - **People** — only if the base has people: a person (their agents under them) → `/all?who=<key>`, a second click removes the filter; the
   numbers "in progress · waits for a decision · stale" (in progress with no events for 5+ working days) across all open plans.
-- **Areas** — open plans without drafts by `plans.area`, plans without an area — "other", last; set by the plan owner (`aiplan area`).
+- **Areas** — open plans without drafts by `plans.area`, plans without an area — "other", last; set by the plan owner (`aiplan area`). A
+  named area's heading opens the area screen `/all?area=<name>` (all its plans in one Gantt; highlighted there); "other" has no screen.
 - **Views** — saved views (`tools.plan.views`): "＋ save the current view" takes the address with its filters, the name — the screen title and
   the labels of the Gantt filters; ✎ edits the name in place (Enter or leaving the field — save, Esc — cancel), × deletes.
 - **Questions** — "All questions" → `/questions`, "To me" → `/questions?mine=1`, plans with open questions → `/questions?plan=<plan>`. The
@@ -1228,7 +1230,7 @@ the `#` of the address.
 - **Header** — one line: title, plan id, "closed dd.mm", "parked · ≈ N working days", the target against the baseline ("target dd.mm (+N
   working days)", a shift in red), "▸ about the plan" — the plan's description and the reason for closing (markdown, with diagrams), parked,
   target and summary (no description — the button is red, "aiplan about"); "?" — legend and hints; "⋯" — ⧉ link to the page, ⧉ summary
-  (markdown: stages by track with status, deadline and what they wait for), the program's area.
+  (markdown: stages by track with status, deadline and what they wait for), the program's area (a named one is a link to the area screen).
 - **Program state** — in "about the plan", under the milestone line (a plan page only; the "All plans" summary has none), from the same plan
   view, read only; each block only when it is not empty, at most 8 rows plus "and more: N": the critical path to the milestone (open stages
   in date order, status mark, end date), in progress now (started stages with "remaining": the text, "by dd.mm", overdue in red), open pilots
@@ -1261,8 +1263,11 @@ Structure and "remaining" go through the CLI and REST; events of one's own stage
 ### All plans and selected ones
 
 `/all` — all open visible plans in one Gantt (drafts and published copies are not included), `/all?plans=a,b,c` — a set in the order of the
-address ("Show together" in the "Plans" section); `allView` silently drops invisible and nonexistent names of the set. The same `renderGantt`,
-with these differences:
+address ("Show together" in the "Plans" section); `allView` silently drops invisible and nonexistent names of the set. `/all?area=<name>` —
+the area screen: only the open visible plans with `plans.area` = `<name>` (the same area rule as `aiplan area`: one line, up to 64
+characters, trimmed; otherwise 400), the view carries `area` and the title `Area: <name>`, no `subset` (no ↑↓ ordering, no "Show together"
+highlight); an unknown area is an empty Gantt, as a set with no visible names; `plans=` with `area=` is the set limited to the area; the load
+is over the area's plans (`GET /api/load-all?area=<name>`). The same `renderGantt`, with these differences:
 
 - a plan is a group: its heading — the title, and under it the key and the plan's dates compactly, "web · 09.12 – 25.12 · +1 wd" (first
   start – last end, the slip against the baseline in working days, a later one in red; counted over all the plan's stages — "who" and "show"

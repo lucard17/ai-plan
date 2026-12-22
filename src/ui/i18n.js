@@ -129,6 +129,7 @@ const PLAN_RU = {
     "Answered and dropped": "Отвеченные и снятые",
     "April": "апрель",
     "Areas": "Области",
+    "all plans of this area in one Gantt": "все планы этой области в одном ганте",
     "August": "август",
     "Back to work": "Вернуть в работу",
     "Before the move": "До переезда",

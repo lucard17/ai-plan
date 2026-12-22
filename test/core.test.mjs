@@ -4114,6 +4114,37 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
         assert.ok(Array.isArray(epP) && Array.isArray(epX) && epL && typeof epL === "object", "the three endpoints answer their parts");
         assert.equal((await gs("/api/load-all?plans=src")).status, 200, "load-all?plans: a set is accepted");
         assert.equal((await gs("/api/load-all?plans=..%2Fx")).status, 400, "load-all?plans: a bad name is 400");
+        // the area screen (plan-area-view): /api/all?area=<name> — only the open visible plans of the area; the same ETag/304 path;
+        // a bad area is 400; the intersection with plans=; the load over the area's plans
+        for (const [p, a] of [["src", "Ops"], ["pub", "Ops"], ["secret", "Ops"]]) assert.equal((await call("PATCH", `/api/plans/${p}`, "90", { area: a })).status, 200, `area: set ${p}`);
+        const ga = (q, id = "90") => fetch(`${base}/api/all?${q}`, { headers: { "x-service-key": SK, "x-acting-user-id": id, "accept-encoding": "identity" } });
+        const av = await (await ga("area=Ops")).json();
+        assert.equal(av.area, "Ops", "REST area: the view carries the name");
+        assert.equal(av.title, "Area: Ops", "REST area: the title is the area");
+        assert.deepEqual(av.groups.map((g) => g.key).sort(), ["pub", "secret", "src"], "REST area: the owner's area screen has the area's plans");
+        assert.equal(Object.hasOwn(av, "subset"), false, "REST area: no subset");
+        const avr = await (await ga("area=Ops", "91")).json();
+        assert.deepEqual(avr.groups.map((g) => g.key).sort(), ["pub", "src"], "REST area: another account's private plan of the area is not there");
+        const avs = await (await ga("area=Ops&plans=pub,src,secret", "91")).json();
+        assert.deepEqual(avs.groups.map((g) => g.key).sort(), ["pub", "src"], "REST area: the set is limited to the visible plans of the area");
+        assert.deepEqual(avs.subset, ["pub", "src"], "REST area: the set stays the subset");
+        const ave = await (await ga("area=Nope")).json();
+        assert.deepEqual([ave.groups.length, ave.title], [0, "Area: Nope"], "REST area: an unknown area is an empty Gantt with the title");
+        const av0 = await (await ga("area=")).json();
+        assert.equal(av0.title, "All plans", "REST area: an empty area parameter is no filter");
+        assert.equal((await ga("area=a%0Ab")).status, 400, "REST area: a two-line area is 400");
+        assert.equal((await ga(`area=${"x".repeat(65)}`)).status, 400, "REST area: an area over 64 characters is 400");
+        const ar1 = await ga("area=Ops"), aet = ar1.headers.get("etag");
+        assert.ok(/^W\/"[\w-]+"$/.test(aet ?? ""), "REST area: a weak ETag of the body");
+        assert.equal((await ga("area=Ops", "90")).status, 200);
+        assert.equal((await fetch(`${base}/api/all?area=Ops`, { headers: { "x-service-key": SK, "x-acting-user-id": "90", "if-none-match": aet, "accept-encoding": "identity" } })).status, 304, "REST area: an unchanged area answer is 304");
+        const ll1 = await gs("/api/load-all?area=Ops"), letg = ll1.headers.get("etag");
+        assert.equal(ll1.status, 200, "REST load-all?area: given");
+        assert.equal((await fetch(`${base}/api/load-all?area=Ops`, { headers: { "x-service-key": SK, "x-acting-user-id": "90", "if-none-match": letg, "accept-encoding": "identity" } })).status, 304, "REST load-all?area: an unchanged answer is 304");
+        assert.equal((await gs("/api/load-all?area=a%0Ab")).status, 400, "REST load-all?area: a bad area is 400");
+        assert.deepEqual([shellRoute("/all", new URLSearchParams("area=Ops"), {}).title, shellRoute("/all", new URLSearchParams("area=Ops"), {}).live], ["Area: Ops", "/api/all?area=Ops"], "route /all?area: the title and the live address");
+        assert.equal(shellRoute("/all", new URLSearchParams("area=a%0Ab"), {}).error?.[0], "invalid", "route /all?area: a bad area is an error");
+        assert.equal(shellRoute("/all", new URLSearchParams("area=Ops&plans=pub,src"), {}).live, "/api/all?plans=pub%2Csrc&area=Ops", "route /all?area&plans: both go to the live address");
         const sp = `/api/plans/src/drafts/${encodeURIComponent(d2)}/share`;
         assert.equal((await call("POST", sp, "91", {})).status, 404, "REST share: not the owner — 404");
         assert.equal((await call("POST", sp, "90", { days: 91 })).status, 400, "REST share: days 91 — 400");
@@ -4855,6 +4886,63 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     const d2 = C.createDraft(k, own, "fp", { as: "fp~fown~second" }).name;
     C.addItem(k, own, d2, { key: "c", track: "T", title: "no expect", dur: 1 });
     assert.deepEqual(C.applyDraft(k, own, d2).added ?? [], ["c"], "apply without --expect works as before");
+    k.db.close();
+}
+// area screen (plan-area-view): allView with area — only the open visible plans of that area; the load over them; plans= with area= is the set limited to the area
+{
+    const C = await import("../src/core.mjs");
+    const k = newStore("area.db");
+    const own = { actor: withActor(k, { id: "97", email: "aown@x.ru", name: "aown", roles: [] }), via: "cli" };
+    const other = { actor: withActor(k, { id: "98", email: "bothe@x.ru", name: "bothe", roles: [] }), via: "cli" };
+    const T = C.todayTz();
+    upsertPerson(k, local, { key: "bob", name: "Bob" });
+    const mk = (name, area, ctx = own) => {
+        C.initPlan(k, ctx, { name, title: `Plan ${name}` });
+        C.upsertTrack(k, ctx, name, { key: "T", title: "T" });
+        if (area) C.patchPlan(k, ctx, name, { area });
+        C.addItem(k, ctx, name, { key: "a", track: "T", title: "A", dur: 2, who: "bob" });
+        C.addEvent(k, ctx, name, "a", { ev: "start", at: T });
+    };
+    mk("aa1", "Alpha"); mk("aa2", "Alpha"); mk("bb1", "Beta"); mk("nn", null);
+    mk("pv", "Alpha", other); k.db.prepare("update plans set visibility = 'private' where name = 'pv'").run();
+    const all = C.allView(k, own, { area: "Alpha" });
+    assert.deepEqual(all.groups.map((g) => g.key).sort(), ["aa1", "aa2"], "area: only the visible open plans of the area on the canvas (a private plan of another account is not there)");
+    assert.equal(all.area, "Alpha", "area: the view carries the name");
+    assert.equal(all.title, "Area: Alpha", "area: the title is the area");
+    assert.equal(Object.hasOwn(all, "subset"), false, "area: no subset — it is not a hand-picked set");
+    assert.equal(all.tracks.every((t) => t.group === "aa1" || t.group === "aa2"), true, "area: tracks only of the area's plans");
+    assert.equal(all.items.every((i) => i.plan === "aa1" || i.plan === "aa2"), true, "area: stages only of the area's plans");
+    // trimmed name; an unknown area — an empty Gantt, as a set with no visible names (the answer does not tell "no" from "not visible")
+    assert.deepEqual(C.allView(k, own, { area: "  Alpha  " }).groups.map((g) => g.key).sort(), ["aa1", "aa2"], "area: the name is trimmed");
+    assert.deepEqual(C.allView(k, own, { area: "Gamma" }).groups, [], "area: an unknown area is an empty Gantt");
+    assert.equal(C.allView(k, own, { area: "Gamma" }).title, "Area: Gamma", "area: an unknown area still names the screen");
+    // plans= with area= — the set limited to the area, in set order; subset stays
+    const both = C.allView(k, own, { plans: ["bb1", "aa2", "aa1"], area: "Alpha" });
+    assert.deepEqual(both.groups.map((g) => g.key), ["aa2", "aa1"], "area: the set is limited to the area, in set order");
+    assert.deepEqual(both.subset, ["aa2", "aa1"], "area: the set stays the subset");
+    // a closed plan and a draft are not on the area screen (as on /all)
+    C.addEvent(k, own, "aa2", "a", { ev: "done", effect: "done" });
+    C.closePlan(k, own, "aa2", { why: "done" });
+    const dr = C.createDraft(k, own, "aa1").name;
+    C.patchPlan(k, own, dr, { area: "Alpha" });
+    assert.deepEqual(C.allView(k, own, { area: "Alpha" }).groups.map((g) => g.key), ["aa1"], "area: a closed plan and a draft are not on the canvas");
+    // the load over the area's plans only
+    const la = C.loadAllView(k, own, { area: "Alpha" });
+    assert.ok(Object.keys(la).includes("bob") && JSON.stringify(la).includes("aa1/"), "area: the load covers the area's plans");
+    assert.ok(!JSON.stringify(la).includes("bb1/") && !JSON.stringify(la).includes("nn/"), "area: the load of other plans is not there");
+    const las = C.loadAllView(k, own, { plans: ["aa1", "bb1"] });
+    assert.ok(JSON.stringify(las).includes("aa1/") && JSON.stringify(las).includes("bb1/") && !JSON.stringify(las).includes("nn/"), "load-all with plans still limits as before");
+    // default and set views are as before: no area field, the same titles
+    const d = C.allView(k, own);
+    assert.equal(Object.hasOwn(d, "area"), false, "default allView: no area field");
+    assert.equal(d.title, "All plans", "default allView: the title is as before");
+    assert.equal(Object.hasOwn(d, "subset"), false, "default allView: no subset");
+    const sel = C.allView(k, own, { plans: ["aa1"] });
+    assert.equal(sel.title, "Selected plans", "plans= allView: the title is as before");
+    assert.equal(Object.hasOwn(sel, "area"), false, "plans= allView: no area field");
+    // a bad area is refused in the core too
+    for (const bad of ["a\nb", "x".repeat(65), "   "]) assert.throws(() => C.allView(k, own, { area: bad }), code("invalid"), `area: ${JSON.stringify(bad.slice(0, 8))} is invalid`);
+    assert.ok(!C.loadAllView(k, own, { area: "Gamma" }).bob, "area: the load of an unknown area is empty");
     k.db.close();
 }
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run

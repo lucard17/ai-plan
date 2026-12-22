@@ -293,9 +293,9 @@ export function renderGantt(container, view, state = {}) {
             popBtn(state, "menu", "⋯", () => h("div", {},
                 origin() ? h("button", { class: "mi", onclick: (ev) => copy(sharePage(true), ev.currentTarget) }, T("⧉ link to the page")) : null,
                 h("button", { class: "mi", onclick: (ev) => copy(summaryMd(), ev.currentTarget) }, T("⧉ summary (markdown)")),
-                // the program area — the "Areas" section; set by the plan owner with a command
+                // the program area — the "Areas" section; set by the plan owner with a command; a named area opens its screen (all its plans in one Gantt)
                 view.groups || !view.plans ? null : h("div", { class: "mi area", title: T("program area — the «Areas» section; set by the owner: aiplan area \"<area>\", remove — aiplan area -") },
-                    T("area: "), view.area ? h("b", {}, view.area) : h("span", { class: "miss" }, T("other (not set)")))), T("more: link, summary, area"))),
+                    T("area: "), view.area ? h("a", { href: `${B(view)}/all?area=${encodeURIComponent(view.area)}`, title: T("all plans of this area in one Gantt") }, h("b", {}, view.area)) : h("span", { class: "miss" }, T("other (not set)")))), T("more: link, summary, area"))),
         about);
 
     // ── controls — one line of labeled groups: who · show · tracks · links ──

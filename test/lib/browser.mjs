@@ -24,6 +24,11 @@
 //   node browser.mjs <base> done <path>                    Done: log entries are folded; "+N log entries" unfolds N rows and folds back; "log entries unfolded";
 //                                                                the "via" filter is in the address
 //   node browser.mjs <base> areas <path> <area> <plan>  Areas: the plan is in its area's group, the rest in "other"; the area line in the "⋯" menu
+//   node browser.mjs <base> areaview <path> <area> <plan>  the area screen (plan-area-view): the "Areas" heading of a named area is a link to
+//                                                                /all?area=<area>; the screen has only the area's plans as groups, the title
+//                                                                "Area: <area>", the heading is highlighted, no "Show together" and no ↑↓; the
+//                                                                plan menu's area line links to the same screen; a direct link opens it; an
+//                                                                unknown area is an empty canvas with the title; "Views" saves the address
 //   node browser.mjs <base> uicopy <path> <plan>       the plan's uid and its permanent link next to the title: "⧉ id" copies the uid, "⧉ link"
 //                                                                copies <origin>/s/<uid> (the link leads to the plan), "✓ copied" at the button;
 //                                                                "All plans" has no plan id row or copy buttons
@@ -818,6 +823,40 @@ try {
         const line = await evalJs("document.querySelector('.pop .mi.area')?.textContent ?? ''");
         line.includes(area) ? ok(`areas: in the "⋯" menu — "${line}"`) : bad(`areas: menu line — "${line}"`);
         if (errors.length) bad(`areas: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "areaview") {
+        // the area screen (plan-area-view): the "Areas" heading of a named area links to /all?area=<area> — the area's plans in one Gantt;
+        // the plan menu's area line leads to the same screen; a direct link opens it; an unknown area is an empty canvas; "Views" saves it
+        const [path, area, plan] = args;
+        await go(path); await evalJs("localStorage.setItem('tools.plan.sec', '\"areas\"'); localStorage.setItem('tools.plan.secOpen', 'true'); localStorage.removeItem('tools.plan.views')"); await go(path);
+        const hd = await evalJs(`(() => { const a = document.querySelector('.sp .spb a.ng.na[data-area="${area}"]'); return a ? { href: a.getAttribute('href'), text: a.textContent } : null; })()`);
+        hd && hd.href === `/all?area=${encodeURIComponent(area)}` && hd.text.startsWith(area) ? ok(`area: the "Areas" heading "${area}" is a link to ${hd.href}`) : bad(`area: heading — ${JSON.stringify(hd)}`);
+        await evalJs(`document.querySelector('.sp .spb a.ng.na[data-area="${area}"]').click()`);
+        await until(`location.pathname.endsWith('/all') && new URLSearchParams(location.search).get('area') === ${JSON.stringify(area)} && document.querySelectorAll('.lgroup').length > 0`, 10000);
+        const st = await evalJs(`({ url: location.pathname + location.search, groups: [...document.querySelectorAll('.lgroup .k')].map((e) => e.textContent),
+            title: document.querySelector('.top h1')?.textContent ?? '', on: !!document.querySelector('.sp .spb a.ng.na.on'),
+            sel: !!document.querySelector('.sp .spb .nr.sel'), mv: !!document.querySelector('.lgroup .mvb') })`);
+        st.url === `/all?area=${encodeURIComponent(area)}` && st.groups.join(",") === plan ? ok(`area: the screen ${st.url} has only "${plan}"`) : bad(`area: screen — ${JSON.stringify(st)}`);
+        st.title === `Area: ${area}` ? ok(`area: the title is "${st.title}"`) : bad(`area: title — ${st.title}`);
+        st.on && !st.sel && !st.mv ? ok("area: the heading is highlighted, no \"Show together\" highlight and no ↑↓ ordering") : bad(`area: marks — ${JSON.stringify(st)}`);
+        // the plan menu's area line is a link to the same screen
+        await go(path);
+        await evalJs("document.querySelector('.top .popw:last-child .tb').click()");
+        const ln = await evalJs("(() => { const a = document.querySelector('.pop .mi.area a'); return a ? { href: a.getAttribute('href'), text: a.textContent } : null; })()");
+        ln && ln.href === `/all?area=${encodeURIComponent(area)}` && ln.text === area ? ok(`area: the plan menu's area line links to ${ln.href}`) : bad(`area: menu link — ${JSON.stringify(ln)}`);
+        // a direct link opens the area screen; an unknown area is an empty canvas with the title
+        await go(`/all?area=${encodeURIComponent(area)}`); await until("document.querySelectorAll('.lgroup').length > 0", 10000);
+        const t2 = await evalJs("document.querySelector('.top h1')?.textContent ?? ''");
+        t2 === `Area: ${area}` ? ok("area: a direct link opens the area screen") : bad(`area: direct link title — ${t2}`);
+        await go("/all?area=Nope%20Area");
+        const e0 = await evalJs("({ title: document.querySelector('.top h1')?.textContent ?? '', groups: document.querySelectorAll('.lgroup').length })");
+        e0.title === "Area: Nope Area" && e0.groups === 0 ? ok("area: an unknown area is an empty canvas with the title") : bad(`area: unknown area — ${JSON.stringify(e0)}`);
+        // "Views" saves the area address
+        await evalJs("localStorage.removeItem('tools.plan.views'); localStorage.setItem('tools.plan.sec', '\"views\"'); localStorage.setItem('tools.plan.secOpen', 'true')");
+        await go(`/all?area=${encodeURIComponent(area)}`); await until("document.querySelector('.sp .spb button.add')", 10000);
+        await evalJs("document.querySelector('.sp .spb button.add').click()");
+        const vh = await evalJs("document.querySelector('.sp .spb a.ni')?.getAttribute('href') ?? ''");
+        decodeURIComponent(vh).includes(`area=${area}`) ? ok(`area: "Views" saves the area address (${decodeURIComponent(vh)})`) : bad(`area: view href — "${vh}"`);
+        if (errors.length) bad(`area: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "uicopy") {
         // the plan's uid and its permanent link next to the plan title: "⧉ id" copies the uid, "⧉ link" copies <origin>/s/<uid> (which leads to
         // the plan), the button says "✓ copied"; the view carries the uid; "All plans" has no plan id row or copy buttons. args: path, plan

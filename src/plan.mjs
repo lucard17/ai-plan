@@ -267,7 +267,7 @@ import * as remote from "./remote.mjs";
 import { sessionAgent } from "./session.mjs";
 import { todayTz, tzDay, tzMinute } from "./tz.mjs";
 import { REMOTE_DENY } from "./authz.mjs";
-import { plansParam, boardAddr, boardQueryOf } from "./ui/route.mjs";
+import { plansParam, areaParam, boardAddr, boardQueryOf } from "./ui/route.mjs";
 import { openPgSync } from "./pgsync.mjs";
 import { codeSchemaVersion, migrate as pgMigrate, migrationsIn, schemaVersion as pgSchemaVersion } from "./migrate.mjs";
 // output into a pipe — with a blocking write: commands print and call process.exit() right away, and an async write into a pipe then loses the tail
@@ -2368,19 +2368,22 @@ if (cmd === "serve") {
                 const kc = url.pathname.match(/^\/api\/kcards\/(K-\d{1,9})$/i);
                 if (kc) { const v = found(() => core.cardShow(s, ctx, kc[1])); return v ? json(res, v) : res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("no such card"); }
                 if (url.pathname === "/api/all" || url.pathname === "/all") {
-                    // ?plans=a,b,c is a set of plans (ui/route.mjs plansParam); a bad one gives 400, as in REST
-                    const ps = plansParam(url.searchParams.get("plans"));
+                    // ?plans=a,b,c is a set of plans, ?area=<name> the area screen (ui/route.mjs plansParam, areaParam); a bad one gives 400, as in REST
+                    const ps = plansParam(url.searchParams.get("plans")), ar = areaParam(url.searchParams.get("area"));
                     if (ps?.error) throw new PlanError(...ps.error);
-                    const v = core.allView(s, ctx, { logSuffix: LOG_SUFFIX, plans: ps });
-                    return url.pathname === "/all" ? html(res, v, ps ? `/api/all?plans=${encodeURIComponent(ps.join(","))}` : "/api/all") : json(res, v);
+                    if (ar?.error) throw new PlanError(...ar.error);
+                    const v = core.allView(s, ctx, { logSuffix: LOG_SUFFIX, plans: ps, area: ar });
+                    const qs = [ps && `plans=${encodeURIComponent(ps.join(","))}`, ar && `area=${encodeURIComponent(ar)}`].filter(Boolean).join("&");
+                    return url.pathname === "/all" ? html(res, v, qs ? `/api/all?${qs}` : "/api/all") : json(res, v);
                 }
                 // the cross-plan parts of the screens, out of the views (plan-view-light): the side panel's plans, the load across open
-                // plans (?plans=a,b,c — as /api/all), the people directory (the shared service has GET /api/people; local serve adds it here)
+                // plans (?plans=a,b,c or ?area=<name> — as /api/all), the people directory (the shared service has GET /api/people; local serve adds it here)
                 if (url.pathname === "/api/plans-index") return json(res, core.plansIndexView(s, ctx));
                 if (url.pathname === "/api/load-all") {
-                    const ps = plansParam(url.searchParams.get("plans"));
+                    const ps = plansParam(url.searchParams.get("plans")), ar = areaParam(url.searchParams.get("area"));
                     if (ps?.error) throw new PlanError(...ps.error);
-                    return json(res, core.loadAllView(s, ctx, { plans: ps }));
+                    if (ar?.error) throw new PlanError(...ar.error);
+                    return json(res, core.loadAllView(s, ctx, { plans: ps, area: ar }));
                 }
                 if (url.pathname === "/api/people") return json(res, core.people(s, ctx));
                 // the first page is "For me" (without PLAN_ACTOR nothing is "mine": a note and the link to Hanging); Hanging is /hanging
