@@ -872,10 +872,11 @@ const PLAN_RU = {
     // task report
     "Task report": "Отчёт по задачам",
     "Task": "Задача",
+    "Status": "Статус",
     "Readiness": "Готовность",
     "Plan": "План",
     "Forecast": "Прогноз",
-    "Indicator": "Индикатор",
+    "Forecast date": "Дата прогноза",
     "Assignee": "Исполнитель",
     "Stages": "Этапы",
     "Dynamics for the period": "Динамика за период",
@@ -915,7 +916,10 @@ const PLAN_RU = {
     "overdue stage: ": "просроченный этап: ",
     "past due": "просрочено",
     "late (closed ": "позже плана (закрыто ",
-    ", plan ": ", план "
+    ", plan ": ", план ",
+    "late by ": "просрочено на ",
+    "forecast +": "прогноз +",
+    "blocker": "блокер"
 };
 const T = (s) => (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru" && Object.hasOwn(PLAN_RU, s) ? PLAN_RU[s] : s);
 // "closed N stages: key…" — Russian plural of "stage" after the number ("закрыто 3 этапа: …"); over five keys — the count and the first three with "…"
@@ -926,4 +930,11 @@ const TASK_CLOSED = (keys) => {
         return `закрыто ${n} ${w}: ${shown}`;
     }
     return `closed ${n} ${n === 1 ? "stage" : "stages"}: ${shown}`;
+};
+// the task report summary line: done by status, open by forecast indicator, and the rows without forecast data
+const TASK_SUMMARY = (s) => {
+    const d = s.done ?? { total: 0, onTime: 0, plus1: 0, later: 0 }, o = s.open ?? { total: 0, toPlan: 0, upTo1: 0, over1: 0 };
+    if (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru")
+        return `Сделано: ${d.total} (в срок ${d.onTime} · +1 д ${d.plus1} · позже ${d.later}) · В работе: ${o.total} (в план ${o.toPlan} · ≤1 д ${o.upTo1} · >1 д ${o.over1}) · без прогноза ${s.noForecast ?? 0}`;
+    return `Done: ${d.total} (on time ${d.onTime} · +1 d ${d.plus1} · later ${d.later}) · In progress: ${o.total} (to plan ${o.toPlan} · ≤1 d ${o.upTo1} · >1 d ${o.over1}) · no forecast ${s.noForecast ?? 0}`;
 };

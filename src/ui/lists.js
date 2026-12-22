@@ -1192,10 +1192,9 @@ export function renderTaskReport(container, view, state = {}) {
         h("button", { type: "submit", class: "chip flt", "data-f": "show" }, T("Show")));
     work.append(form);
     const s = view.summary ?? { total: 0, red: 0, yellow: 0, green: 0, grey: 0, attention: [], nearest: [] };
-    work.append(h("div", { class: "trsum" }, `${T("Tasks: ")}${s.total} · 🔴 ${s.red} · 🟡 ${s.yellow} · 🟢 ${s.green} · ⚪ ${s.grey}`));
-    const reasonTxt = (x) => (x.code === "late" ? `${T("late (closed ")}${trDate(x.fact, year)}${T(", plan ")}${trDate(x.plan, year)})`
-        : x.code === "overdue" ? T("past due") : x.code === "buffer" ? T("buffer < 2") : x.code === "blocker" ? `${T("blocker: ")}${x.keys.join(", ")}`
-        : `${T("overdue stage: ")}${x.keys.join(", ")}`);
+    work.append(h("div", { class: "trsum" }, TASK_SUMMARY(s)));
+    const reasonTxt = (x) => (x.code === "late" ? `${T("late by ")}${x.lag}${T(" d")}`
+        : x.code === "forecast-lag" ? `${T("forecast +")}${x.lag}${T(" d")}` : T("blocker"));
     const att = (s.attention ?? []).map((a) => `${a.title} (${a.plan}) — ${a.reasons.map(reasonTxt).join(", ")}`);
     const near = s.nearest ?? [];
     if (!att.length && !near.length) work.append(h("div", { class: "trsum" }, T("No risks")));
@@ -1226,18 +1225,21 @@ export function renderTaskReport(container, view, state = {}) {
     const box = h("div", { class: "trep", "data-keep": "list" });
     if (!rows.length) box.append(h("div", { class: "sub" }, T("No tasks for this period")));
     else {
-        const tb = h("table", {}, h("thead", {}, h("tr", {}, ...["Task", "Readiness", "Plan", "Forecast", "Indicator", "Assignee", "Stages", "Dynamics for the period"].map((c) => h("th", {}, T(c))))));
+        const tb = h("table", {}, h("thead", {}, h("tr", {}, ...["Status", "Forecast", "Task", "Readiness", "Plan", "Forecast date", "Assignee", "Stages", "Dynamics for the period"].map((c) => h("th", {}, T(c))))));
         const body = h("tbody");
         for (const r of rows) {
             const fc = r.forecastKind === "none" ? T("Not enough data to forecast") : trDate(r.forecast, year);
-            body.append(h("tr", { "data-plan": r.plan, "data-ind": r.indicator },
+            const stages = r.blocker ? `⛔ ${stageTxt(r)}` : stageTxt(r);
+            const who = (r.assigneeNames ?? r.assignees).join(", ") || "—";
+            body.append(h("tr", { "data-plan": r.plan, "data-ind": r.indicator, "data-st": r.status ?? "", "data-fc": r.forecastIndicator ?? "" },
+                h("td", { class: "ind", title: r.reasons.filter((x) => x.code === "late").map(reasonTxt).join(", ") }, r.status ? TR_IND[r.status] : ""),
+                h("td", { class: "ind", title: r.reasons.filter((x) => x.code !== "late").map(reasonTxt).join(", ") }, r.forecastIndicator ? TR_IND[r.forecastIndicator] : ""),
                 h("td", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}` }, `${r.title} (${r.plan})`)),
                 h("td", {}, readyTxt(r.readiness)),
                 h("td", { class: "nw" }, trDate(r.planDate, year)),
                 h("td", { class: "nw" }, fc),
-                h("td", { class: "ind", title: r.reasons.map(reasonTxt).join(", ") }, TR_IND[r.indicator] ?? ""),
-                h("td", {}, r.assignees.join(", ") || "—"),
-                h("td", { class: "nw" }, stageTxt(r)),
+                h("td", {}, who),
+                h("td", { class: "nw" }, stages),
                 h("td", {}, dynTxt(r.dynamics))));
         }
         tb.append(body); box.append(tb);
