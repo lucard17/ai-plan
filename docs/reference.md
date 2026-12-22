@@ -6,7 +6,7 @@ Rules and the session protocol — [`agents.md`](agents.md); here — commands, 
 
 **Commands** — `aiplan` without arguments. `plans [--all]`, `init`, `draft` (a draft — "Drafts" below), `mirror` (a read-only mirror — "Mirror" below), `park`/`unpark` (parked — "Parked" below), `close`/`reopen`, `rename`/`rekey`/`person --rekey` (renaming — "Identity and addresses" below), `track`, `add`, `milestone` (the plan's milestone: slack and the critical path are counted up to it), `goal add|set|close|reopen|link|unlink`/`goals`/`measure` (goals G-n — "Goals" below), `ls [--track] [--waiting]`, `show` (and `show <uuid>`; no such key — by the start of the key: one match — the stage, several — candidates to stderr and code 2; `show <plan name>` — the hint `plan ls --plan <name>` to stderr and code 2), `find <text> [--plan P] [--all]` (stage search — "Search" below), events, `ask`/`answer`/`drop-question`/`reopen-question`/`redirect`/`questions` (questions — "Questions" below), `now` (a stage's "remaining" — below), `pilot`/`check <plan>/P-<n>`/`pilot-close`/`pilots` (pilots — below), `check`,
 `set` (edit a stage; `--before K` / `--after-item K` — manual row order, `add` has them too), `drop`, `rm`, `off`, `log` (a log entry, `L-<n>`), `area` (the plan's program area, `-` — remove; plan owner), `feed [--plan] [--who] [--via] [--ev] [--kind] [--since]` (the feed: events, log entries and parking by write time — who, through what, what), `apply` (rebuild from JSON, dry run by default), `rebaseline`, `hanging` (what hangs across all plans: waits for a decision · deployed but not closed ·
-in progress with no events for 5+ working days · behind the baseline · a Kaiten card disagrees with its stages — `--kind card`), `slip` (forecast against the baseline), `report [--since D] [--plan P]` (milestones and log entries — markdown with MRs and Kaiten; without `--plan` — all plans), `report --day|--week [D]` (the day / week report — "Day and week report"), `hitch` (a hitch), `build` → `<plan>.gantt.html` next to
+in progress with no events for 5+ working days · behind the baseline · a Kaiten card disagrees with its stages — `--kind card`), `slip` (forecast against the baseline), `report [--since D] [--plan P]` (milestones and log entries — markdown with MRs and Kaiten; without `--plan` — all plans), `report --day|--week [D]` (the day / week report — "Day and week report"), `task-report [--from D --to D] [--area A] [--json]` (the task report: per plan of an area over a period — "Task report"), `hitch` (a hitch), `build` → `<plan>.gantt.html` next to
 the base, `serve [--port 7400]` — a local page of all plans (only `127.0.0.1`; screens and their addresses — "Screens" below), `sql "<SQL>"` (read only: the base's tables + `state` — the fold, `my_items`/`my_events` — the current plan), `import`/`export` JSON (`export` without `--structure` is the transfer form, like `publish`: the whole plan with all journals — events, log entries, baseline
 snapshots, closes, parking, questions, "remaining", pilots, event fixes, removed stages; a local plan and a server plan have the same form.
 `import <file>` takes all these journals from the file; `--events f.jsonl` adds to the file's events (a repeated uid — refusal); old files without
@@ -980,6 +980,47 @@ questions sends the fields `questions`/`question_events`; an old server answers 
 version answers 400 (an extra field) and 404, and an old server accepts a log entry without a stage without the rule. Order: the service image
 `serve --shared` first, then the CLI on the clients.
 
+## Task report
+
+The task report — `taskReportView` (`GET /api/task-report?from=&to=&area=`) and `aiplan task-report [--from D --to D] [--area A] [--json]`:
+one row per plan visible to the reader (without drafts and published copies) in the period `from…to` (inclusive; neither — the current
+calendar week, Mon–Sun in the plan time zone; longer than 366 days or `from > to` — 422). The snapshot day is `asOf = min(to, today)`:
+only events, questions and plan closes dated `asOf` or earlier count. A plan closed before `from` is out; a plan closed in the period is in.
+`area` is a token of `plans.area` (` | `-separated, case-insensitive; the query or the token may be a prefix of the other from 2
+characters); the view lists the area options in `areas`, with a token that is a prefix of a longer one folded into it. The view is
+`{ kind: "task-report", title, today, from, to, asOf, area, areas, summary, rows }` (`summary`: `total`, counts `red`/`yellow`/`green`/
+`grey`, `attention` — red and yellow rows with `reasons`, `nearest` — plan dates within 7 working days); the rows are sorted 🔴 → 🟡 → ⚪ →
+🟢, inside by the plan date, closed tasks at the end.
+
+- **Working days**: Mon–Fri minus the shared days off; for a task with one assignee also that person's own days off.
+- **Readiness**: by stages `Math.round(done / all × 100) %` and by effort `Σ dur done / Σ dur all` (stages without an estimate are out
+  of both sums, `byDur.missing`; no estimates — `byDur: null`; no stages — zero). A stage is done at a day when the fold of the events
+  up to that day has status `done` (`reported` — a done waiting for a check — counts as in progress). A `drop` event dated `asOf` or
+  earlier excludes the stage from every sum and count.
+- **Stage counts** at `asOf`: done; in progress — not done, with a `start`/`mr`/`deployed`/`done`/`accept`/`wait` event; waiting — the rest.
+- **Plan date** (`planDate`): the latest `baseEnd` — the baseline end when the stage has one, otherwise its forecast end; a parked plan
+  has no dates (⚪).
+- **Forecast** (`forecast`, `forecastKind`: `date`, `none` — not enough data, `dash` — parked): a closed task — the latest
+  `done`/`accept` ≤ `asOf`; an open one needs a linear forecast (no done stages, no elapsed working days or no effort of done stages —
+  `none`): `F_lin` = `asOf` plus `ceil((Σdur all − Σdur done) × T / Σdur done)` working days, where `T` counts the working days from the
+  earliest `start`/`mr`/`deployed`/`done`/`accept`/`wait` to `asOf`; `F_net` = the latest `end` of the stages not closed at `asOf`
+  (today's calculation); `F = max(F_lin, F_net)`; open and `F ≤ plan` — the forecast is the plan date, otherwise `F`. `buffer` is the
+  number of working days in `(F; plan]` (for a closed task the fact; null when the forecast or the fact is later than the plan).
+- **Indicator** (`indicator`: `red` | `yellow` | `green` | `grey`, `reasons`): no stages, no plan date, no forecast data or a parked plan
+  — ⚪; closed — fact later than the plan 🔴, buffer ≥ 2 🟢, else 🟡; open — `F > plan` or `plan < asOf` 🔴; otherwise buffer ≥ 2, no open
+  blocker (an open question on an unfinished stage, or the last of its `wait`/`start`/`deployed`/`done`/`review` events is `wait`) and
+  no overdue stage (an unfinished stage with `baseEnd < asOf`) — 🟢, else 🟡 with the reason codes (the attention line).
+- **Dynamics** (`dynamics`): readiness at `from − 1` → at `asOf` (by stages; by-effort per cents when they differ), `closedKeys` — stages
+  done at `asOf` and not done at `from − 1`, `droppedKeys` — stages dropped in the period, `forecastChanged` with `forecastWas` /
+  `forecastNow` (null — no data), `blockers` — `arose` (`wait` events, new questions) and `lifted` (answered/dropped questions,
+  `start`/`deployed`/`done` after a `wait`), `changed` — anything changed.
+- `daysToPlan` — working days from the day after `asOf` to the plan date (for the nearest deadlines).
+
+The page shows it at `/task-report[?from=&to=&area=]` (see "Screens"); in the Mattermost plugin the product switcher has the item
+"Task report" (the webapp registers it with `registerProductSwitcherMenuItem`, opening the planner's page at this route; without that
+API — a main menu item). The page's form (presets this week / this month, dates, the area select, "Show") navigates to the address with
+the state; a malformed filter in the address is dropped (`ui/route.mjs` `taskReportQueryOf`), the server falls back to the defaults.
+
 ## Dependencies between plans
 
 A stage waits for a stage of another plan in the same base: `aiplan set hash/t2b --waits cold-storage/card`, `add … --waits a,<plan>/<key>`,
@@ -1115,6 +1156,7 @@ core view — `hanging`, `done`, `feed`, `questions`, `pilots`, `redirect`, `boa
 | [Selected plans](#all-plans-and-selected-ones) | `/all?plans=a,b,c` (up to 50 names) | `allView` · `GET /api/all?plans=…` |
 | [Area screen](#all-plans-and-selected-ones) | `/all?area=<name>` | `allView` · `GET /api/all?area=…` |
 | [Done](#done-for-a-period) | `/done[?since&plan&who&via]` | `doneView` · `GET /api/done[?since=D]` |
+| [Task report](#task-report-screen) | `/task-report[?from&to&area]` | `taskReportView` · `GET /api/task-report[?from&to&area]` |
 | [Feed](#feed) | `/feed[?plan&who&via&ev&kind&before]` | `feedView` · `GET /api/feed?…` (`who` → `actor`) |
 | [Questions](#questions-screen) | `/questions[?plan&state&who&to&mine][#q-<plan>-<n>]` | `questionsView` · `GET /api/questions?…&state=all` |
 | [Pilots](#pilots-screen) | `/pilots[?plan&state][#p-<plan>-<n>]` | `pilotsView` · `GET /api/pilots?…&state=all` |
@@ -1303,6 +1345,25 @@ clock and the plan time zone).
 - By plans (newest on top), inside — milestones, then stages with log entries; log entries are folded under their stage or plan ("+N log
   entries", an unfolded one survives an update), the checkbox "log entries expanded" unfolds everything. Plan → its Gantt, `<plan>/<key>` →
   the stage.
+
+### Task report screen
+
+`/task-report[?from=&to=&area=]` — the task report of the visible plans for a period (default — this week): the view
+`taskReportView` (`GET /api/task-report?…`). The address is the state: a link opens the same report, F5 keeps it, Back returns to
+the previous one; a malformed filter is dropped. Read only, for anyone who can see the plans.
+
+- **The form**: the period preset links "This week" (Mon–Sun of today) and "This month" (the calendar month of today; both keep the
+  area), the date inputs "From" / "To", the area select (all areas + the view's `areas`) and the "Show" button which navigates to
+  `/task-report?from=&to=&area=`. Without a period — the current week.
+- **Above the table**: `Tasks: N · 🔴 a · 🟡 b · 🟢 c · ⚪ d`; `Attention: …` — red and yellow tasks with the reason (overdue, closed
+  later than planned, buffer < 2, blocker keys, overdue stage keys), and the nearest plan dates (≤ 7 working days); nothing — `No risks`.
+  An empty result — `No tasks for this period`.
+- **The table**: `Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics for the period`; the first cell is the
+  plan title and its name (a link to the plan's Gantt), readiness `43 % (3/7 stages) · 33 % (5/15 d.)` (or "no effort data"), plan and
+  forecast `DD.MM` of the snapshot's year or `DD.MM.YYYY`, the indicator as an emoji with the reasons in its title, assignees as the
+  assignee keys, stages `3 done · 0 in progress · 4 waiting` (or "no stages"), dynamics as a `; `-separated list of what changed ("no
+  changes"); a closed stage list reads `closed 3 stages: a, b, c` (over five — the count and the first three with `…`). Sorted by the
+  view: 🔴 → 🟡 → ⚪ → 🟢, inside by the plan date, closed tasks at the end.
 
 ### Feed
 
