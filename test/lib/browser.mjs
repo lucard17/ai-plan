@@ -857,6 +857,46 @@ try {
         const vh = await evalJs("document.querySelector('.sp .spb a.ni')?.getAttribute('href') ?? ''");
         decodeURIComponent(vh).includes(`area=${area}`) ? ok(`area: "Views" saves the area address (${decodeURIComponent(vh)})`) : bad(`area: view href — "${vh}"`);
         if (errors.length) bad(`area: page error — ${errors[0].split("\n")[0]}`);
+    } else if (mode === "taskreport") {
+        // the task report page (task-report-dashboard): a link with ?from=&to=&area= opens the table, the form and "Show" change the
+        // address and the table, F5 keeps the state, Back returns, an empty area shows the message (checks "taskreport: …")
+        const [area, plan] = args;
+        const q1 = `?from=2026-11-01&to=2026-11-30&area=${encodeURIComponent(area)}`;
+        await go(`/task-report${q1}`);
+        const drawn = await until("!!document.querySelector('.trep table tbody tr')", 10000);
+        const t1 = await evalJs(`(() => { const th = [...document.querySelectorAll('.trep thead th')].map((x) => x.textContent);
+            const rows = [...document.querySelectorAll('.trep tbody tr')].map((tr) => tr.dataset.plan);
+            return { th, rows, title: document.querySelector('.top h1')?.textContent ?? '', sum: document.querySelector('.trsum')?.textContent ?? '',
+                form: [...document.querySelectorAll('.ctl input[type=date]')].map((x) => x.value), area: document.querySelector('.ctl select')?.value ?? '' }; })()`);
+        drawn && t1.th.join("|") === "Task|Readiness|Plan|Forecast|Indicator|Assignee|Stages|Dynamics for the period"
+            ? ok("taskreport: the table has the eight columns") : bad(`taskreport: columns — ${JSON.stringify(t1)}`);
+        t1.rows.includes(plan) ? ok(`taskreport: the row of ${plan} for the area ${area}`) : bad(`taskreport: rows — ${JSON.stringify(t1.rows)}`);
+        t1.title === "Task report" && t1.form.join(",") === "2026-11-01,2026-11-30" && t1.area === area && t1.sum.startsWith("Tasks: ")
+            ? ok("taskreport: the address sets the form and the summary") : bad(`taskreport: form/summary — ${JSON.stringify(t1)}`);
+        await page("Page.reload"); await until("!!document.querySelector('.trep table tbody tr')", 10000); await sleep(300);
+        const t2 = await evalJs(`({ url: location.pathname + location.search, rows: [...document.querySelectorAll('.trep tbody tr')].map((tr) => tr.dataset.plan) })`);
+        t2.url === `/task-report${q1}` && t2.rows.includes(plan) ? ok("taskreport: F5 keeps the address and the table") : bad(`taskreport: after reload — ${JSON.stringify(t2)}`);
+        // the form: custom dates and another area, "Show" navigates with the new state
+        await evalJs(`(() => { const ins = document.querySelectorAll('.ctl input[type="date"]');
+            const set = (el, v) => { const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+                Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); };
+            set(ins[0], "2026-10-01"); set(ins[1], "2026-10-31"); set(document.querySelector(".ctl select"), "");
+            document.querySelector(".ctl button[type=submit]").click(); })()`);
+        await until(`location.search.includes("from=2026-10-01") && location.search.includes("to=2026-10-31") && !location.search.includes("area=") && !!document.querySelector('.trep table tbody tr')`, 10000);
+        const t3 = await evalJs(`({ url: location.pathname + location.search, rows: [...document.querySelectorAll('.trep tbody tr')].map((tr) => tr.dataset.plan), from: document.querySelectorAll('.ctl input[type="date"]')[0].value })`);
+        t3.from === "2026-10-01" && t3.rows.includes(plan) ? ok(`taskreport: "Show" changes the address — ${t3.url}`) : bad(`taskreport: after Show — ${JSON.stringify(t3)}`);
+        await evalJs("history.back()");
+        await until(`location.search.includes("from=2026-11-01") && document.querySelector('.ctl input[type="date"]')?.value === "2026-11-01" && !!document.querySelector('.trep table tbody tr')`, 10000);
+        const t4 = await evalJs(`({ url: location.pathname + location.search, from: document.querySelector('.ctl input[type="date"]')?.value ?? "" })`);
+        t4.url === `/task-report${q1}` && t4.from === "2026-11-01" ? ok("taskreport: Back returns to the previous period") : bad(`taskreport: after Back — ${JSON.stringify(t4)}`);
+        const pre = await evalJs(`[...document.querySelectorAll('.ctl a.chip')].map((a) => a.getAttribute('href'))`);
+        pre.some((h) => h && h.startsWith("/task-report?from=") && h.includes("area=" + encodeURIComponent(area))) ? ok(`taskreport: the period presets keep the area — ${pre.join(" / ")}`) : bad(`taskreport: preset links — ${JSON.stringify(pre)}`);
+        // an unknown area gives the clear message, not an empty table
+        await go("/task-report?area=Nope%20Area");
+        await until("!!document.querySelector('.trep .sub')", 5000);
+        const e0 = await evalJs(`({ sub: document.querySelector('.trep .sub')?.textContent ?? "", rows: document.querySelectorAll('.trep tbody tr').length })`);
+        e0.sub === "No tasks for this period" && e0.rows === 0 ? ok(`taskreport: an empty area — "${e0.sub}"`) : bad(`taskreport: empty area — ${JSON.stringify(e0)}`);
+        if (errors.length) bad(`taskreport: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "uicopy") {
         // the plan's uid and its permanent link next to the plan title: "⧉ id" copies the uid, "⧉ link" copies <origin>/s/<uid> (which leads to
         // the plan), the button says "✓ copied"; the view carries the uid; "All plans" has no plan id row or copy buttons. args: path, plan

@@ -4945,6 +4945,130 @@ assert.ok(VENDOR.mermaid.startsWith("mermaid-"));
     assert.ok(!C.loadAllView(k, own, { area: "Gamma" }).bob, "area: the load of an unknown area is empty");
     k.db.close();
 }
+// ── task report (task-report-dashboard): calculation, filters, dynamics, validation, shell route ──
+{
+    const M = await import("../src/core.mjs");
+    const { taskReportQueryOf, shellRoute } = await import("../src/ui/route.mjs");
+    const tr = newStore("task-report.db");
+    const L = { actor: null, via: "cli" };
+    const addD = (x, n) => new Date(+new Date(x + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+    const isWk = (x) => { const g = new Date(x + "T00:00:00Z").getUTCDay(); return g !== 0 && g !== 6; };
+    const nextW = (x) => { let y = addD(x, 1); while (!isWk(y)) y = addD(y, 1); return y; };
+    const firstW = (x) => (isWk(x) ? x : nextW(x));
+    const nthW = (x, n) => { let y = firstW(x); for (let k = 1; k < n; k++) y = nextW(y); return y; };
+    const wBetween = (a, b) => { let n = 0; for (let x = a; x <= b; x = addD(x, 1)) if (isWk(x)) n++; return n; };
+    const T = M.todayTz();
+    const dow = (new Date(T + "T00:00:00Z").getUTCDay() + 6) % 7;
+    const S = addD(T, -dow - 7), E = addD(S, 6); // Mon–Sun of the previous week: E < today
+    M.upsertPerson(tr, L, { key: "dana", name: "Dana" });
+    // an example-shaped plan: 7 stages, durations 1,2,2,5,1,1,3; three closed in the period; the chain ends after today
+    const anchor = nextW(addD(T, 7));
+    const d4 = anchor, e4 = nthW(d4, 5), d5 = nextW(e4), d7 = nextW(d5), e7 = nthW(d7, 3);
+    const baseA = { s1: { start: S, end: S }, s2: { start: S, end: S }, s3: { start: S, end: S }, s4: { start: d4, end: e4 }, s5: { start: d5, end: d5 }, s6: { start: d5, end: d5 }, s7: { start: d7, end: e7 } };
+    const itemA = (key, dur, extra = {}) => ({ key, track: "A", title: "Stage " + key, dur, who: "dana", ...extra });
+    M.importPlan(tr, L, { name: "tr-a", plan: { title: "Alpha program", area: "Alpha | AlphaSub", baseline: S, tracks: [{ key: "A", title: "Track" }],
+        items: [itemA("s1", 1), itemA("s2", 2, { waits: ["s1"] }), itemA("s3", 2, { waits: ["s2"] }), itemA("s4", 5, { after: d4 }),
+            itemA("s5", 1, { waits: ["s4"], after: d5 }), itemA("s6", 1, { after: e4 }), itemA("s7", 3, { waits: ["s5"], after: d7 })] },
+        baselines: [{ at: S, why: "baseline snapshot for the task report test", data: JSON.stringify(baseA) }],
+        events: [{ at: S, key: "s1", ev: "done", effect: "first done" }, { at: S, key: "s2", ev: "done", effect: "second done" }, { at: addD(S, 1), key: "s3", ev: "done", effect: "third done" }] });
+    M.importPlan(tr, L, { name: "tr-empty", plan: { title: "Empty plan", area: "Alpha", tracks: [{ key: "A", title: "Track" }], items: [] } });
+    // a closed plan on time (green) and a closed plan late (red)
+    const closeDay = firstW(S), latePlan = S, onTimePlan = nthW(nextW(closeDay), 5);
+    M.importPlan(tr, L, { name: "tr-done", plan: { title: "Done on time", area: "Beta", tracks: [{ key: "A", title: "Track" }], items: [itemA("d1", 1), itemA("d2", 1, { waits: ["d1"] })] },
+        baselines: [{ at: S, why: "baseline snapshot for the task report test", data: JSON.stringify({ d1: { start: S, end: S }, d2: { start: S, end: onTimePlan } }) }],
+        events: [{ at: closeDay, key: "d1", ev: "done", effect: "d1 done" }, { at: closeDay, key: "d2", ev: "done", effect: "d2 done" }] });
+    M.importPlan(tr, L, { name: "tr-late", plan: { title: "Closed late", area: "Beta", tracks: [{ key: "A", title: "Track" }], items: [itemA("l1", 1)] },
+        baselines: [{ at: S, why: "baseline snapshot for the task report test", data: JSON.stringify({ l1: { start: S, end: latePlan } }) }],
+        events: [{ at: addD(S, 1), key: "l1", ev: "done", effect: "l1 done late" }] });
+    // blockers: a done stage gives a forecast; a question answered in the period and a stage waiting for something external
+    const after = nextW(addD(T, 3)), planB = nthW(nextW(after), 8);
+    M.importPlan(tr, L, { name: "tr-blk", plan: { title: "With blockers", area: "Gamma", tracks: [{ key: "A", title: "Track" }], items: [itemA("p0", 20), itemA("p1", 1, { after }), itemA("p2", 1, { after })] },
+        baselines: [{ at: S, why: "baseline snapshot for the task report test", data: JSON.stringify({ p0: { start: S, end: S }, p1: { start: after, end: after }, p2: { start: after, end: planB } }) }],
+        events: [{ at: S, key: "p0", ev: "done", effect: "p0 done" }, { at: addD(S, 2), key: "p2", ev: "wait", why: "waiting for an external dependency to deliver the data we need" }] });
+    M.askQuestion(tr, L, "tr-blk", { text: "Should we proceed with the proposed approach for this part of the work?", items: ["p1"], at: addD(S, 1) });
+    M.answerQuestion(tr, L, "tr-blk", "Q-1", { text: "Yes, proceed as proposed", at: addD(S, 3) });
+    // a private plan of another account is not in the local reader's report, the account sees it
+    const bob = { actor: M.withActor(tr, { id: "77", email: "bob@x.ru", name: "Bob", roles: [] }), via: "ui" };
+    M.initPlan(tr, bob, { name: "tr-bob", title: "Bob personal" });
+    M.patchPlan(tr, bob, "tr-bob", { area: "Alpha" });
+    tr.db.prepare("update plans set visibility = 'private' where name = 'tr-bob'").run();
+    M.reloadStore(tr);
+    const R = { actor: M.withActor(tr, { id: "78", email: "dana@x.ru", name: "Dana", roles: [] }), via: "cli" };
+    const v = M.taskReportView(tr, R, { from: S, to: E, area: "Alpha" });
+    assert.equal(v.kind, "task-report");
+    assert.equal(v.asOf, E, "asOf is the period end when it is in the past");
+    assert.equal(v.today, T);
+    assert.deepEqual(v.areas.sort(), ["AlphaSub", "Beta", "Gamma"], "area tokens: a token that is a prefix of a longer one is folded into it");
+    const a = v.rows.find((r) => r.plan === "tr-a"), empty = v.rows.find((r) => r.plan === "tr-empty");
+    assert.ok(a && empty, "the area report has the plan and the empty plan");
+    assert.ok(!v.rows.some((r) => r.plan === "tr-bob"), "another account's private plan is invisible");
+    assert.ok(M.taskReportView(tr, bob, { from: S, to: E, area: "Alpha" }).rows.some((r) => r.plan === "tr-bob"), "the account sees its private plan");
+    assert.deepEqual({ p: a.readiness.percent, d: a.readiness.done, t: a.readiness.total, dp: a.readiness.byDur.percent, dd: a.readiness.byDur.done, dt: a.readiness.byDur.total, m: a.readiness.byDur.missing },
+        { p: 43, d: 3, t: 7, dp: 33, dd: 5, dt: 15, m: 0 }, "readiness: 43 % (3/7 stages) · 33 % (5/15 d.)");
+    assert.equal(a.planDate, e7, "plan date: the latest baseEnd (the baseline snapshot)");
+    assert.equal(a.forecast, e7, "forecast: the plan date when F ≤ plan");
+    assert.equal(a.indicator, "yellow", "indicator: forecast on the plan date, buffer 0 — yellow");
+    assert.equal(a.buffer, 0, "buffer: no working days between the forecast and the plan");
+    assert.deepEqual(a.assignees, ["dana"]);
+    assert.deepEqual(a.stages, { done: 3, active: 0, waiting: 4 }, "stage counts: 3 done · 0 in progress · 4 waiting");
+    assert.equal(a.dynamics.wasPercent, 0); assert.equal(a.dynamics.nowPercent, 43);
+    assert.equal(a.dynamics.wasDurPercent, 0); assert.equal(a.dynamics.nowDurPercent, 33);
+    assert.deepEqual(a.dynamics.closedKeys, ["s1", "s2", "s3"], "dynamics: the stages closed in the period");
+    assert.equal(a.dynamics.forecastChanged, true); assert.equal(a.dynamics.forecastWas, null); assert.equal(a.dynamics.forecastNow, e7);
+    assert.deepEqual(a.dynamics.blockers, { arose: [], lifted: [] });
+    assert.equal(a.dynamics.changed, true);
+    assert.deepEqual(v.summary.attention.map((x) => x.plan), ["tr-a"], "attention: the yellow plan");
+    assert.equal(v.summary.yellow, 1, "yellow: tr-a");
+    assert.equal(v.summary.grey, 1, "the empty plan is grey");
+    assert.equal(empty.indicator, "grey"); assert.equal(empty.planDate, null); assert.equal(empty.forecastKind, "none"); assert.equal(empty.empty, true);
+    assert.deepEqual(empty.readiness.byDur, { percent: 0, done: 0, total: 0, missing: 0 });
+    assert.deepEqual(empty.stages, { done: 0, active: 0, waiting: 0 });
+    // area token filters (prefix matching) and an unknown area
+    assert.ok(M.taskReportView(tr, R, { from: S, to: E, area: "AlphaSub" }).rows.some((r) => r.plan === "tr-a"), "area by the full token");
+    assert.equal(M.taskReportView(tr, R, { from: S, to: E, area: "Al" }).rows.filter((r) => r.plan === "tr-a").length, 1, "the query is a prefix of the token (2+ characters): matches");
+    assert.equal(M.taskReportView(tr, R, { from: S, to: E, area: "Zeta" }).rows.length, 0, "an unknown area gives an empty report");
+    const vb = M.taskReportView(tr, R, { from: S, to: E, area: "Beta" });
+    const doneR = vb.rows.find((r) => r.plan === "tr-done"), lateR = vb.rows.find((r) => r.plan === "tr-late");
+    assert.equal(doneR.indicator, "green", "closed on time with a buffer of 5 working days — green");
+    assert.equal(doneR.closed, true); assert.equal(doneR.forecast, closeDay); assert.equal(doneR.buffer, wBetween(addD(closeDay, 1), onTimePlan));
+    assert.equal(lateR.indicator, "red", "closed later than the plan — red");
+    assert.equal(lateR.reasons[0].code, "late"); assert.equal(lateR.forecast, addD(S, 1)); assert.equal(lateR.buffer, null);
+    assert.deepEqual(vb.rows.map((r) => r.plan), ["tr-late", "tr-done"], "closed tasks: by indicator (red before green)");
+    // blockers: an open question answered in the period (lifted) and a stage waiting for something external at asOf (open blocker)
+    const vg = M.taskReportView(tr, R, { from: S, to: E, area: "Gamma" });
+    const g = vg.rows[0];
+    assert.equal(g.plan, "tr-blk");
+    assert.equal(g.indicator, "yellow", "forecast in the plan, but an open blocker — yellow");
+    assert.deepEqual(g.blockers, ["p2"], "the waiting stage is the open blocker at asOf");
+    assert.ok(g.reasons.some((x) => x.code === "blocker" && x.keys.includes("p2")), "the reason names the blocker");
+    assert.equal(g.forecast, planB, "open and F ≤ plan: the forecast column is the plan date");
+    assert.deepEqual(g.dynamics.closedKeys, ["p0"]);
+    assert.ok(g.dynamics.blockers.arose.includes("p2") && g.dynamics.blockers.arose.includes("tr-blk/Q-1"), "blockers arose: the wait and the new question");
+    assert.deepEqual(g.dynamics.blockers.lifted, ["tr-blk/Q-1"], "blockers lifted: the answered question");
+    assert.deepEqual(g.stages, { done: 1, active: 1, waiting: 1 }, "a stage with a wait event is in progress by the rule");
+    // validation: dates, period length, area; the default period is the current week
+    assert.throws(() => M.taskReportView(tr, R, { from: E, to: S }), code("invalid"), "from > to");
+    assert.throws(() => M.taskReportView(tr, R, { from: "2026-02-30", to: E }), code("invalid"), "not a calendar date");
+    assert.throws(() => M.taskReportView(tr, R, { from: "2020-01-01", to: "2026-01-01" }), code("invalid"), "the period is longer than a year");
+    assert.throws(() => M.taskReportView(tr, R, { from: S, to: E, area: "a\nb" }), code("invalid"), "a bad area");
+    assert.throws(() => M.taskReportView(tr, R, { from: S }), code("invalid"), "from without to");
+    const dv = M.taskReportView(tr, R, {});
+    assert.equal(dv.from, addD(T, -dow)); assert.equal(dv.to, addD(T, 6 - dow)); assert.equal(dv.asOf, T);
+    tr.db.close();
+    // shell route and query normalization
+    const r = (p, q = "") => shellRoute(p, new URLSearchParams(q), { vias: [], events: [], kinds: [] });
+    assert.deepEqual(r("/task-report"), { title: "Task report", live: "/api/task-report" }, "task report route");
+    assert.deepEqual(r("/task-report/"), { title: "Task report", live: "/api/task-report" }, "task report route: trailing slash");
+    assert.equal(r("/task-report", "from=2026-12-14&to=2026-12-20&area=WB").live, "/api/task-report?from=2026-12-14&to=2026-12-20&area=WB");
+    assert.equal(r("/task-report", "from=bad&to=2026-12-20").live, "/api/task-report", "a bad date is dropped");
+    assert.equal(r("/task-report", "from=2026-12-21&to=2026-12-20").live, "/api/task-report", "from > to is dropped");
+    assert.equal(r("/task-report", "from=2026-12-14").live, "/api/task-report", "from without to is dropped");
+    assert.equal(r("/task-report", "from=2026-12-14&to=2026-12-20&area=" + "x".repeat(65)).live, "/api/task-report?from=2026-12-14&to=2026-12-20", "a bad area is dropped");
+    assert.equal(taskReportQueryOf(new URLSearchParams("from=2026-12-14&to=2026-12-20&area=WB&junk=1")), "?from=2026-12-14&to=2026-12-20&area=WB");
+    assert.equal(taskReportQueryOf(new URLSearchParams("")), "");
+    assert.equal(shellRoute("/task-report/x", new URLSearchParams(""), {}), null, "no such page");
+}
+
 // rm (EBUSY/EPERM on a mounted tmp, the directory busy with a neighbouring process) would turn a green run
 // red without a line about the test; the directory is in a mkdtemp folder of os.tmpdir(), removing it is hygiene, not a check
 try { rmSync(dir, { recursive: true, force: true }); } catch { /* the directory outlived the run: not a test failure */ }

@@ -408,11 +408,31 @@ expect "serve: page /all?area: polling the area" 'fetch("/api/all?area=Check"' c
 [ "$(curl -s -o /dev/null -w '%{http_code}' "127.0.0.1:$port/all?area=a%0Ab")" = 400 ] && ok "serve: page /all?area bad: 400" || bad "serve: page /all?area bad is not 400"
 expect "serve: Done has the closed plan's milestone" '"id":"cl/k"' curl -s "127.0.0.1:$port/api/done?since=2020-01-01"
 expect "serve: Done has the closed plan's log entry" "log entry of the closed" curl -s "127.0.0.1:$port/api/done?since=2020-01-01"
+# task report (task-report-dashboard): the API and the page of the local serve, the CLI (the same view)
+expect "serve: /api/task-report"            '"kind":"task-report"' curl -s "127.0.0.1:$port/api/task-report"
+expect "serve: /api/task-report: the area filter" '"area":"Check"' curl -s "127.0.0.1:$port/api/task-report?area=Check"
+expect "serve: /api/task-report: the plan row" '"plan":"ex"' curl -s "127.0.0.1:$port/api/task-report?area=Check"
+expect "serve: /api/task-report: unknown area is empty" '"rows":[]' curl -s "127.0.0.1:$port/api/task-report?area=Nope"
+expect "serve: /api/task-report: a bad date is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?from=nope'"
+expect "serve: /api/task-report: an unknown parameter is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?junk=1'"
+expect "serve: /api/task-report: from > to is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?from=2026-12-21&to=2026-12-20'"
+expect "serve: page /task-report: the view" '"kind":"task-report"' curl -s "127.0.0.1:$port/task-report?area=Check"
+expect "serve: page /task-report: polling"  'fetch("/api/task-report?area=Check"' curl -s "127.0.0.1:$port/task-report?area=Check"
+expect "serve: page /task-report drops a bad date" 'fetch("/api/task-report", {' curl -s "127.0.0.1:$port/task-report?from=bad&to=2026-12-20"
+expect "task-report: the summary"           "Tasks:" "$P" task-report --area Check
+expect "task-report: the table header"      "| Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics |" "$P" task-report --area Check
+expect "task-report: the plan row"          "(ex)" "$P" task-report --area Check
+expect "task-report: an empty area"         "| no tasks for the period |" "$P" task-report --area Nope
+expect "task-report: --json"                '"kind": "task-report"' "$P" task-report --area Check --json
+expect "task-report: --from without --to"   "--from and --to together" "$P" task-report --from 2026-12-01
+expect "task-report: --from > --to"         "from ≤ to" "$P" task-report --from 2026-12-21 --to 2026-12-20
+expect "task-report: an unknown flag"       "unknown flag" "$P" task-report --bogus 1
 # "Areas": ex is in its own, other is in "other", no closed ones
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areas /p/ex "Check" ex
 # the area screen: the heading links to /all?area=Check — only ex there, the title, no "Show together"; the menu's area link; a link; "Views"
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" areaview /p/ex "Check" ex
 # the plan's uid and permanent link next to the title: "⧉ id" copies the uid, "⧉ link" copies /s/<uid> (leads to the plan); "All plans" has none
+[ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" taskreport Check ex
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" uicopy /p/ex ex
 # the cross-plan parts apart from the view (plan-view-light): boot copy names, poll cadence, the endpoints
 [ "$have_browser" = 1 ] && browser "http://127.0.0.1:$port" sideload /p/ex Bob
@@ -1313,6 +1333,14 @@ expect "REST: load-all?plans bad name: 400" "400" st "${HOWN[@]}" "$U/api/load-a
 curl -s "${HOWN[@]}" "$U/api/plans/shr" | grep -q '"people":\|"plans":\|"loadAll":' && bad "REST: the plan view carries people, plans or loadAll" || ok "REST: the plan view has no people, plans or loadAll"
 expect "REST: done"                '"kind":"done"' curl -s "${H[@]}" "$U/api/done?since=2020-01-01"
 expect "REST: done since not a date: 400" "400" st "${H[@]}" "$U/api/done?since=2020-99-01"
+# task report (task-report-dashboard): the same view over REST, parameters by the same whitelist
+expect "REST: task report"         '"kind":"task-report"' curl -s "${H[@]}" "$U/api/task-report"
+expect "REST: task report: the area filter" '"area":"Release"' curl -s "${H[@]}" "$U/api/task-report?area=Release"
+expect "REST: task report: unknown area is empty" '"rows":[]' curl -s "${H[@]}" "$U/api/task-report?area=Nope"
+expect "REST: task report: a bad date is 400" "400" st "${H[@]}" "$U/api/task-report?from=2026-99-01"
+expect "REST: task report: an unknown parameter is 400" "400" st "${H[@]}" "$U/api/task-report?junk=1"
+expect "REST: task report: from > to is 422" "422" st "${H[@]}" "$U/api/task-report?from=2026-12-21&to=2026-12-20"
+expect "REST: task report: a period over a year is 422" "422" st "${H[@]}" "$U/api/task-report?from=2020-01-01&to=2026-01-01"
 # feed: events and log entries by write time, strict filters (unknown is 400), pages by the cursor next → before
 curl -s "${H[@]}" "${J[@]}" -H 'x-plan-agent: robo' -d '{"text":"agent log entry of bob2"}' "$U/api/plans/shr/logs" >/dev/null
 expect "REST: feed"                '"kind":"feed"'     curl -s "${H[@]}" "$U/api/feed"
@@ -1345,6 +1373,10 @@ expect "ui: polling /all"          '"/api/all"' curl -s -H @"$KH" "$U/ui/all"
 expect "ui: polling the set /all?plans" '"/api/all?plans=r1%2Cshr"' curl -s -H @"$KH" "$U/ui/all?plans=r1,shr"
 expect "ui: polling the area /all?area" '"/api/all?area=Release"' curl -s -H @"$KH" "$U/ui/all?area=Release"
 expect "ui: polling the area and the set" '"/api/all?plans=r1%2Cshr&area=Release"' curl -s -H @"$KH" "$U/ui/all?area=Release&plans=r1,shr"
+expect "ui: polling /task-report with the state" '"/api/task-report?from=2026-12-14&to=2026-12-20&area=Release"' curl -s -H @"$KH" "$U/ui/task-report?from=2026-12-14&to=2026-12-20&area=Release"
+expect "ui: /task-report without parameters" 'viewUrl = "/api/task-report"' curl -s -H @"$KH" "$U/ui/task-report"
+expect "ui: /task-report drops a malformed filter" 'viewUrl = "/api/task-report"' curl -s -H @"$KH" "$U/ui/task-report?from=bad&to=2026-12-20&area=a%0Ab"
+expect "ui: the task report route is in the page table" 'title: "Task report", live:' curl -s -H @"$KH" "$U/ui/"
 expect "ui: a bad /all?plans is 422, like a bad plan name" "422" st -H @"$KH" "$U/ui/all?plans=..%2Fx"
 expect "ui: polling /done with since" '"/api/done?since=2026-01-05"' curl -s -H @"$KH" "$U/ui/done?since=2026-01-05"
 expect "ui: /done without since: the server counts the period start" '"/api/done"' curl -s -H @"$KH" "$U/ui/done?since=2026-02-31"
@@ -1483,6 +1515,8 @@ expect "apply into someone else's private plan: 404" "404" st -X PUT "${H[@]}" "
 expect "close of someone else's private plan: 404" "404" st "${H[@]}" "${J[@]}" -d '{"why":"x","force":true}' "$U/api/plans/priv1/close"
 curl -s "${H[@]}" "$U/api/plans/priv1" | grep -q "Secret" && bad "the 404 of someone else's private plan carries the title" || ok "the 404 of someone else's private plan has no title"
 curl -s "${H[@]}" "$U/api/done?since=2020-01-01" | grep -q "priv1" && bad "done: someone else's private plan leaked" || ok "done: no one else's private plan"
+curl -s "${H[@]}" "$U/api/task-report" | grep -q '"plan":"priv1"' && bad "task report: someone else's private plan leaked" || ok "task report: no one else's private plan"
+expect "task report: one's own private plan is visible" '"plan":"priv1"' curl -s "${HOWN[@]}" "$U/api/task-report"
 PLAN_ACTOR="$A1" "$P" log "secret log entry" --plan priv1 --unplanned --why "$UW" >/dev/null
 curl -s "${H[@]}" "$U/api/feed?limit=500" | grep -q "secret log entry" && bad "feed: someone else's private plan leaked" || ok "feed: no one else's private plan"
 expect "feed: ?plan= of someone else's private plan: 404" "404" st "${H[@]}" "$U/api/feed?plan=priv1"
