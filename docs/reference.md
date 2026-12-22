@@ -989,8 +989,10 @@ only events, questions and plan closes dated `asOf` or earlier count. A plan clo
 `area` is a token of `plans.area` (` | `-separated, case-insensitive; the query or the token may be a prefix of the other from 2
 characters); the view lists the area options in `areas`, with a token that is a prefix of a longer one folded into it. The view is
 `{ kind: "task-report", title, today, from, to, asOf, area, areas, summary, rows }` (`summary`: `total`, counts `red`/`yellow`/`green`/
-`grey`, `attention` — red and yellow rows with `reasons`, `nearest` — plan dates within 7 working days); the rows are sorted 🔴 → 🟡 → ⚪ →
-🟢, inside by the plan date, closed tasks at the end.
+`grey` by the worst of the two indicators, `done` `{ total, onTime, plus1, later, grey }`, `open` `{ total, toPlan, upTo1, over1, grey }`,
+`noForecast` — rows without forecast data, `attention` — rows with reasons, `nearest` — plan dates within 7 working days); the rows are sorted
+by the worst of the two indicators (closed — `status`, open — `forecastIndicator`): 🔴 → 🟡 → ⚪ → 🟢, inside by the plan date, closed tasks
+at the end.
 
 - **Working days**: Mon–Fri minus the shared days off; for a task with one assignee also that person's own days off.
 - **Readiness**: by stages `Math.round(done / all × 100) %` and by effort `Σ dur done / Σ dur all` (stages without an estimate are out
@@ -1006,10 +1008,18 @@ characters); the view lists the area options in `areas`, with a token that is a 
   earliest `start`/`mr`/`deployed`/`done`/`accept`/`wait` to `asOf`; `F_net` = the latest `end` of the stages not closed at `asOf`
   (today's calculation); `F = max(F_lin, F_net)`; open and `F ≤ plan` — the forecast is the plan date, otherwise `F`. `buffer` is the
   number of working days in `(F; plan]` (for a closed task the fact; null when the forecast or the fact is later than the plan).
-- **Indicator** (`indicator`: `red` | `yellow` | `green` | `grey`, `reasons`): no stages, no plan date, no forecast data or a parked plan
-  — ⚪; closed — fact later than the plan 🔴, buffer ≥ 2 🟢, else 🟡; open — `F > plan` or `plan < asOf` 🔴; otherwise buffer ≥ 2, no open
-  blocker (an open question on an unfinished stage, or the last of its `wait`/`start`/`deployed`/`done`/`review` events is `wait`) and
-  no overdue stage (an unfinished stage with `baseEnd < asOf`) — 🟢, else 🟡 with the reason codes (the attention line).
+- **Indicators** — two, in working days: `status` of a closed task (fact against the plan) and `forecastIndicator` of an open task (`F`
+  against the plan); `indicator` is the worst of the two (`closed ? status : forecastIndicator`). `status`: `green` — the close date ≤ the
+  plan date, `yellow` — `statusLag = 1` working day, `red` — `statusLag > 1` (the lag is the working days in `(plan; close]`), `grey` —
+  a closed task without a plan date; `null` (`statusLag` too) for an open task. `forecastIndicator`: `green` — `F ≤ plan`, `yellow` —
+  `forecastLag = 1` working day, `red` — `forecastLag > 1` (the lag is the working days in `(plan; F]`), `grey` — no stages, a parked
+  plan, no plan date or no forecast data; `null` (`forecastLag` too) for a closed task. `reasons`: `late` (`lag`, the fact and the plan
+  date), `forecast-lag` (`lag`, `F` and the plan date), `blocker` (stage keys). A blocker (an open question on an unfinished stage, or the
+  last of its `wait`/`start`/`deployed`/`done`/`review` events is `wait`) is the `blocker` flag (the ⛔ mark in the "Stages" column), not a
+  colour; a buffer ≥ 2 or an overdue stage (an unfinished stage with `baseEnd < asOf`, kept in `overdueStages`) does not change the colour.
+- **Assignee names** (`assigneeNames`): the `people.name` of each `assignee`, in the same order; `assignees` keeps the keys. The page and
+  the CLI show the names; the task cell is a link to `<base>/p/<plan>` (`PLAN_PUBLIC_URL`, otherwise `<PLAN_URL>/ui`; on the page — the
+  relative address of the planner). `forecast` is the forecast date of an open task and the actual close date of a closed one.
 - **Dynamics** (`dynamics`): readiness at `from − 1` → at `asOf` (by stages; by-effort per cents when they differ), `closedKeys` — stages
   done at `asOf` and not done at `from − 1`, `droppedKeys` — stages dropped in the period, `forecastChanged` with `forecastWas` /
   `forecastNow` (null — no data), `blockers` — `arose` (`wait` events, new questions) and `lifted` (answered/dropped questions,
@@ -1019,7 +1029,8 @@ characters); the view lists the area options in `areas`, with a token that is a 
 The page shows it at `/task-report[?from=&to=&area=]` (see "Screens"); in the Mattermost plugin the product switcher has the item
 "Task report" (the webapp registers it with `registerProductSwitcherMenuItem`, opening the planner's page at this route; without that
 API — a main menu item). The page's form (presets this week / this month, dates, the area select, "Show") navigates to the address with
-the state; a malformed filter in the address is dropped (`ui/route.mjs` `taskReportQueryOf`), the server falls back to the defaults.
+the state; a malformed filter in the address is dropped (`ui/route.mjs` `taskReportQueryOf`), the server falls back to the defaults; a
+period longer than 366 days is dropped too (the page opens the default week instead of the API refusal).
 
 ## Dependencies between plans
 
@@ -1355,15 +1366,18 @@ the previous one; a malformed filter is dropped. Read only, for anyone who can s
 - **The form**: the period preset links "This week" (Mon–Sun of today) and "This month" (the calendar month of today; both keep the
   area), the date inputs "From" / "To", the area select (all areas + the view's `areas`) and the "Show" button which navigates to
   `/task-report?from=&to=&area=`. Without a period — the current week.
-- **Above the table**: `Tasks: N · 🔴 a · 🟡 b · 🟢 c · ⚪ d`; `Attention: …` — red and yellow tasks with the reason (overdue, closed
-  later than planned, buffer < 2, blocker keys, overdue stage keys), and the nearest plan dates (≤ 7 working days); nothing — `No risks`.
-  An empty result — `No tasks for this period`.
-- **The table**: `Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics for the period`; the first cell is the
-  plan title and its name (a link to the plan's Gantt), readiness `43 % (3/7 stages) · 33 % (5/15 d.)` (or "no effort data"), plan and
-  forecast `DD.MM` of the snapshot's year or `DD.MM.YYYY`, the indicator as an emoji with the reasons in its title, assignees as the
-  assignee keys, stages `3 done · 0 in progress · 4 waiting` (or "no stages"), dynamics as a `; `-separated list of what changed ("no
-  changes"); a closed stage list reads `closed 3 stages: a, b, c` (over five — the count and the first three with `…`). Sorted by the
-  view: 🔴 → 🟡 → ⚪ → 🟢, inside by the plan date, closed tasks at the end.
+- **Above the table**: `Done: S (on time a · +1 d b · later c) · In progress: M (to plan d · ≤1 d e · >1 d f) · no forecast k`; `Attention: …` —
+  the reasons `late by N d`, `forecast +N d`, `blocker`, and the nearest plan dates (≤ 7 working days); nothing — `No risks`. An empty
+  result — `No tasks for this period`.
+- **The table**: `Status | Forecast | Task | Readiness | Plan | Forecast date | Assignee | Stages | Dynamics for the period`; the two
+  indicators come first and are an emoji only (`🟢`/`🟡`/`🔴`/`⚪`, the same colour scale for both): `status` is filled for a closed task and
+  empty for an open one, `forecastIndicator` is filled for an open task and empty for a closed one; `⚪` — no data. The task cell is the
+  plan title and its name as a link to the plan's Gantt (`/p/<plan>`); readiness `43 % (3/7 stages) · 33 % (5/15 d.)` (or "no effort
+  data"); plan and forecast date `DD.MM` of the snapshot's year or `DD.MM.YYYY` (the forecast date is the forecast of an open task and the
+  actual close date of a closed one); assignees as the names from the people directory (comma-separated); stages
+  `3 done · 0 in progress · 4 waiting` (or "no stages") with `⛔` in front when there is an open blocker; dynamics as a `; `-separated list
+  of what changed ("no changes"); a closed stage list reads `closed 3 stages: a, b, c` (over five — the count and the first three with `…`).
+  Sorted by the view: 🔴 → 🟡 → ⚪ → 🟢 (the worst of the two indicators), inside by the plan date, closed tasks at the end.
 
 ### Feed
 
