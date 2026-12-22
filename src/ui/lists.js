@@ -89,6 +89,19 @@ const LISTS_CSS = `
 .pg .qc.gc .gu{margin-left:12px} .pg .qc.gc .gu code{color:var(--soft)} .pg .qc.gc .gunone{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-weight:600;font-style:italic}
 .pg .qc.gc .guk{display:block;margin-top:1px}
 .pg .qc.gc .gsh{color:var(--soft)} .pg .qc.gc .gsh b{color:color-mix(in oklab, #f59e0b 70%, var(--text))}
+/* task report: the period form, the summary, the table */
+.pg .trep{overflow:auto;flex:1 1 auto}
+.pg .trep table{border-collapse:collapse;width:100%;font-size:13px}
+.pg .trep th,.pg .trep td{border-top:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.pg .trep th{color:var(--muted);font-weight:600;white-space:nowrap}
+.pg .trep td.ind{font-size:16px;white-space:nowrap}
+.pg .trep td a{color:color-mix(in oklab, #93c5fd 70%, var(--text));text-decoration:none}
+.pg .trep td.nw{white-space:nowrap}
+.pg .trep .sub{color:var(--muted);font-size:12.5px;padding:10px 2px}
+.pg .trsum{margin:2px 0 6px;color:var(--soft);font-size:13px}
+.pg .trsum.attn{color:var(--warn)}
+.pg .ctl input[type=date]{background:var(--sel);color:var(--text);border:1px solid var(--line2);border-radius:6px;padding:2px 6px;font:inherit;font-size:12.5px}
+.pg .ctl button.chip{cursor:pointer}
 `;
 
 // "who" — the stage assignee (row who: a person or an agent key), by name from view.people, otherwise the key, "—" without one (a plan question);
@@ -1132,4 +1145,103 @@ export function renderGoals(container, view, state = {}) {
     mount(container, root, state);
     // navigation by a link to a goal (#g-<n>): scroll to it after the first render
     if (!state.gScrolled && typeof location !== "undefined" && location.hash.startsWith("#g-")) { state.gScrolled = true; let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById(id)?.scrollIntoView(); }
+}
+
+// "Task report": the plans of an area (or all) over a period at a snapshot — summary, attention and the table; read-only.
+// The address is the state (?from=&to=&area=): a preset link or the form's "Show" navigates there (a history entry, Back returns).
+const TR_IND = { red: "🔴", yellow: "🟡", green: "🟢", grey: "⚪" };
+const trDate = (d, year) => (!d ? "—" : (+d.slice(0, 4) === +year ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`));
+const trFull = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
+let TR_STATE = null, TR_HOOKED = false;
+export function renderTaskReport(container, view, state = {}) {
+    const { root, work } = page(view, state);
+    const year = (view.asOf ?? view.today).slice(0, 4);
+    // Back from a report (bfcache): the form follows the address again, not what was typed before leaving
+    TR_STATE = state;
+    if (!TR_HOOKED && typeof addEventListener === "function") {
+        TR_HOOKED = true;
+        addEventListener("pageshow", (ev) => { if (ev.persisted && TR_STATE && TR_STATE.trShow) TR_STATE.trShow(); });
+    }
+    state.trShow = () => { state.trForm = { from: view.from, to: view.to, area: view.area ?? "" }; renderTaskReport(container, view, state); };
+    const f = (state.trForm ??= { from: view.from, to: view.to, area: view.area ?? "" });
+    const hrefOf = (o) => {
+        const q = new URLSearchParams();
+        if (o.from && o.to) { q.set("from", o.from); q.set("to", o.to); }
+        if (o.area) q.set("area", o.area);
+        const qs = q.toString();
+        return `${B(view)}/task-report${qs ? `?${qs}` : ""}`;
+    };
+    const addD = (s, n) => new Date(+new Date(`${s}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+    const dow = (new Date(`${view.today}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const weekFrom = addD(view.today, -dow), weekTo = addD(weekFrom, 6);
+    const monFrom = `${view.today.slice(0, 8)}01`;
+    const monTo = new Date(Date.UTC(+view.today.slice(0, 4), +view.today.slice(5, 7), 0)).toISOString().slice(0, 10);
+    const periodTxt = view.from.slice(0, 4) === view.to.slice(0, 4) ? `${view.from.slice(8, 10)}.${view.from.slice(5, 7)}–${trFull(view.to)}` : `${trFull(view.from)}–${trFull(view.to)}`;
+    work.append(h("div", { class: "top" }, h("h1", {}, T("Task report")),
+        h("span", { class: "m" }, `${view.area ?? T("all areas")}${T(" · period ")}${periodTxt}${T(" · snapshot as of ")}${view.asOf === view.today ? T("today") : trFull(view.asOf)}`)));
+    const preset = (label, from, to) => h("a", { href: hrefOf({ from, to, area: f.area }), class: `chip flt${view.from === from && view.to === to ? " sel" : ""}`, style: "text-decoration:none" }, label);
+    const areaOpts = view.areas ?? [];
+    const form = h("form", { class: "ctl", onsubmit: (ev) => { ev.preventDefault(); location.assign(hrefOf(f)); } },
+        preset(T("This week"), weekFrom, weekTo), preset(T("This month"), monFrom, monTo),
+        h("label", {}, T("From"), h("input", { type: "date", value: f.from ?? "", "data-f": "from", oninput: (ev) => { f.from = ev.target.value; } })),
+        h("label", {}, T("To"), h("input", { type: "date", value: f.to ?? "", "data-f": "to", oninput: (ev) => { f.to = ev.target.value; } })),
+        h("label", {}, T("Area"), h("select", { "data-f": "area", onchange: (ev) => { f.area = ev.target.value; } },
+            h("option", { value: "", selected: f.area === "" ? "" : null }, T("all areas")),
+            ...areaOpts.map((a) => h("option", { value: a, selected: a === f.area ? "" : null }, a)),
+            ...(f.area && !areaOpts.includes(f.area) ? [h("option", { value: f.area, selected: "" }, f.area)] : []))),
+        h("button", { type: "submit", class: "chip flt", "data-f": "show" }, T("Show")));
+    work.append(form);
+    const s = view.summary ?? { total: 0, red: 0, yellow: 0, green: 0, grey: 0, attention: [], nearest: [] };
+    work.append(h("div", { class: "trsum" }, `${T("Tasks: ")}${s.total} · 🔴 ${s.red} · 🟡 ${s.yellow} · 🟢 ${s.green} · ⚪ ${s.grey}`));
+    const reasonTxt = (x) => (x.code === "late" ? `${T("late (closed ")}${trDate(x.fact, year)}${T(", plan ")}${trDate(x.plan, year)})`
+        : x.code === "overdue" ? T("past due") : x.code === "buffer" ? T("buffer < 2") : x.code === "blocker" ? `${T("blocker: ")}${x.keys.join(", ")}`
+        : `${T("overdue stage: ")}${x.keys.join(", ")}`);
+    const att = (s.attention ?? []).map((a) => `${a.title} (${a.plan}) — ${a.reasons.map(reasonTxt).join(", ")}`);
+    const near = s.nearest ?? [];
+    if (!att.length && !near.length) work.append(h("div", { class: "trsum" }, T("No risks")));
+    else {
+        const parts = [];
+        if (att.length) parts.push(`${T("Attention: ")}${att.join("; ")}`);
+        if (near.length) parts.push(`${T("nearest deadlines (≤ 7 working days): ")}${near.map((n) => `${n.title} (${n.plan}) — ${trDate(n.planDate, year)} (${n.days}${T(" working days")})`).join("; ")}`);
+        work.append(h("div", { class: "trsum attn" }, parts.join("; ")));
+    }
+    const readyTxt = (r) => {
+        const stage = `${r.percent} % (${r.done}/${r.total}${T(" stages)")}`;
+        const dur = r.byDur ? `${r.byDur.percent} % (${r.byDur.done}/${r.byDur.total}${T(" d.)")}${r.byDur.missing ? ` ${T("(unestimated: ")}${r.byDur.missing})` : ""}` : T("no effort data");
+        return `${stage} · ${dur}`;
+    };
+    const stageTxt = (r) => (r.empty ? T("no stages") : `${r.stages.done}${T(" done · ")}${r.stages.active}${T(" in progress · ")}${r.stages.waiting}${T(" waiting")}`);
+    const dynTxt = (d) => {
+        if (!d.changed) return T("no changes");
+        const parts = [];
+        if (d.readyChanged) { let x = `${d.wasPercent} % → ${d.nowPercent} %`; if (d.wasDurPercent !== d.nowDurPercent) x += ` (${T("by days ")}${d.wasDurPercent ?? "—"} % → ${d.nowDurPercent ?? "—"} %)`; parts.push(x); }
+        if (d.closedKeys.length) parts.push(TASK_CLOSED(d.closedKeys));
+        if (d.droppedKeys.length) parts.push(`${T("dropped: ")}${d.droppedKeys.join(", ")}`);
+        if (d.forecastChanged) parts.push(`${T("forecast: ")}${d.forecastWas ? trDate(d.forecastWas, year) : T("no data")} → ${d.forecastNow ? trDate(d.forecastNow, year) : T("no data")}`);
+        if (d.blockers.arose.length || d.blockers.lifted.length) parts.push(`${T("blockers: arose ")}${d.blockers.arose.join(", ") || "—"}${T("; lifted ")}${d.blockers.lifted.join(", ") || "—"}`);
+        else parts.push(T("no blockers"));
+        return parts.join("; ");
+    };
+    const rows = view.rows ?? [];
+    const box = h("div", { class: "trep", "data-keep": "list" });
+    if (!rows.length) box.append(h("div", { class: "sub" }, T("No tasks for this period")));
+    else {
+        const tb = h("table", {}, h("thead", {}, h("tr", {}, ...["Task", "Readiness", "Plan", "Forecast", "Indicator", "Assignee", "Stages", "Dynamics for the period"].map((c) => h("th", {}, T(c))))));
+        const body = h("tbody");
+        for (const r of rows) {
+            const fc = r.forecastKind === "none" ? T("Not enough data to forecast") : trDate(r.forecast, year);
+            body.append(h("tr", { "data-plan": r.plan, "data-ind": r.indicator },
+                h("td", {}, h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}` }, `${r.title} (${r.plan})`)),
+                h("td", {}, readyTxt(r.readiness)),
+                h("td", { class: "nw" }, trDate(r.planDate, year)),
+                h("td", { class: "nw" }, fc),
+                h("td", { class: "ind", title: r.reasons.map(reasonTxt).join(", ") }, TR_IND[r.indicator] ?? ""),
+                h("td", {}, r.assignees.join(", ") || "—"),
+                h("td", { class: "nw" }, stageTxt(r)),
+                h("td", {}, dynTxt(r.dynamics))));
+        }
+        tb.append(body); box.append(tb);
+    }
+    work.append(box);
+    mount(container, root, state);
 }

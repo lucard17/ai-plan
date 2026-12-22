@@ -183,9 +183,17 @@
         ],
     });
 
+    // the task report: a product switcher menu item (next to the other products and links) opens the planner's page at its route;
+    // without that API — a main menu item. The icon is a plain list; nothing from the server goes into the menu
+    const ReportIcon = () => h("svg", {width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+        strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true},
+        h("path", {d: "M4 5h16M4 12h16M4 19h10"}));
+
     class PluginClass {
         initialize(registry, store) {
             mmStore = store;
+            const st = store.getState(), me = st.entities.users.profiles[st.entities.users.currentUserId];
+            ru = !!(me && /^ru/.test(me.locale || ""));
             if (registry.registerProduct) {
                 registry.registerProduct({baseURL: BASE_URL, switcherIcon: "calendar-outline", switcherText: "Plan", switcherLinkURL: BASE_URL,
                     mainComponent: FullPage, headerCentreComponent: () => null, headerRightComponent: SettingsButton, showTeamSidebar: false, showAppBar: true});
@@ -195,8 +203,9 @@
             registry.registerChannelHeaderButtonAction(h(Icon), () => open("/questions"), "Plan", "Plan: questions");
             registry.registerChannelHeaderMenuAction && registry.registerChannelHeaderMenuAction("Open plan", () => open(""));
             registry.registerMainMenuAction && registry.registerMainMenuAction("Open plan", () => open(""), h(Icon));
-            const st = store.getState(), me = st.entities.users.profiles[st.entities.users.currentUserId];
-            ru = !!(me && /^ru/.test(me.locale || ""));
+            const reportLabel = ru ? "Отчёт по задачам" : "Task report";
+            if (registry.registerProductSwitcherMenuItem) registry.registerProductSwitcherMenuItem(reportLabel, h(ReportIcon), () => open("/task-report"));
+            else if (registry.registerMainMenuAction) registry.registerMainMenuAction(reportLabel, () => open("/task-report"), h(ReportIcon));
             registry.registerUserSettings && registry.registerUserSettings(settings());
             store.subscribe(onStore);
         }

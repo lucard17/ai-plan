@@ -868,6 +868,62 @@ const PLAN_RU = {
     "say what the stage waits for": "напишите, чего ждёт этап",
     "the stage is parked: «start» brings it back into dates, as unpark does": "этап без срока: «начать» возвращает его в даты, как unpark",
     "the stage waits for a parked stage: «start» starts it anyway, the parked input stays parked": "этап ждёт этапа без срока: «начать» всё равно начнёт его, вход останется без срока",
-    "the plan is parked: no stage events from the page; bring the plan back first: ": "план без срока: событий этапов со страницы нет; сначала верните план: "
+    "the plan is parked: no stage events from the page; bring the plan back first: ": "план без срока: событий этапов со страницы нет; сначала верните план: ",
+    // task report
+    "Task report": "Отчёт по задачам",
+    "Task": "Задача",
+    "Readiness": "Готовность",
+    "Plan": "План",
+    "Forecast": "Прогноз",
+    "Indicator": "Индикатор",
+    "Assignee": "Исполнитель",
+    "Stages": "Этапы",
+    "Dynamics for the period": "Динамика за период",
+    "This week": "Текущая неделя",
+    "This month": "Месяц",
+    "Custom dates": "Свои даты",
+    "From": "С",
+    "To": "По",
+    "Area": "Область",
+    "all areas": "все области",
+    "Show": "Показать",
+    " · period ": " · период ",
+    " · snapshot as of ": " · снимок на ",
+    "Tasks: ": "Задач: ",
+    "No risks": "Рисков нет",
+    "Attention: ": "Внимание: ",
+    "nearest deadlines (≤ 7 working days): ": "ближайшие сроки (≤ 7 раб. дней): ",
+    " stages)": " этапов)",
+    " d.)": " дн.)",
+    "(unestimated: ": "(без оценки: ",
+    "no effort data": "по трудоёмкости нет данных",
+    "no stages": "нет этапов",
+    " done · ": " сделано · ",
+    " in progress · ": " в работе · ",
+    " waiting": " ждут",
+    "Not enough data to forecast": "Недостаточно данных для прогноза",
+    "No tasks for this period": "За этот период задач нет",
+    "no changes": "без изменений",
+    "by days ": "по дням ",
+    "dropped: ": "снято: ",
+    "no data": "нет данных",
+    "blockers: arose ": "блокеры: возникли ",
+    "; lifted ": "; сняты ",
+    "no blockers": "блокеров нет",
+    "buffer < 2": "запас < 2",
+    "blocker: ": "блокер: ",
+    "overdue stage: ": "просроченный этап: ",
+    "past due": "просрочено",
+    "late (closed ": "позже плана (закрыто ",
+    ", plan ": ", план "
 };
 const T = (s) => (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru" && Object.hasOwn(PLAN_RU, s) ? PLAN_RU[s] : s);
+// "closed N stages: key…" — Russian plural of "stage" after the number ("закрыто 3 этапа: …"); over five keys — the count and the first three with "…"
+const TASK_CLOSED = (keys) => {
+    const n = keys.length, shown = (n > 5 ? keys.slice(0, 3) : keys).join(", ") + (n > 5 ? "…" : "");
+    if (typeof PLAN_LANG !== "undefined" && PLAN_LANG === "ru") {
+        const k = Math.abs(n) % 100, d = k % 10, w = d === 1 && k !== 11 ? "этап" : d >= 2 && d <= 4 && (k < 12 || k > 14) ? "этапа" : "этапов";
+        return `закрыто ${n} ${w}: ${shown}`;
+    }
+    return `closed ${n} ${n === 1 ? "stage" : "stages"}: ${shown}`;
+};

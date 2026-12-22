@@ -760,7 +760,7 @@ function drawView(container, v, state) {
     if (v.kind === "redirect") { const u = `${B(v)}${v.href}`; if (typeof SHELL !== "undefined" && SHELL.go) SHELL.go(u); else location.replace(u); return; }
     v = boardsTag(v);
     state.fresh = !state.drawn;
-    (v.kind === "boards" ? renderBoards : v.kind === "board" ? renderBoard : v.kind === "hanging" ? renderHanging : v.kind === "me" ? renderMe : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : renderGantt)(container, v, state);
+    (v.kind === "boards" ? renderBoards : v.kind === "board" ? renderBoard : v.kind === "hanging" ? renderHanging : v.kind === "me" ? renderMe : v.kind === "done" ? renderDone : v.kind === "feed" ? renderFeed : v.kind === "questions" ? renderQuestions : v.kind === "pilots" ? renderPilots : v.kind === "outcomes" ? renderGoals : v.kind === "task-report" ? renderTaskReport : renderGantt)(container, v, state);
     state.drawn = true; state.fresh = false;
     const d = document.documentElement.dataset; d.draws = String(Number(d.draws ?? 0) + 1);
 }
