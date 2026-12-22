@@ -127,6 +127,17 @@ export function areaParam(v) {
     if (v == null || v === "") return null;
     return areaOk(v) ? v.trim() : { error: ["invalid", `area is an area name on one line, up to ${AREA_MAX} characters`] };
 }
+// the task report page state (?from=&to=&area=) → the /api/task-report query: only well-formed values go to the server (both dates, from ≤ to,
+// an area name); a malformed value is dropped as for the feed filters, the server falls back to the defaults (this week, all areas)
+export function taskReportQueryOf(query) {
+    const q = new URLSearchParams();
+    const from = query.get("from"), to = query.get("to");
+    if (isDate(from) && isDate(to) && from <= to) { q.set("from", from); q.set("to", to); }
+    const a = areaParam(query.get("area"));
+    if (a && typeof a === "string") q.set("area", a);
+    const t = q.toString();
+    return t ? `?${t}` : "";
+}
 // a route under <service>/ui → { title, live } (live — the view address from the service root, always /api/… from this table) | { error: [code, text] } |
 // null (no such page). path — the raw path after /ui ("" and "/" — the root), query — URLSearchParams. "Done" without its own date — without
 // since: the default start of the period is counted by the server (its clock and the plan time zone), not by the page
@@ -142,6 +153,7 @@ export function shellRoute(path, query, vocab) {
         return { title: ar ? `Area: ${ar}` : ps ? "Selected plans" : "All plans", live: `/api/all${qs ? `?${qs}` : ""}` };
     }
     if (/^\/done\/?$/.test(p)) { const sn = query.get("since"); return { title: "Done", live: isDate(sn) ? `/api/done?since=${sn}` : "/api/done" }; }
+    if (/^\/task-report\/?$/.test(p)) return { title: "Task report", live: `/api/task-report${taskReportQueryOf(query)}` };
     if (/^\/feed\/?$/.test(p)) return { title: "Feed", live: `/api/feed${feedQueryOf(query, vocab)}` };
     if (/^\/questions\/?$/.test(p)) return { title: "Questions", live: `/api/questions${questionsQueryOf(query)}` };
     if (/^\/pilots\/?$/.test(p)) return { title: "Pilots", live: `/api/pilots${pilotsQueryOf(query)}` };

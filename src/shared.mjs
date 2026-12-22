@@ -447,6 +447,13 @@ export const pageEventBody = (b) => PAGE_EVENT(b && typeof b === "object" && !Ar
 export const fixEventBody = (b) => B.fixEvent(b && typeof b === "object" && !Array.isArray(b) ? b : bad("body is a JSON object"));
 // question list parameters, the same for REST and the local serve (plan.mjs): an unknown one is bad_request
 export const QUESTIONS_Q = ["plan", "state", "who", "to", "mine"];
+// task report parameters, the same for REST and the local serve (plan.mjs): from/to dates, area — an area name
+export const TASK_REPORT_Q = ["from", "to", "area"];
+export function taskReportParams(query) {
+    const q = {};
+    for (const [k, v] of query) { if (!TASK_REPORT_Q.includes(k)) bad(`parameter ${k.slice(0, 40)} is not supported (allowed: ${TASK_REPORT_Q.join(", ")})`); q[k] = Q[k](v); }
+    return q;
+}
 export function questionsParams(query) {
     const q = {};
     for (const [k, v] of query) { if (!QUESTIONS_Q.includes(k)) bad(`parameter ${k.slice(0, 40)} is not supported (allowed: ${QUESTIONS_Q.join(", ")})`); q[k] = Q[k](v); }
@@ -638,6 +645,8 @@ const ROUTES = [
     ["GET", /^\/api\/done$/, { query: ["since", "plan"] }, (s, ctx, { q }) => core.doneView(s, ctx, q)],
     // day and week report: period from…to (the plan time zone, inclusive), plan optional
     ["GET", /^\/api\/report$/, { query: ["from", "to", "plan"] }, (s, ctx, { q }) => core.reportView(s, ctx, q)],
+    // task report: per plan over a period (from…to, area optional) — the dashboard's view
+    ["GET", /^\/api\/task-report$/, { query: ["from", "to", "area"] }, (s, ctx, { q }) => core.taskReportView(s, ctx, { from: q.from, to: q.to, area: q.area })],
     ["GET", /^\/api\/feed$/, { query: FEED_Q }, (s, ctx, { q }) => core.feedView(s, ctx, q)],
     ["GET", /^\/api\/logs$/, { query: ["since", "plan"] }, (s, ctx, { q }) => core.logList(s, ctx, q)],
     ["GET", /^\/api\/people$/, {}, (s, ctx) => core.people(s, ctx)],

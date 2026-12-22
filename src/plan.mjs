@@ -237,6 +237,8 @@
 //   aiplan report --day [D] | --week [D] [--plan P] [--json] the report of a day (in the plan time zone, today by default) or of the Mon–Sun week that contains D: done ·
 //                                                       in progress (what moved) · unplanned · hitches with their cost · time (estimate against actual) ·
 //                                                       waits for a decision; log entries — as a folded line under their stage, without a stage — at the end
+//   aiplan task-report [--from D --to D] [--area A] [--json]  the task report: per plan of an area over a period (default — this week) —
+//                                                       readiness, plan, forecast, indicator, assignee, stage counts, dynamics (markdown table)
 //   aiplan build [--out file.html]                       the Gantt as one file (ui/*.js), by default in the current directory: <plan>.gantt.html
 //   aiplan serve [--port 7400]                           a local page of all plans (127.0.0.1): a feed of sections and "Hanging",
 //                                                       /all — all plans as one Gantt with people's load, /p/<plan>, /hanging, /done — done, /feed — the feed,
@@ -267,7 +269,7 @@ import * as remote from "./remote.mjs";
 import { sessionAgent } from "./session.mjs";
 import { todayTz, tzDay, tzMinute } from "./tz.mjs";
 import { REMOTE_DENY } from "./authz.mjs";
-import { plansParam, areaParam, boardAddr, boardQueryOf } from "./ui/route.mjs";
+import { plansParam, areaParam, boardAddr, boardQueryOf, taskReportQueryOf } from "./ui/route.mjs";
 import { openPgSync } from "./pgsync.mjs";
 import { codeSchemaVersion, migrate as pgMigrate, migrationsIn, schemaVersion as pgSchemaVersion } from "./migrate.mjs";
 // output into a pipe — with a blocking write: commands print and call process.exit() right away, and an async write into a pipe then loses the tail
@@ -508,6 +510,7 @@ const REST = {
     findView: (o = {}) => ["GET", `/api/find${qs({ q: o.q, prefix: o.prefix, plan: o.plan, all: o.all ? 1 : null })}`],
     doneView: (o = {}) => ["GET", `/api/done${qs({ since: o.since && since(o.since), plan: o.plan })}`],
     reportView: (o = {}) => ["GET", `/api/report${qs({ from: o.from, to: o.to, plan: o.plan })}`],
+    taskReportView: (o = {}) => ["GET", `/api/task-report${qs({ from: o.from, to: o.to, area: o.area })}`],
     feedView: (o = {}) => ["GET", `/api/feed${qs({ plan: o.plan, actor: o.actor, via: o.via, ev: o.ev, kind: o.kind, since: o.since, before: o.before, limit: o.limit })}`],
     logList: (o = {}) => ["GET", `/api/logs${qs({ since: o.since && since(o.since), plan: o.plan })}`],
     people: () => ["GET", "/api/people"],
@@ -2120,6 +2123,61 @@ if (cmd === "report" && (flags.day || flags.week)) {
     }
     process.exit(0);
 }
+if (cmd === "task-report") {
+    // task report: per plan over a period (from…to, area optional), the same core view for the page and for a session
+    const TR_FLAGS = new Set(["from", "to", "area", "json", "db", "help", "h"]);
+    for (const k of Object.entries(flags)) if (!TR_FLAGS.has(k[0])) die(`task-report: unknown flag --${k[0]}`);
+    const val = (k) => (flags[k] === true ? die(`task-report --${k} <value>`) : flags[k] == null ? undefined : String(flags[k]));
+    if ((flags.from == null) !== (flags.to == null)) die("task-report: --from and --to together");
+    const o = { from: val("from"), to: val("to"), area: val("area") };
+    const fmtD = (x, year) => (!x ? "—" : (+x.slice(0, 4) === +year ? `${x.slice(8, 10)}.${x.slice(5, 7)}` : `${x.slice(8, 10)}.${x.slice(5, 7)}.${x.slice(0, 4)}`));
+    const readyT = (r) => `${r.percent} % (${r.done}/${r.total} stages) · ${r.byDur ? `${r.byDur.percent} % (${r.byDur.done}/${r.byDur.total} d${r.byDur.missing ? `, unestimated: ${r.byDur.missing}` : ""})` : "no effort data"}`;
+    const stageWord = (n) => `${n} stage${n === 1 ? "" : "s"}`;
+    const reasonT = (x, year) => (x.code === "late" ? `late (closed ${fmtD(x.fact, year)}, plan ${fmtD(x.plan, year)})` : x.code === "overdue" ? "overdue"
+        : x.code === "buffer" ? "buffer < 2" : x.code === "blocker" ? `blocker: ${x.keys.join(", ")}` : `overdue stage: ${x.keys.join(", ")}`);
+    const dynT = (d, year) => {
+        if (!d.changed) return "no changes";
+        const parts = [];
+        if (d.readyChanged) { let s = `${d.wasPercent} % → ${d.nowPercent} %`; if (d.wasDurPercent !== d.nowDurPercent) s += ` (by days ${d.wasDurPercent ?? "—"} % → ${d.nowDurPercent ?? "—"} %)`; parts.push(s); }
+        if (d.closedKeys.length) parts.push(`closed ${stageWord(d.closedKeys.length)}: ${(d.closedKeys.length > 5 ? d.closedKeys.slice(0, 3) : d.closedKeys).join(", ")}${d.closedKeys.length > 5 ? "…" : ""}`);
+        if (d.droppedKeys.length) parts.push(`dropped ${d.droppedKeys.length}: ${d.droppedKeys.join(", ")}`);
+        if (d.forecastChanged) parts.push(`forecast: ${d.forecastWas ? fmtD(d.forecastWas, year) : "no data"} → ${d.forecastNow ? fmtD(d.forecastNow, year) : "no data"}`);
+        parts.push(d.blockers.arose.length || d.blockers.lifted.length ? `blockers: arose ${d.blockers.arose.join(", ") || "—"}; lifted ${d.blockers.lifted.join(", ") || "—"}` : "no blockers");
+        return parts.join("; ");
+    };
+    const IND = { red: "🔴", yellow: "🟡", green: "🟢", grey: "⚪" };
+    const JSON_OUT = [];
+    const print = async (X, place, hide) => {
+        const v = await X.taskReportView(o);
+        if (flags.json) { JSON_OUT.push(place ? { ...v, place } : v); return; }
+        const year = (v.asOf ?? v.today).slice(0, 4);
+        const fullD = (x) => `${x.slice(8, 10)}.${x.slice(5, 7)}.${x.slice(0, 4)}`;
+        const per = v.from.slice(0, 4) === v.to.slice(0, 4) ? `${v.from.slice(8, 10)}.${v.from.slice(5, 7)}–${fullD(v.to)}` : `${fullD(v.from)}–${fullD(v.to)}`;
+        console.log(`Task report · ${v.area ?? "all areas"} · period ${per} · snapshot as of ${v.asOf === v.today ? "today" : fullD(v.asOf)}\n`);
+        const s = v.summary;
+        console.log(`Tasks: ${s.total} · 🔴 ${s.red} · 🟡 ${s.yellow} · 🟢 ${s.green} · ⚪ ${s.grey}`);
+        if (!s.attention.length && !s.nearest.length) console.log("No risks");
+        else {
+            const att = s.attention.map((a) => `${a.title} (${a.plan}) — ${a.reasons.map((x) => reasonT(x, year)).join(", ")}`);
+            console.log(`Attention: ${att.join("; ") || "—"}${s.nearest.length ? `; nearest deadlines (≤ 7 working days): ${s.nearest.map((n) => `${n.title} (${n.plan}) — ${fmtD(n.planDate, year)} (${n.days} working days)`).join("; ")}` : ""}`);
+        }
+        console.log("\n| Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics |\n| --- | --- | --- | --- | --- | --- | --- | --- |");
+        for (const r of v.rows) {
+            const fc = r.forecastKind === "none" ? "Not enough data to forecast" : fmtD(r.forecast, year);
+            const st = r.empty ? "no stages" : `${r.stages.done} done · ${r.stages.active} in progress · ${r.stages.waiting} waiting`;
+            console.log(`| ${r.title} (${r.plan}) | ${readyT(r.readiness)} | ${fmtD(r.planDate, year)} | ${fc} | ${IND[r.indicator]} | ${r.assignees.join(", ") || "—"} | ${st} | ${dynT(r.dynamics, year)} |`);
+        }
+        if (!v.rows.length) console.log("| no tasks for the period | | | | | | | |");
+    };
+    const run = async () => bothPlaces(print);
+    if (!flags.json) await run();
+    else {
+        const orig = console.log; console.log = () => {};
+        try { await run(); } finally { console.log = orig; }
+        await new Promise((ok) => process.stdout.write(`${JSON.stringify(JSON_OUT.length === 1 ? JSON_OUT[0] : JSON_OUT, null, 1)}\n`, ok));
+    }
+    process.exit(0);
+}
 if (cmd === "report") {
     if (flags.json) die("report: --json is only for the day / week report (--day / --week)");
     const dm = (x) => `${x.slice(8, 10)}.${x.slice(5, 7)}`;
@@ -2231,7 +2289,7 @@ if (cmd === "serve") {
     // an invisible plan and a missing plan are the same for the page: null (→ 404)
     const found = (fn) => { try { return fn(); } catch (e) { if (e instanceof PlanError && e.code === "not_found") return null; throw e; } };
     if (!flags.shared) {
-        const { feedParams, questionsParams, pilotsParams, questionBody, kcardBody, colBody, colWrite, pageEventBody, fixEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
+        const { feedParams, questionsParams, pilotsParams, taskReportParams, questionBody, kcardBody, colBody, colWrite, pageEventBody, fixEventBody, keyOk, stopOnSignal } = await import("./shared.mjs");
         // Host: only the addresses of this loopback server; a page under a foreign name (DNS rebinding) is not served and does not write
         const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
         const hostOk = (req) => !LOOPBACK || (typeof req.headers.host === "string" && hosts.has(req.headers.host));
@@ -2324,6 +2382,16 @@ if (cmd === "serve") {
                 if (url.pathname === "/api/done" || url.pathname === "/done") {
                     const v = core.doneView(s, ctx, { since: url.searchParams.get("since") ?? undefined, logSuffix: LOG_SUFFIX });
                     return url.pathname === "/done" ? html(res, v, `/api/done?since=${v.since}`) : json(res, v);
+                }
+                if (url.pathname === "/api/task-report" || url.pathname === "/task-report") {
+                    // the API takes the same parameters as REST (taskReportParams: unknown or bad — 400); the page keeps only well-formed ones
+                    if (url.pathname === "/api/task-report") {
+                        const tq = taskReportParams(url.searchParams);
+                        return json(res, core.taskReportView(s, ctx, { from: tq.from, to: tq.to, area: tq.area }));
+                    }
+                    const tqs = taskReportQueryOf(url.searchParams), tq = new URLSearchParams(tqs);
+                    const v = core.taskReportView(s, ctx, { from: tq.get("from") ?? undefined, to: tq.get("to") ?? undefined, area: tq.get("area") ?? undefined });
+                    return html(res, v, `/api/task-report${tqs}`);
                 }
                 if (url.pathname === "/api/feed" || url.pathname === "/feed") {
                     // page: ?plan=&who=&via=&ev=&kind=&before=, the same filters as /ui/feed of the shared service; a bad one is a page 404, like a missing plan

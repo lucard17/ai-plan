@@ -4018,6 +4018,203 @@ function allView0(s, ctx, { logSuffix = "", plans = null, area = null } = {}) {
 function doneView0(s, ctx, { since = defaultSince(), plan, logSuffix = "" } = {}) {
     return { kind: "done", title: "Done", today: todayTz(), since, rows: doneRows(s, ctx, since, plan, logSuffix), mrUrl: MR_URL };
 }
+// ── task report: per plan of an area over a period — readiness, plan, forecast, indicator, assignees, dynamics ──
+// The snapshot day asOf = min(to, today); only events, questions and closes dated asOf or earlier count; "was" is the state at from − 1.
+// Working days are the core calendar (Mon–Fri minus days off; a task with one assignee also uses that person's own days off).
+export const TASK_REPORT_MAX_DAYS = 366;
+const TR_ACTIVE_EV = new Set(["start", "mr", "deployed", "done", "accept", "wait"]);
+const TR_BLOCK_SEQ = new Set(["wait", "start", "deployed", "done", "review"]);
+const TR_RANK = { red: 0, yellow: 1, grey: 2, green: 3 };
+const trDay = (x) => (typeof x === "string" ? x.slice(0, 10) : "");
+const trTokens = (area) => (typeof area === "string" ? area.split("|").map((x) => x.trim()).filter(Boolean) : []);
+// an area query matches a plan when one token of its area equals the query (case-insensitive) or one is a prefix of the other of at least 2 characters
+export function taskReportAreaMatch(area, q) {
+    if (q == null || q === "") return true;
+    const ql = String(q).toLowerCase();
+    return trTokens(area).some((t) => { const tl = t.toLowerCase(); return tl === ql || (tl.length >= 2 && ql.startsWith(tl)) || (ql.length >= 2 && tl.startsWith(ql)); });
+}
+function taskReportRow(s, name, { from, asOf }) {
+    const C = calendar(s);
+    const p = loadPlan(s.db, name);
+    const prow = planRow(s, name);
+    const evs = loadEvents(s.db, name);
+    const atOf = (e) => trDay(e.at);
+    const evsAt = evs.filter((e) => atOf(e) <= asOf);
+    const stAt = fold(p, evsAt, openByKey(s.db, name, { asOf }), null);
+    const gone = new Set([...stAt].filter(([, x]) => x.dropped).map(([k]) => k));
+    const items = p.items.filter((i) => !gone.has(i.key));
+    const keySet = new Set(items.map((i) => i.key));
+    const WHOS = [...new Set(items.map((i) => i.who).filter(Boolean))];
+    const whoC = WHOS.length === 1 ? WHOS[0] : null;
+    const workBetween = (a, b) => C.workBetween(d(a), d(b), whoC);
+    const parkedPlan = !!parksOf(s, name).plan;
+    const totalN = items.length;
+    const durItems = items.filter((i) => i.dur != null);
+    const durAll = durItems.reduce((a, i) => a + i.dur, 0);
+    const missingDur = totalN - durItems.length;
+    // plan dates: the baseline end when a stage has a baseline row, otherwise the forecast end of today's calculation
+    const rowsNow = rowsOf(s, p, evs);
+    const rmap = new Map(rowsNow.map((x) => [x.i.key, x]));
+    let schFall = null, baseFall = null, fallReady = false;
+    const fallback = () => {
+        if (fallReady) return; fallReady = true;
+        const lp = { ...p, items };
+        schFall = schedule(C, lp, stAt, d(todayTz()), null);
+        baseFall = baseOf(s, C, lp, lp, null);
+    };
+    const endOf = (key) => { if (rmap.has(key)) { const r = rmap.get(key).r; return r ? iso(r.end) : null; } fallback(); const r = schFall?.get(key); return r ? iso(r.end) : null; };
+    const baseEndOf = (key) => { if (rmap.has(key)) { const x = rmap.get(key); return x.b ? iso(x.b.end) : x.r ? iso(x.r.end) : null; } fallback(); const b = baseFall?.get(key); if (b) return iso(b.end); const r = schFall?.get(key); return r ? iso(r.end) : null; };
+    let planDate = null;
+    if (!parkedPlan && totalN > 0) for (const i of items) { const b = baseEndOf(i.key); if (b && (!planDate || b > planDate)) planDate = b; }
+    const snapAt = (D, evD, stD) => {
+        const doneFn = (key) => stD.get(key)?.status === "done";
+        const doneN = items.filter((i) => doneFn(i.key)).length;
+        const durDone = durItems.filter((i) => doneFn(i.key)).reduce((a, i) => a + i.dur, 0);
+        const byDur = totalN === 0 ? { percent: 0, done: 0, total: 0, missing: 0 } : durAll > 0 ? { percent: Math.round(durDone / durAll * 100), done: durDone, total: durAll, missing: missingDur } : null;
+        const ready = { percent: totalN ? Math.round(doneN / totalN * 100) : 0, done: doneN, total: totalN, byDur };
+        const closed = totalN > 0 && doneN === totalN;
+        let closeDate = null;
+        for (const e of evD) if ((e.ev === "done" || e.ev === "accept") && keySet.has(e.key)) { const dd = atOf(e); if (!closeDate || dd > closeDate) closeDate = dd; }
+        let firstAt = null;
+        for (const e of evD) if (TR_ACTIVE_EV.has(e.ev) && keySet.has(e.key)) { const dd = atOf(e); if (!firstAt || dd < firstAt) firstAt = dd; }
+        const T = firstAt ? workBetween(firstAt, D) : 0;
+        let forecast = { kind: "none", date: null, raw: null, buffer: null };
+        if (totalN === 0) forecast = { kind: "none", date: null, raw: null, buffer: null };
+        else if (parkedPlan) forecast = { kind: "dash", date: null, raw: null, buffer: null };
+        else if (closed) {
+            const buffer = closeDate && planDate && closeDate <= planDate ? workBetween(iso(new Date(+d(closeDate) + DAY)), planDate) : null;
+            forecast = { kind: "date", date: closeDate, raw: closeDate, buffer };
+        } else if (doneN === 0 || T === 0 || durDone === 0 || durAll === 0) forecast = { kind: "none", date: null, raw: null, buffer: null };
+        else {
+            const R = Math.ceil((durAll - durDone) * T / durDone);
+            const F_lin = R <= 0 ? D : iso(C.addWork(C.after(d(D), whoC), R, whoC));
+            let F_net = null;
+            for (const i of items) if (!doneFn(i.key)) { const e = endOf(i.key); if (e && (!F_net || e > F_net)) F_net = e; }
+            const raw = F_net && F_net > F_lin ? F_net : F_lin;
+            const date = planDate && raw <= planDate ? planDate : raw;
+            const buffer = planDate && raw <= planDate ? workBetween(iso(new Date(+d(raw) + DAY)), planDate) : null;
+            forecast = { kind: "date", date, raw, buffer };
+        }
+        return { ready, closed, closeDate, firstAt, T, doneN, durDone, forecast };
+    };
+    const Sminus = iso(new Date(+d(from) - DAY));
+    const evsWas = evs.filter((e) => atOf(e) <= Sminus);
+    const stWas = fold(p, evsWas, null, null);
+    const nowS = snapAt(asOf, evsAt, stAt), wasS = snapAt(Sminus, evsWas, stWas);
+    // blockers and overdue stages at asOf (only for an open task)
+    const qsAt = questionsOf(s.db, [p.uid], { asOf });
+    const qBlock = new Set();
+    for (const q of qsAt) if (q.state === "open" && trDay(q.at) <= asOf)
+        for (const it of q.items) if (it.live && it.plan === name && keySet.has(it.key)) qBlock.add(it.key);
+    const waitBlock = new Set();
+    for (const key of keySet) {
+        if (stAt.get(key)?.status === "done") continue;
+        let last = null;
+        for (const e of evsAt) if (e.key === key && TR_BLOCK_SEQ.has(e.ev)) last = e.ev;
+        if (last === "wait") waitBlock.add(key);
+    }
+    const blockerKeys = [...keySet].filter((k) => stAt.get(k)?.status !== "done" && (qBlock.has(k) || waitBlock.has(k)));
+    const overdueStages = [...keySet].filter((k) => stAt.get(k)?.status !== "done" && (() => { const b = baseEndOf(k); return !!b && b < asOf; })());
+    const blocker = blockerKeys.length > 0, overdueStage = overdueStages.length > 0;
+    const workEvent = new Set();
+    for (const e of evsAt) if (TR_ACTIVE_EV.has(e.ev) && keySet.has(e.key)) workEvent.add(e.key);
+    const doneNow = items.filter((i) => stAt.get(i.key)?.status === "done").length;
+    const activeNow = items.filter((i) => stAt.get(i.key)?.status !== "done" && workEvent.has(i.key)).length;
+    const waitingNow = totalN - doneNow - activeNow;
+    // indicator (order: no data → ⚪; closed → 🔴/🟢/🟡; open → 🔴; otherwise 🟢/🟡) with the reasons for the attention line
+    let indicator = "grey";
+    const reasons = [];
+    if (totalN === 0 || parkedPlan || !planDate || nowS.forecast.kind === "none") indicator = "grey";
+    else if (nowS.closed) {
+        if (nowS.closeDate && planDate && nowS.closeDate > planDate) { indicator = "red"; reasons.push({ code: "late", fact: nowS.closeDate, plan: planDate }); }
+        else if (nowS.forecast.buffer != null && nowS.forecast.buffer >= 2) indicator = "green";
+        else { indicator = "yellow"; reasons.push({ code: "buffer", value: nowS.forecast.buffer }); }
+    } else if ((nowS.forecast.raw && nowS.forecast.raw > planDate) || planDate < asOf) { indicator = "red"; reasons.push({ code: "overdue" }); }
+    else if (nowS.forecast.buffer != null && nowS.forecast.buffer >= 2 && !blocker && !overdueStage) indicator = "green";
+    else {
+        indicator = "yellow";
+        if (nowS.forecast.buffer == null || nowS.forecast.buffer < 2) reasons.push({ code: "buffer", value: nowS.forecast.buffer });
+        if (blocker) reasons.push({ code: "blocker", keys: blockerKeys });
+        if (overdueStage) reasons.push({ code: "overdue-stage", keys: overdueStages });
+    }
+    // dynamics over the period
+    const droppedKeys = [...new Set(evs.filter((e) => e.ev === "drop" && atOf(e) <= asOf && atOf(e) >= from).map((e) => e.key))]
+        .sort((a, b) => p.items.findIndex((i) => i.key === a) - p.items.findIndex((i) => i.key === b));
+    const closedKeys = items.filter((i) => stAt.get(i.key)?.status === "done" && stWas.get(i.key)?.status !== "done").map((i) => i.key);
+    const fcOf = (f) => (f.kind === "date" ? f.date : null);
+    const forecastWas = fcOf(wasS.forecast), forecastNow = fcOf(nowS.forecast);
+    const forecastChanged = forecastWas !== forecastNow;
+    const wasPct = wasS.ready.percent, nowPct = nowS.ready.percent;
+    const wasDur = wasS.ready.byDur?.percent ?? null, nowDur = nowS.ready.byDur?.percent ?? null;
+    const readyChanged = wasPct !== nowPct || wasDur !== nowDur;
+    const arose = [], lifted = [];
+    for (const e of evsAt) if (e.ev === "wait" && keySet.has(e.key) && atOf(e) >= from) arose.push(e.key);
+    for (const q of qsAt) {
+        if (trDay(q.at) >= from && trDay(q.at) <= asOf) arose.push(q.id);
+        for (const e of q.events) { const dd = trDay(e.at); if ((e.ev === "answer" || e.ev === "drop") && dd >= from && dd <= asOf) lifted.push(q.id); }
+    }
+    for (const key of keySet) {
+        let prev = null;
+        for (const e of evsAt) {
+            if (e.key !== key || !TR_BLOCK_SEQ.has(e.ev)) continue;
+            if ((e.ev === "start" || e.ev === "deployed" || e.ev === "done") && prev === "wait" && atOf(e) >= from) lifted.push(key);
+            prev = e.ev;
+        }
+    }
+    const aroseList = [...new Set(arose)], liftedList = [...new Set(lifted)];
+    const changed = readyChanged || closedKeys.length > 0 || droppedKeys.length > 0 || forecastChanged || aroseList.length > 0 || liftedList.length > 0;
+    const dynamics = { changed, readyChanged, wasPercent: wasPct, nowPercent: nowPct, wasDurPercent: wasDur, nowDurPercent: nowDur,
+        closedKeys, droppedKeys, forecastChanged, forecastWas, forecastNow, blockers: { arose: aroseList, lifted: liftedList } };
+    const daysToPlan = !nowS.closed && planDate && planDate >= asOf ? workBetween(iso(new Date(+d(asOf) + DAY)), planDate) : null;
+    return { plan: name, title: p.title, area: prow.area ?? null, indicator, reasons, readiness: nowS.ready, readinessWas: wasS.ready,
+        planDate, forecast: nowS.forecast.date, forecastKind: nowS.forecast.kind, forecastRaw: nowS.forecast.raw, forecastWas, forecastWasKind: wasS.forecast.kind,
+        buffer: nowS.forecast.buffer, closed: nowS.closed, closeDate: nowS.closeDate, empty: totalN === 0,
+        assignees: WHOS, stages: { done: doneNow, active: activeNow, waiting: waitingNow }, blockers: blockerKeys, overdueStages,
+        dynamics, daysToPlan, ...(parkedPlan ? { parked: true } : {}) };
+}
+function trRowCmp(a, b) {
+    if (a.closed !== b.closed) return a.closed ? 1 : -1;
+    const r = TR_RANK[a.indicator] - TR_RANK[b.indicator];
+    if (r) return r;
+    if (a.planDate !== b.planDate) { if (a.planDate == null) return 1; if (b.planDate == null) return -1; return a.planDate < b.planDate ? -1 : 1; }
+    return a.plan.localeCompare(b.plan);
+}
+function taskReportView0(s, ctx, { from, to, area } = {}) {
+    const today = todayTz();
+    let f = from, t = to;
+    if (f == null && t == null) { const r = reportRange("week", today); f = r.from; t = r.to; }
+    if (!isDate(f) || !isDate(t) || t < f) fail("invalid", "task report: period is from ≤ to, dates YYYY-MM-DD");
+    if ((+d(t) - +d(f)) / DAY > TASK_REPORT_MAX_DAYS) fail("invalid", `task report: period is no longer than ${TASK_REPORT_MAX_DAYS} days`);
+    let ar = area == null || area === "" ? null : String(area).trim();
+    if (ar != null && !areaOk(ar)) fail("invalid", `area is an area name on one line, up to ${AREA_MAX} characters`);
+    const asOf = t < today ? t : today;
+    const namesAll = planNames(s, ctx);
+    warmClosed(s.db, namesAll);
+    const tokens = new Set();
+    for (const n of namesAll) { const r = planRow(s, n); if (r.draft_of || r.published_to) continue; for (const tk of trTokens(r.area)) tokens.add(tk); }
+    const tokList = [...tokens];
+    const areas = tokList.filter((tk) => !tokList.some((o) => o !== tk && o.length > tk.length && o.toLowerCase().startsWith(tk.toLowerCase())))
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const names = [];
+    for (const n of namesAll) {
+        const r = planRow(s, n);
+        if (r.draft_of || r.published_to) continue;
+        const cl = closedOf(s, n);
+        if (cl && trDay(cl.at) < f) continue;
+        if (!taskReportAreaMatch(r.area ?? null, ar)) continue;
+        names.push(n);
+    }
+    warmReads(s, names);
+    const rows = names.map((n) => taskReportRow(s, n, { from: f, asOf })).sort(trRowCmp);
+    const counts = { red: 0, yellow: 0, green: 0, grey: 0 };
+    for (const r of rows) counts[r.indicator]++;
+    const attention = rows.filter((r) => r.indicator === "red" || r.indicator === "yellow").map((r) => ({ plan: r.plan, title: r.title, indicator: r.indicator, reasons: r.reasons }));
+    const nearest = rows.filter((r) => !r.closed && r.daysToPlan != null && r.daysToPlan >= 0 && r.daysToPlan <= 7)
+        .sort((a, b) => a.planDate.localeCompare(b.planDate) || a.plan.localeCompare(b.plan))
+        .map((r) => ({ plan: r.plan, title: r.title, planDate: r.planDate, days: r.daysToPlan, indicator: r.indicator }));
+    return { kind: "task-report", title: "Task report", today, from: f, to: t, asOf, area: ar, areas, summary: { total: rows.length, ...counts, attention, nearest }, rows };
+}
+export function taskReportView(s, ctx, o = {}) { return readScope(s, () => taskReportView0(s, ctx, o)); }
 // ── day and week report: done, what moved, unplanned, hitches, time, waits for the plan owner ──
 // period: day is day D (today in the plan time zone by default), week is the Mon–Sun week that contains D
 export function reportRange(kind, day = todayTz()) {
