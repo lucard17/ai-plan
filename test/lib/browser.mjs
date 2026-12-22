@@ -866,12 +866,18 @@ try {
         const drawn = await until("!!document.querySelector('.trep table tbody tr')", 10000);
         const t1 = await evalJs(`(() => { const th = [...document.querySelectorAll('.trep thead th')].map((x) => x.textContent);
             const rows = [...document.querySelectorAll('.trep tbody tr')].map((tr) => tr.dataset.plan);
-            return { th, rows, title: document.querySelector('.top h1')?.textContent ?? '', sum: document.querySelector('.trsum')?.textContent ?? '',
+            const cells = [...document.querySelectorAll('.trep tbody tr')].slice(0, 1).map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
+            const hrefs = [...document.querySelectorAll('.trep tbody tr')].slice(0, 1).map((tr) => tr.querySelector('td a')?.getAttribute('href') ?? '');
+            return { th, rows, cells, hrefs, title: document.querySelector('.top h1')?.textContent ?? '', sum: document.querySelector('.trsum')?.textContent ?? '',
                 form: [...document.querySelectorAll('.ctl input[type=date]')].map((x) => x.value), area: document.querySelector('.ctl select')?.value ?? '' }; })()`);
-        drawn && t1.th.join("|") === "Task|Readiness|Plan|Forecast|Indicator|Assignee|Stages|Dynamics for the period"
-            ? ok("taskreport: the table has the eight columns") : bad(`taskreport: columns — ${JSON.stringify(t1)}`);
+        drawn && t1.th.join("|") === "Status|Forecast|Task|Readiness|Plan|Forecast date|Assignee|Stages|Dynamics for the period"
+            ? ok("taskreport: the table has the nine columns with status and forecast first") : bad(`taskreport: columns — ${JSON.stringify(t1)}`);
         t1.rows.includes(plan) ? ok(`taskreport: the row of ${plan} for the area ${area}`) : bad(`taskreport: rows — ${JSON.stringify(t1.rows)}`);
-        t1.title === "Task report" && t1.form.join(",") === "2026-11-01,2026-11-30" && t1.area === area && t1.sum.startsWith("Tasks: ")
+        const c0 = t1.cells[0] ?? [];
+        c0.length === 9 && c0[0] === "" && /^(🟢|🟡|🔴|⚪)$/.test(c0[1]) && c0[2].includes(plan) && c0[6] === "Bob"
+            ? ok(`taskreport: the cells — status empty for an open task, forecast "${c0[1]}", assignee name "${c0[6]}"`) : bad(`taskreport: cells — ${JSON.stringify(c0)}`);
+        (t1.hrefs[0] ?? "").includes(`/p/${encodeURIComponent(plan)}`) ? ok(`taskreport: the task cell links to the plan — ${t1.hrefs[0]}`) : bad(`taskreport: task href — ${JSON.stringify(t1.hrefs)}`);
+        t1.title === "Task report" && t1.form.join(",") === "2026-11-01,2026-11-30" && t1.area === area && t1.sum.startsWith("Done: ") && t1.sum.includes("In progress: ")
             ? ok("taskreport: the address sets the form and the summary") : bad(`taskreport: form/summary — ${JSON.stringify(t1)}`);
         await page("Page.reload"); await until("!!document.querySelector('.trep table tbody tr')", 10000); await sleep(300);
         const t2 = await evalJs(`({ url: location.pathname + location.search, rows: [...document.querySelectorAll('.trep tbody tr')].map((tr) => tr.dataset.plan) })`);
@@ -896,6 +902,15 @@ try {
         await until("!!document.querySelector('.trep .sub')", 5000);
         const e0 = await evalJs(`({ sub: document.querySelector('.trep .sub')?.textContent ?? "", rows: document.querySelectorAll('.trep tbody tr').length })`);
         e0.sub === "No tasks for this period" && e0.rows === 0 ? ok(`taskreport: an empty area — "${e0.sub}"`) : bad(`taskreport: empty area — ${JSON.stringify(e0)}`);
+        // a period over 366 days falls back to the default week (the page opens, not the 422 stub)
+        await go("/task-report?from=2000-01-01&to=2026-01-01");
+        await until("!!document.querySelector('.trep table tbody tr')", 5000);
+        const lp = await evalJs(`({ miss: !!document.querySelector('.miss'), title: document.querySelector('.top h1')?.textContent ?? '',
+            sub: document.querySelector('.trep .sub')?.textContent ?? '', dates: [...document.querySelectorAll('.ctl input[type=date]')].map((x) => x.value),
+            rows: document.querySelectorAll('.trep tbody tr').length })`);
+        lp.title === "Task report" && !lp.miss && lp.dates.length === 2 && lp.dates.every((v) => v && !v.startsWith("2000"))
+            ? ok(`taskreport: a period over 366 days falls back to the default week — ${JSON.stringify(lp.dates)}`)
+            : bad(`taskreport: long period — ${JSON.stringify(lp)}`);
         if (errors.length) bad(`taskreport: page error — ${errors[0].split("\n")[0]}`);
     } else if (mode === "uicopy") {
         // the plan's uid and its permanent link next to the plan title: "⧉ id" copies the uid, "⧉ link" copies <origin>/s/<uid> (which leads to

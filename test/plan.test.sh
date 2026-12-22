@@ -416,14 +416,52 @@ expect "serve: /api/task-report: unknown area is empty" '"rows":[]' curl -s "127
 expect "serve: /api/task-report: a bad date is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?from=nope'"
 expect "serve: /api/task-report: an unknown parameter is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?junk=1'"
 expect "serve: /api/task-report: from > to is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?from=2026-12-21&to=2026-12-20'"
+expect "serve: /api/task-report: the two indicators" '"status":null' curl -s "127.0.0.1:$port/api/task-report?area=Check"
+expect "serve: /api/task-report: the assignee names" '"assigneeNames":' curl -s "127.0.0.1:$port/api/task-report?area=Check"
+expect "serve: /api/task-report: the summary fields" '"noForecast":' curl -s "127.0.0.1:$port/api/task-report?area=Check"
+expect "serve: /api/task-report: a period over 366 days is 400" "400" sh -c "curl -s -o /dev/null -w '%{http_code}' '127.0.0.1:$port/api/task-report?from=2000-01-01&to=2026-01-01'"
 expect "serve: page /task-report: the view" '"kind":"task-report"' curl -s "127.0.0.1:$port/task-report?area=Check"
 expect "serve: page /task-report: polling"  'fetch("/api/task-report?area=Check"' curl -s "127.0.0.1:$port/task-report?area=Check"
 expect "serve: page /task-report drops a bad date" 'fetch("/api/task-report", {' curl -s "127.0.0.1:$port/task-report?from=bad&to=2026-12-20"
-expect "task-report: the summary"           "Tasks:" "$P" task-report --area Check
-expect "task-report: the table header"      "| Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics |" "$P" task-report --area Check
+expect "serve: page /task-report: a period over 366 days falls back to the week" '"kind":"task-report"' curl -s "127.0.0.1:$port/task-report?from=2000-01-01&to=2026-01-01"
+expect "serve: page /task-report: a period over 366 days: polling without the dates" 'fetch("/api/task-report", {' curl -s "127.0.0.1:$port/task-report?from=2000-01-01&to=2026-01-01"
+expect "task-report: the summary"           "Done: " "$P" task-report --area Check
+expect "task-report: the summary: open counts" "In progress: " "$P" task-report --area Check
+expect "task-report: the table header"      "| Status | Forecast | Task | Readiness | Plan | Forecast date | Assignee | Stages | Dynamics |" "$P" task-report --area Check
 expect "task-report: the plan row"          "(ex)" "$P" task-report --area Check
+expect "task-report: the task is a link to the plan" "](/p/ex)" "$P" task-report --area Check
+expect "task-report: the assignee name from the directory" "| Bob |" "$P" task-report --area Check
 expect "task-report: an empty area"         "| no tasks for the period |" "$P" task-report --area Nope
 expect "task-report: --json"                '"kind": "task-report"' "$P" task-report --area Check --json
+expect "task-report: --json: the two indicators" '"status": null' "$P" task-report --area Check --json
+expect "task-report: --json: the forecast indicator" '"forecastIndicator":' "$P" task-report --area Check --json
+expect "task-report: --json: the assignee names" '"assigneeNames": [' "$P" task-report --area Check --json
+expect "task-report: --json: the summary"   '"noForecast":' "$P" task-report --area Check --json
+# task report on a separate base: a blocker marks the stages cell with ⛔, the link takes PLAN_PUBLIC_URL, an open task has an empty status
+# cell and a closed one an empty forecast cell
+TRB="$(newdb trblk)"
+tb() { env PLAN_DB="$TRB" "$P" "$@"; }
+tb init trblk "Blocked plan" >/dev/null
+tb track A "Track" --plan trblk >/dev/null
+tb add s0 A "Done stage" 1 --plan trblk >/dev/null
+tb add s1 A "Waiting stage" 1 --waits s0 --plan trblk >/dev/null
+tb area "Blocked" --plan trblk >/dev/null
+tb person dana "Dana Smith" >/dev/null
+tb set trblk/s1 --who dana >/dev/null
+tb done trblk/s0 --effect "the first stage is done for the task report check" >/dev/null
+tb wait trblk/s1 --why "waiting for an external dependency to deliver the data we need" >/dev/null
+tb init trdone "Done plan" >/dev/null
+tb track A "Track" --plan trdone >/dev/null
+tb add d1 A "Only stage" 1 --plan trdone >/dev/null
+tb area "Closed" --plan trdone >/dev/null
+tb done trdone/d1 --effect "the only stage is done for the task report check" >/dev/null
+expect "task-report: the ⛔ mark on a blocker" "⛔ 1 done · 1 in progress · 0 waiting" env PLAN_DB="$TRB" PLAN_PUBLIC_URL=https://chat.example.com/plan "$P" task-report --area Blocked
+expect "task-report: the task link with PLAN_PUBLIC_URL" "[Blocked plan (trblk)](https://chat.example.com/plan/p/trblk)" env PLAN_DB="$TRB" PLAN_PUBLIC_URL=https://chat.example.com/plan "$P" task-report --area Blocked
+expect "task-report: the assignee is the name from the directory" "Dana Smith" env PLAN_DB="$TRB" "$P" task-report --area Blocked
+tbline=$(env PLAN_DB="$TRB" "$P" task-report --area Blocked)
+printf '%s\n' "$tbline" | grep -Eq '^\|  \| (🟢|🟡|🔴|⚪) \| \[Blocked plan \(trblk\)\]' && ok "task-report: an open task has an empty status cell and the forecast mark" || bad "task-report: open row — $tbline"
+tbline=$(env PLAN_DB="$TRB" "$P" task-report --area Closed)
+printf '%s\n' "$tbline" | grep -Eq '^\| (🟢|🟡|🔴|⚪) \|  \| \[Done plan \(trdone\)\]' && ok "task-report: a closed task has the status mark and an empty forecast cell" || bad "task-report: closed row — $tbline"
 expect "task-report: --from without --to"   "--from and --to together" "$P" task-report --from 2026-12-01
 expect "task-report: --from > --to"         "from ≤ to" "$P" task-report --from 2026-12-21 --to 2026-12-20
 expect "task-report: an unknown flag"       "unknown flag" "$P" task-report --bogus 1
@@ -1341,6 +1379,9 @@ expect "REST: task report: a bad date is 400" "400" st "${H[@]}" "$U/api/task-re
 expect "REST: task report: an unknown parameter is 400" "400" st "${H[@]}" "$U/api/task-report?junk=1"
 expect "REST: task report: from > to is 422" "422" st "${H[@]}" "$U/api/task-report?from=2026-12-21&to=2026-12-20"
 expect "REST: task report: a period over a year is 422" "422" st "${H[@]}" "$U/api/task-report?from=2020-01-01&to=2026-01-01"
+expect "REST: task report: the two indicators" '"status":' curl -s "${H[@]}" "$U/api/task-report?area=Check"
+expect "REST: task report: the forecast indicator" '"forecastIndicator":' curl -s "${H[@]}" "$U/api/task-report?area=Check"
+expect "REST: task report: the summary" '"noForecast":' curl -s "${H[@]}" "$U/api/task-report?area=Check"
 # feed: events and log entries by write time, strict filters (unknown is 400), pages by the cursor next → before
 curl -s "${H[@]}" "${J[@]}" -H 'x-plan-agent: robo' -d '{"text":"agent log entry of bob2"}' "$U/api/plans/shr/logs" >/dev/null
 expect "REST: feed"                '"kind":"feed"'     curl -s "${H[@]}" "$U/api/feed"
@@ -1376,6 +1417,7 @@ expect "ui: polling the area and the set" '"/api/all?plans=r1%2Cshr&area=Release
 expect "ui: polling /task-report with the state" '"/api/task-report?from=2026-12-14&to=2026-12-20&area=Release"' curl -s -H @"$KH" "$U/ui/task-report?from=2026-12-14&to=2026-12-20&area=Release"
 expect "ui: /task-report without parameters" 'viewUrl = "/api/task-report"' curl -s -H @"$KH" "$U/ui/task-report"
 expect "ui: /task-report drops a malformed filter" 'viewUrl = "/api/task-report"' curl -s -H @"$KH" "$U/ui/task-report?from=bad&to=2026-12-20&area=a%0Ab"
+expect "ui: /task-report drops a period over 366 days" 'viewUrl = "/api/task-report"' curl -s -H @"$KH" "$U/ui/task-report?from=2000-01-01&to=2026-01-01"
 expect "ui: the task report route is in the page table" 'title: "Task report", live:' curl -s -H @"$KH" "$U/ui/"
 expect "ui: a bad /all?plans is 422, like a bad plan name" "422" st -H @"$KH" "$U/ui/all?plans=..%2Fx"
 expect "ui: polling /done with since" '"/api/done?since=2026-01-05"' curl -s -H @"$KH" "$U/ui/done?since=2026-01-05"
