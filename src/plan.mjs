@@ -2133,8 +2133,16 @@ if (cmd === "task-report") {
     const fmtD = (x, year) => (!x ? "—" : (+x.slice(0, 4) === +year ? `${x.slice(8, 10)}.${x.slice(5, 7)}` : `${x.slice(8, 10)}.${x.slice(5, 7)}.${x.slice(0, 4)}`));
     const readyT = (r) => `${r.percent} % (${r.done}/${r.total} stages) · ${r.byDur ? `${r.byDur.percent} % (${r.byDur.done}/${r.byDur.total} d${r.byDur.missing ? `, unestimated: ${r.byDur.missing}` : ""})` : "no effort data"}`;
     const stageWord = (n) => `${n} stage${n === 1 ? "" : "s"}`;
-    const reasonT = (x, year) => (x.code === "late" ? `late (closed ${fmtD(x.fact, year)}, plan ${fmtD(x.plan, year)})` : x.code === "overdue" ? "overdue"
-        : x.code === "buffer" ? "buffer < 2" : x.code === "blocker" ? `blocker: ${x.keys.join(", ")}` : `overdue stage: ${x.keys.join(", ")}`);
+    const reasonT = (x) => (x.code === "late" ? `late by ${x.lag} d` : x.code === "forecast-lag" ? `forecast +${x.lag} d` : "blocker");
+    const TR_IND = { red: "🔴", yellow: "🟡", green: "🟢", grey: "⚪" };
+    const statusT = (r) => (r.status ? TR_IND[r.status] : "");
+    const fcIndT = (r) => (r.forecastIndicator ? TR_IND[r.forecastIndicator] : "");
+    const linkBase = (remote.publicBase() || core.PLAN_APP || "").replace(/\/+$/, "");
+    const planLink = (r) => `[${r.title} (${r.plan})](${linkBase}/p/${encodeURIComponent(r.plan)})`;
+    const summaryT = (s) => {
+        const d = s.done ?? { total: 0, onTime: 0, plus1: 0, later: 0 }, o = s.open ?? { total: 0, toPlan: 0, upTo1: 0, over1: 0 };
+        return `Done: ${d.total} (on time ${d.onTime} · +1 d ${d.plus1} · later ${d.later}) · In progress: ${o.total} (to plan ${o.toPlan} · ≤1 d ${o.upTo1} · >1 d ${o.over1}) · no forecast ${s.noForecast ?? 0}`;
+    };
     const dynT = (d, year) => {
         if (!d.changed) return "no changes";
         const parts = [];
@@ -2145,7 +2153,6 @@ if (cmd === "task-report") {
         parts.push(d.blockers.arose.length || d.blockers.lifted.length ? `blockers: arose ${d.blockers.arose.join(", ") || "—"}; lifted ${d.blockers.lifted.join(", ") || "—"}` : "no blockers");
         return parts.join("; ");
     };
-    const IND = { red: "🔴", yellow: "🟡", green: "🟢", grey: "⚪" };
     const JSON_OUT = [];
     const print = async (X, place, hide) => {
         const v = await X.taskReportView(o);
@@ -2155,19 +2162,21 @@ if (cmd === "task-report") {
         const per = v.from.slice(0, 4) === v.to.slice(0, 4) ? `${v.from.slice(8, 10)}.${v.from.slice(5, 7)}–${fullD(v.to)}` : `${fullD(v.from)}–${fullD(v.to)}`;
         console.log(`Task report · ${v.area ?? "all areas"} · period ${per} · snapshot as of ${v.asOf === v.today ? "today" : fullD(v.asOf)}\n`);
         const s = v.summary;
-        console.log(`Tasks: ${s.total} · 🔴 ${s.red} · 🟡 ${s.yellow} · 🟢 ${s.green} · ⚪ ${s.grey}`);
+        console.log(summaryT(s));
         if (!s.attention.length && !s.nearest.length) console.log("No risks");
         else {
-            const att = s.attention.map((a) => `${a.title} (${a.plan}) — ${a.reasons.map((x) => reasonT(x, year)).join(", ")}`);
+            const att = s.attention.map((a) => `${a.title} (${a.plan}) — ${a.reasons.map(reasonT).join(", ")}`);
             console.log(`Attention: ${att.join("; ") || "—"}${s.nearest.length ? `; nearest deadlines (≤ 7 working days): ${s.nearest.map((n) => `${n.title} (${n.plan}) — ${fmtD(n.planDate, year)} (${n.days} working days)`).join("; ")}` : ""}`);
         }
-        console.log("\n| Task | Readiness | Plan | Forecast | Indicator | Assignee | Stages | Dynamics |\n| --- | --- | --- | --- | --- | --- | --- | --- |");
+        console.log("\n| Status | Forecast | Task | Readiness | Plan | Forecast date | Assignee | Stages | Dynamics |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         for (const r of v.rows) {
             const fc = r.forecastKind === "none" ? "Not enough data to forecast" : fmtD(r.forecast, year);
-            const st = r.empty ? "no stages" : `${r.stages.done} done · ${r.stages.active} in progress · ${r.stages.waiting} waiting`;
-            console.log(`| ${r.title} (${r.plan}) | ${readyT(r.readiness)} | ${fmtD(r.planDate, year)} | ${fc} | ${IND[r.indicator]} | ${r.assignees.join(", ") || "—"} | ${st} | ${dynT(r.dynamics, year)} |`);
+            const st0 = r.empty ? "no stages" : `${r.stages.done} done · ${r.stages.active} in progress · ${r.stages.waiting} waiting`;
+            const st = r.blocker ? `⛔ ${st0}` : st0;
+            const who = (r.assigneeNames ?? r.assignees).join(", ") || "—";
+            console.log(`| ${statusT(r)} | ${fcIndT(r)} | ${planLink(r)} | ${readyT(r.readiness)} | ${fmtD(r.planDate, year)} | ${fc} | ${who} | ${st} | ${dynT(r.dynamics, year)} |`);
         }
-        if (!v.rows.length) console.log("| no tasks for the period | | | | | | | |");
+        if (!v.rows.length) console.log("| no tasks for the period | | | | | | | | |");
     };
     const run = async () => bothPlaces(print);
     if (!flags.json) await run();

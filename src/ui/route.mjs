@@ -127,12 +127,14 @@ export function areaParam(v) {
     if (v == null || v === "") return null;
     return areaOk(v) ? v.trim() : { error: ["invalid", `area is an area name on one line, up to ${AREA_MAX} characters`] };
 }
-// the task report page state (?from=&to=&area=) → the /api/task-report query: only well-formed values go to the server (both dates, from ≤ to,
-// an area name); a malformed value is dropped as for the feed filters, the server falls back to the defaults (this week, all areas)
+// the task report page state (?from=&to=&area=) → the /api/task-report query: only well-formed values go to the server (both dates, from ≤ to
+// and a period no longer than 366 days, an area name); a malformed value is dropped as for the feed filters, the server falls back to the defaults
+// (this week, all areas) — the page never gets the API refusal for a long period, the API itself still answers 422
+export const TASK_REPORT_MAX_DAYS = 366;
 export function taskReportQueryOf(query) {
     const q = new URLSearchParams();
     const from = query.get("from"), to = query.get("to");
-    if (isDate(from) && isDate(to) && from <= to) { q.set("from", from); q.set("to", to); }
+    if (isDate(from) && isDate(to) && from <= to && (+new Date(`${to}T00:00:00Z`) - +new Date(`${from}T00:00:00Z`)) / 86400000 <= TASK_REPORT_MAX_DAYS) { q.set("from", from); q.set("to", to); }
     const a = areaParam(query.get("area"));
     if (a && typeof a === "string") q.set("area", a);
     const t = q.toString();

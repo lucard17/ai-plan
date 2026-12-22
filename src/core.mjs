@@ -16,8 +16,8 @@ export { PLAN_TZ, parseDue, dueLabel };
 // address formats and shell page routes are shared with the page (ui/route.mjs, glued into it too): PLAN_NAME_RE is a plan name
 // (latin letters, digits, _ . ~ -, a draft is x~me, not starting with a dot or a hyphen, up to 64 characters, no paths); UUID_RE is an entity uid (a slug
 // of that form is forbidden, so an address cannot be mistaken for a uid); FEED_CURSOR_RE is a feed page cursor; isDate is a real calendar date
-import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf, AREA_MAX, areaOk } from "./ui/route.mjs";
-export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, AREA_MAX };
+import { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, feedQueryOf, questionsQueryOf, pilotsQueryOf, AREA_MAX, areaOk, TASK_REPORT_MAX_DAYS } from "./ui/route.mjs";
+export { PLAN_NAME_RE, UUID_RE, FEED_CURSOR_RE, SHARE_TOKEN_RE, isDate, AREA_MAX, TASK_REPORT_MAX_DAYS };
 
 const here = dirname(fileURLToPath(import.meta.url));
 // tool version: the shared service image (Dockerfile) is tagged :<major> and :<version>-<sha> by CI
@@ -4018,10 +4018,9 @@ function allView0(s, ctx, { logSuffix = "", plans = null, area = null } = {}) {
 function doneView0(s, ctx, { since = defaultSince(), plan, logSuffix = "" } = {}) {
     return { kind: "done", title: "Done", today: todayTz(), since, rows: doneRows(s, ctx, since, plan, logSuffix), mrUrl: MR_URL };
 }
-// ── task report: per plan of an area over a period — readiness, plan, forecast, indicator, assignees, dynamics ──
+// ── task report: per plan of an area over a period — readiness, plan, forecast, status, forecast indicator, assignees, dynamics ──
 // The snapshot day asOf = min(to, today); only events, questions and closes dated asOf or earlier count; "was" is the state at from − 1.
 // Working days are the core calendar (Mon–Fri minus days off; a task with one assignee also uses that person's own days off).
-export const TASK_REPORT_MAX_DAYS = 366;
 const TR_ACTIVE_EV = new Set(["start", "mr", "deployed", "done", "accept", "wait"]);
 const TR_BLOCK_SEQ = new Set(["wait", "start", "deployed", "done", "review"]);
 const TR_RANK = { red: 0, yellow: 1, grey: 2, green: 3 };
@@ -4045,6 +4044,7 @@ function taskReportRow(s, name, { from, asOf }) {
     const items = p.items.filter((i) => !gone.has(i.key));
     const keySet = new Set(items.map((i) => i.key));
     const WHOS = [...new Set(items.map((i) => i.who).filter(Boolean))];
+    const ppl = pplByKey(s.db), assigneeNames = WHOS.map((k) => ppl.get(k)?.name || k);
     const whoC = WHOS.length === 1 ? WHOS[0] : null;
     const workBetween = (a, b) => C.workBetween(d(a), d(b), whoC);
     const parkedPlan = !!parksOf(s, name).plan;
@@ -4115,28 +4115,36 @@ function taskReportRow(s, name, { from, asOf }) {
     }
     const blockerKeys = [...keySet].filter((k) => stAt.get(k)?.status !== "done" && (qBlock.has(k) || waitBlock.has(k)));
     const overdueStages = [...keySet].filter((k) => stAt.get(k)?.status !== "done" && (() => { const b = baseEndOf(k); return !!b && b < asOf; })());
-    const blocker = blockerKeys.length > 0, overdueStage = overdueStages.length > 0;
+    const blocker = blockerKeys.length > 0;
     const workEvent = new Set();
     for (const e of evsAt) if (TR_ACTIVE_EV.has(e.ev) && keySet.has(e.key)) workEvent.add(e.key);
     const doneNow = items.filter((i) => stAt.get(i.key)?.status === "done").length;
     const activeNow = items.filter((i) => stAt.get(i.key)?.status !== "done" && workEvent.has(i.key)).length;
     const waitingNow = totalN - doneNow - activeNow;
-    // indicator (order: no data → ⚪; closed → 🔴/🟢/🟡; open → 🔴; otherwise 🟢/🟡) with the reasons for the attention line
-    let indicator = "grey";
-    const reasons = [];
-    if (totalN === 0 || parkedPlan || !planDate || nowS.forecast.kind === "none") indicator = "grey";
-    else if (nowS.closed) {
-        if (nowS.closeDate && planDate && nowS.closeDate > planDate) { indicator = "red"; reasons.push({ code: "late", fact: nowS.closeDate, plan: planDate }); }
-        else if (nowS.forecast.buffer != null && nowS.forecast.buffer >= 2) indicator = "green";
-        else { indicator = "yellow"; reasons.push({ code: "buffer", value: nowS.forecast.buffer }); }
-    } else if ((nowS.forecast.raw && nowS.forecast.raw > planDate) || planDate < asOf) { indicator = "red"; reasons.push({ code: "overdue" }); }
-    else if (nowS.forecast.buffer != null && nowS.forecast.buffer >= 2 && !blocker && !overdueStage) indicator = "green";
-    else {
-        indicator = "yellow";
-        if (nowS.forecast.buffer == null || nowS.forecast.buffer < 2) reasons.push({ code: "buffer", value: nowS.forecast.buffer });
-        if (blocker) reasons.push({ code: "blocker", keys: blockerKeys });
-        if (overdueStage) reasons.push({ code: "overdue-stage", keys: overdueStages });
+    // two indicators, in working days: status of a closed task (fact against the plan) and forecast indicator of an open task (F against the plan);
+    // the cell of the other state is empty (null); no data → ⚪ (a closed task without a plan date, an open one without a forecast);
+    // a blocker only marks the stages column, and a buffer ≥ 2 or an overdue stage does not change the colour (overdue stages stay in the row data)
+    let status = null, statusLag = null;
+    if (nowS.closed) {
+        if (!planDate || !nowS.closeDate) status = "grey";
+        else {
+            statusLag = nowS.closeDate > planDate ? workBetween(iso(new Date(+d(planDate) + DAY)), nowS.closeDate) : 0;
+            status = statusLag === 0 ? "green" : statusLag === 1 ? "yellow" : "red";
+        }
     }
+    let forecastIndicator = null, forecastLag = null;
+    if (!nowS.closed) {
+        if (totalN === 0 || parkedPlan || !planDate || nowS.forecast.kind !== "date") forecastIndicator = "grey";
+        else {
+            forecastLag = nowS.forecast.raw > planDate ? workBetween(iso(new Date(+d(planDate) + DAY)), nowS.forecast.raw) : 0;
+            forecastIndicator = forecastLag === 0 ? "green" : forecastLag === 1 ? "yellow" : "red";
+        }
+    }
+    const indicator = nowS.closed ? status : forecastIndicator;
+    const reasons = [];
+    if (statusLag > 0) reasons.push({ code: "late", lag: statusLag, fact: nowS.closeDate, plan: planDate });
+    if (forecastLag > 0) reasons.push({ code: "forecast-lag", lag: forecastLag, forecast: nowS.forecast.raw, plan: planDate });
+    if (blocker) reasons.push({ code: "blocker", keys: blockerKeys });
     // dynamics over the period
     const droppedKeys = [...new Set(evs.filter((e) => e.ev === "drop" && atOf(e) <= asOf && atOf(e) >= from).map((e) => e.key))]
         .sort((a, b) => p.items.findIndex((i) => i.key === a) - p.items.findIndex((i) => i.key === b));
@@ -4166,10 +4174,10 @@ function taskReportRow(s, name, { from, asOf }) {
     const dynamics = { changed, readyChanged, wasPercent: wasPct, nowPercent: nowPct, wasDurPercent: wasDur, nowDurPercent: nowDur,
         closedKeys, droppedKeys, forecastChanged, forecastWas, forecastNow, blockers: { arose: aroseList, lifted: liftedList } };
     const daysToPlan = !nowS.closed && planDate && planDate >= asOf ? workBetween(iso(new Date(+d(asOf) + DAY)), planDate) : null;
-    return { plan: name, title: p.title, area: prow.area ?? null, indicator, reasons, readiness: nowS.ready, readinessWas: wasS.ready,
+    return { plan: name, title: p.title, area: prow.area ?? null, indicator, status, statusLag, forecastIndicator, forecastLag, blocker, reasons, readiness: nowS.ready, readinessWas: wasS.ready,
         planDate, forecast: nowS.forecast.date, forecastKind: nowS.forecast.kind, forecastRaw: nowS.forecast.raw, forecastWas, forecastWasKind: wasS.forecast.kind,
         buffer: nowS.forecast.buffer, closed: nowS.closed, closeDate: nowS.closeDate, empty: totalN === 0,
-        assignees: WHOS, stages: { done: doneNow, active: activeNow, waiting: waitingNow }, blockers: blockerKeys, overdueStages,
+        assignees: WHOS, assigneeNames, stages: { done: doneNow, active: activeNow, waiting: waitingNow }, blockers: blockerKeys, overdueStages,
         dynamics, daysToPlan, ...(parkedPlan ? { parked: true } : {}) };
 }
 function trRowCmp(a, b) {
@@ -4207,12 +4215,25 @@ function taskReportView0(s, ctx, { from, to, area } = {}) {
     warmReads(s, names);
     const rows = names.map((n) => taskReportRow(s, n, { from: f, asOf })).sort(trRowCmp);
     const counts = { red: 0, yellow: 0, green: 0, grey: 0 };
-    for (const r of rows) counts[r.indicator]++;
-    const attention = rows.filter((r) => r.indicator === "red" || r.indicator === "yellow").map((r) => ({ plan: r.plan, title: r.title, indicator: r.indicator, reasons: r.reasons }));
+    const done = { total: 0, onTime: 0, plus1: 0, later: 0, grey: 0 };
+    const open = { total: 0, toPlan: 0, upTo1: 0, over1: 0, grey: 0 };
+    for (const r of rows) {
+        counts[r.indicator]++;
+        if (r.closed) {
+            done.total++;
+            if (r.status === "green") done.onTime++; else if (r.status === "yellow") done.plus1++; else if (r.status === "red") done.later++; else done.grey++;
+        } else {
+            open.total++;
+            if (r.forecastIndicator === "green") open.toPlan++; else if (r.forecastIndicator === "yellow") open.upTo1++; else if (r.forecastIndicator === "red") open.over1++; else open.grey++;
+        }
+    }
+    const noForecast = done.grey + open.grey;
+    const attention = rows.filter((r) => r.reasons.length > 0)
+        .map((r) => ({ plan: r.plan, title: r.title, indicator: r.indicator, status: r.status, forecastIndicator: r.forecastIndicator, reasons: r.reasons }));
     const nearest = rows.filter((r) => !r.closed && r.daysToPlan != null && r.daysToPlan >= 0 && r.daysToPlan <= 7)
         .sort((a, b) => a.planDate.localeCompare(b.planDate) || a.plan.localeCompare(b.plan))
         .map((r) => ({ plan: r.plan, title: r.title, planDate: r.planDate, days: r.daysToPlan, indicator: r.indicator }));
-    return { kind: "task-report", title: "Task report", today, from: f, to: t, asOf, area: ar, areas, summary: { total: rows.length, ...counts, attention, nearest }, rows };
+    return { kind: "task-report", title: "Task report", today, from: f, to: t, asOf, area: ar, areas, summary: { total: rows.length, ...counts, done, open, noForecast, attention, nearest }, rows };
 }
 export function taskReportView(s, ctx, o = {}) { return readScope(s, () => taskReportView0(s, ctx, o)); }
 // ── day and week report: done, what moved, unplanned, hitches, time, waits for the plan owner ──
