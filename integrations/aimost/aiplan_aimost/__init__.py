@@ -4,6 +4,9 @@
   connection (aiplan's environment comes from the connection: PLAN_URL, PLAN_TOKEN, PLAN_DB, PLAN_BIN); aiplan's refusal is
   raised as ``SinkRefused`` and the bridge posts "⚠️ plan refused: …" in the thread.
 - New questions: ``aimost post --ask <spec>.json --sink plan --ref <plan>/Q-<n>``.
+- Peer turns (a session answering somebody else in the chat): the bridge lets ``aiplan`` (and the ``plan`` wrapper)
+  run only read commands — ``reg.read_rule("aiplan", read_rule)`` and ``reg.read_rule("plan", read_rule)``; the allowed
+  commands and the refused ones are in ``read_rule.py``.
 - Questions posted before the sink existed (id ``<plan>/Q-<n>`` as the question key) are taken by ``claims``.
 - "Waiting for you": aiplan's open questions to the owner, ``aiplan questions --open --mine --json``, at most every
   PLAN_WAITING_S seconds (300).
@@ -25,6 +28,8 @@ import os
 import re
 import subprocess
 import time
+
+from .read_rule import read_rule
 
 NAME = "plan"
 VERSION = "0.2.0"
@@ -129,3 +134,5 @@ SINK = Sink()
 
 def register(reg) -> None:
     reg.answer_sink("plan", SINK)
+    reg.read_rule("aiplan", read_rule)
+    reg.read_rule("plan", read_rule)
