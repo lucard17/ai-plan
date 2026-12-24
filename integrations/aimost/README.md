@@ -12,6 +12,10 @@ pip install ./integrations/aimost          # next to ai-most, in the same enviro
 #   PLAN_BIN=/path/to/aiplan   (default: aiplan on PATH)
 ```
 
+Peer turns (a session answering somebody else in the chat): the plugin registers a read rule for `aiplan` (and the
+`plan` wrapper): lists, views, reports, searches, a card or board view, a calendar or log list pass; writes and unknown
+commands are refused by the bridge.
+
 Tests: `python3 -m unittest discover -s tests -t .` (no aiplan, no ai-most needed).
 
 With aiplan behind its Mattermost plugin, set `PLAN_PLUGIN=ai-plan` in the bridge's environment (or the connection): the
