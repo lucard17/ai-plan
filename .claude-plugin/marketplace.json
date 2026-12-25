@@ -1,0 +1,16 @@
+{
+  "name": "ai-plan",
+  "owner": {
+    "name": "lucard17"
+  },
+  "metadata": {
+    "description": "The aiplan work tracker as a Claude Code plugin."
+  },
+  "plugins": [
+    {
+      "name": "ai-plan",
+      "source": "./",
+      "description": "/ai-plan — keep the aiplan record of the session's work current: stage, start, log, done with effect."
+    }
+  ]
+}

@@ -44,6 +44,13 @@ bin/aiplan serve            # http://127.0.0.1:7400
 [deploy/compose.yml](deploy/compose.yml), and for the Mattermost setup step by step, see
 [docs/install-mattermost.md](docs/install-mattermost.md).
 
+## Claude Code plugin
+
+The repository is also a Claude Code plugin with the `/ai-plan` skill: a session brings the plan in line with its
+current work (finds or creates the stage, starts it, logs progress, closes it with its effect, or says the plan is up
+to date). Install: `/plugin marketplace add lucard17/ai-plan`, then `/plugin install ai-plan@ai-plan`. The skill is
+[skills/ai-plan/SKILL.md](skills/ai-plan/SKILL.md).
+
 ## Docs
 
 | Doc | What |

@@ -1,0 +1,10 @@
+{
+  "name": "ai-plan",
+  "version": "0.1.0",
+  "description": "Claude Code skills for the aiplan work tracker: /ai-plan brings the plan in line with the session's current work — finds or creates its stage, starts it, logs progress, closes it with its effect, or says the plan is up to date.",
+  "author": {"name": "lucard17"},
+  "homepage": "https://github.com/lucard17/ai-plan",
+  "repository": "https://github.com/lucard17/ai-plan",
+  "license": "MIT",
+  "keywords": ["plan", "tracker", "gantt", "agents", "skills"]
+}
