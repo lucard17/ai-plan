@@ -6540,7 +6540,7 @@ parent.postMessage({ type: "tool-token-request" }, location.origin);`
         : liveUrl
         ? `${opts.write ? `PLAN_WRITE = (path, body) => planPost(path, { "x-plan-write": ${jsonForScript(String(opts.write))} }, body);
 ` : ""}PLAN_READ = (plan) => planGet("/api/p/" + encodeURIComponent(plan)); PLAN_GET = (path) => planGet(path);
-live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-cache" }); return r.ok ? r.text() : null; } });`
+live(document.getElementById("g"), { first: ${jsonForScript(v)}, fetchText: async () => { const r = await fetch(${jsonForScript(liveUrl)}, { cache: "no-cache" }); return r.ok ? r.text() : { failed: r.status }; } });`
         : `renderGantt(document.getElementById("g"), ${jsonForScript(v)});`;
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 ${standalone ? `<meta http-equiv="Content-Security-Policy" content="${cspOf(nonce, { meta: true })}">\n` : ""}<title>${escapeHtml(v.title)}</title><style>:root{color-scheme:dark} html,body{margin:0;height:100%;overflow:hidden;background:#0b1220}</style></head>

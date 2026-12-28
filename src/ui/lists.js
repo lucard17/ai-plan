@@ -43,7 +43,7 @@ const LISTS_CSS = `
 .pg .me h4{color:var(--soft);font-size:13px;margin:12px 0 4px;font-weight:600} .pg .me h4 small{color:var(--muted);font-weight:400} .pg .me .sub .tb{margin-left:6px}
 .pg .qc{border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;background:var(--panel);padding:10px 14px;margin:0 0 10px;scroll-margin-top:8px}
 .pg .qc.answered{border-left-color:#22c55e} .pg .qc.dropped{border-left-color:var(--dim)}
-.pg .qc:target{box-shadow:0 0 0 2px #60a5fa}
+.pg .qc:target,.pg .qc.tgt{box-shadow:0 0 0 3px #60a5fa;border-color:#60a5fa}
 .pg .qc .qh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;color:var(--muted);font-size:12.5px}
 .pg .qc .qh a{color:color-mix(in oklab, #93c5fd 70%, var(--text));text-decoration:none} .pg .qc .qh .age{color:var(--warn);font-weight:600} .pg .qc .qh .to{color:var(--text)}
 .pg .qc .qt{margin:8px 0;color:var(--text)} .pg .qc .qt.md{line-height:1.45}
@@ -55,6 +55,7 @@ const LISTS_CSS = `
 .pg .qc textarea,.pg .qc input,.pg .qc select{background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px;font:inherit;font-size:12.5px;padding:4px 8px}
 .pg .qc textarea{width:100%;min-height:44px;box-sizing:border-box;resize:vertical} .pg .qc input{flex:1 1 180px;min-width:120px}
 .pg .qc .err{color:color-mix(in oklab, #fca5a5 70%, var(--text));font-size:12.5px;margin-top:6px}
+.pg .qc .qok{margin:8px 0 2px;padding:6px 10px;border-radius:6px;border:1px solid #22c55e66;background:#22c55e14;color:color-mix(in oklab, #86efac 70%, var(--text))} .pg .qc .qok b{font-weight:600} .pg .qc .qok .qm{margin:0}
 .pg .qc button[disabled]{opacity:.5;cursor:default}
 .pg .qc details.qmore{margin-top:6px;color:var(--muted);font-size:12.5px} .pg .qc details.qmore summary{cursor:pointer;user-select:none}
 .pg .qtabs{display:flex;gap:6px;margin:0 0 10px} .pg .qtabs .qtab{text-decoration:none;padding:4px 12px} .pg .qtabs .qtab.on{background:var(--line2)}
@@ -370,6 +371,11 @@ export function renderFeed(container, view, state = {}) {
 // poll (state.qd); the card just worked with stays on its tab until navigation (state.qkeep). Filters — in the address
 // (?plan=&mine=&to=&who=&state=) and applied on the server, as in "Feed"; the tab — only in the page address (the server returns all states)
 const qAnchor = (r) => `q-${r.plan}-${r.n}`;
+// the question id of a link to it in the address (#q-<plan>-<n>, decoded); null — the address has no such link (or the build file)
+const qHashId = () => {
+    if (typeof location === "undefined" || !location.hash.startsWith("#q-")) return null;
+    try { return decodeURIComponent(location.hash.slice(1)); } catch { return location.hash.slice(1); }
+};
 const qTabOf = (r) => (r.state === "open" ? "open" : "done");
 function qHref(view, patch = {}, tab = null) {
     const f = { ...view.filter, ...patch };
@@ -450,14 +456,31 @@ const panelClick = (panel, plan, key) => (ev) => { if (ev.button || ev.metaKey |
 // card is shown (keep: one worked with stays there until navigation); rerender — the screen's redraw, panel — the stage panel or null
 function qCards(view, state, rerender, panel, tab) {
     const drafts = (state.qd ??= new Map()), errs = (state.qerr ??= new Map()), busy = (state.qbusy ??= new Set()), keep = (state.qkeep ??= new Map()), edit = (state.qedit ??= new Set());
+    // writes from the page that the shown view has not confirmed yet: id → { op, body, reflects(row) }. The card shows what was recorded and does
+    // not offer the answer controls again until the fresh view shows it; then the mark is dropped and the card is drawn from the data
+    const wrote = (state.qwrote ??= new Map());
     const writer = typeof PLAN_WRITE === "function" ? PLAN_WRITE : null;
     const today = toDate(view.today), age = (at) => Math.max(0, Math.round((+today - +toDate(at)) / DAY));
     const humans = (view.people ?? []).filter((p) => p.kind !== "agent");
     const who = (r) => h("span", { title: T("who recorded · through what") }, authorLine(view, r));
     const stage = (it) => (it.removed ? h("code", { title: T("stage removed") }, it.id)
         : h("a", { href: stageHref(view, it.id.split("/")[0], encodeURIComponent(it.key)), title: it.title ?? it.id, onclick: panel ? panelClick(panel, it.id.split("/")[0], it.key) : null }, it.id));
+    // does the row show the write: the view read after the write proves to the person that it is recorded; until then the card keeps the
+    // confirmation line and has no answer controls (a second click cannot write twice)
+    const reflectsOf = (op, body, prev) => (r) => {
+        if (op === "answer") {
+            if (body.parts) return body.parts.every((a) => { const pa = r.parts?.[a.n - 1]?.answer;
+                return !!pa && JSON.stringify(pa.options ?? []) === JSON.stringify(a.options ?? []) && (a.text == null || pa.text === a.text); });
+            if (r.state === "open" || !r.answer || r.answer.uid === prev) return false;
+            return body.option != null ? r.answer.option === body.option : r.answer.text === body.text;
+        }
+        if (op === "drop") return r.state === "dropped";
+        if (op === "reopen") return r.state === "open";
+        if (op === "redirect") return body.to === "owner" ? !!r.to?.owner : r.to?.key === body.to;
+        return true;
+    };
     // write: path — the shared service REST (the same in local serve), the server's answer — an error at the card; after — the screen refreshes, the card
-    // stays on this tab (keep), the change-answer mode closes
+    // stays on this tab (keep), the change-answer mode closes; a recorded write is shown at once ("recorded: …") until the fresh view confirms it
     const act = async (r, op, body) => {
         if (busy.has(r.id)) return;
         busy.add(r.id); errs.delete(r.id); rerender();
@@ -466,8 +489,25 @@ function qCards(view, state, rerender, panel, tab) {
             for (const k of [...drafts.keys()]) if (k.startsWith(`${r.id}\n`)) drafts.delete(k);
             for (const k of [...edit]) if (k.startsWith(`${r.id}\npart:`)) edit.delete(k);
             keep.set(r.id, tab); edit.delete(r.id);
+            wrote.set(r.id, { op, body: body ?? {}, reflects: reflectsOf(op, body ?? {}, body?.prev) });
         } catch (e) { errs.set(r.id, String(e?.message ?? e)); }
         busy.delete(r.id); rerender(); state.refresh?.();
+    };
+    // what the confirmation line names: the recorded choice in the person's words (the option's label, own text, the reason, the addressee)
+    const wroteWhat = (r, w) => {
+        const b = w.body;
+        if (w.op === "answer") {
+            if (b.parts) return b.parts.flatMap((a, i) => { const p = r.parts?.[a.n - 1] ?? {};
+                return [i ? "; " : "", `${T("part ")}${a.n}: `, ...(a.options?.length ? [a.options.map((n) => `[${n}] `).join(""),
+                    ...a.options.flatMap((n, j) => [j ? ", " : "", mdInline(p.options?.[n - 1]?.label ?? "", view)])] : []),
+                    ...(a.text ? [...(a.options?.length ? [" · "] : []), mdInline(a.text, view)] : [])]; });
+            if (b.option != null) return [T("option "), String(b.option), " — ", mdInline(r.options?.[b.option - 1] ?? "", view)];
+            return [mdInline(b.text ?? "", view)];
+        }
+        if (w.op === "drop") return [mdInline(b.why ?? "", view)];
+        if (w.op === "redirect") return [`→ ${b.to === "owner" ? T("plan owner") : personLabel(humans.find((p) => p.key === b.to) ?? { key: b.to })}`];
+        if (w.op === "reopen") return [mdInline(b.why ?? "", view)];
+        return [];
     };
     const field = (r, k, tag, attrs = {}) => {
         const n = h(tag, { ...attrs, "data-keep": `q:${r.id}:${k}`, "data-q": `${r.id}:${k}` });
@@ -485,17 +525,21 @@ function qCards(view, state, rerender, panel, tab) {
     const pastLine = (x) => h("div", { class: "qm qp" }, ...(x.kind === "answer" ? [h("b", {}, `${T("previous answer (")}${fmtS(x.at)}${x.option ? `${T(" · option ")}${x.option}` : ""}): `), mdInline(x.text ?? "", view)]
         : [h("b", {}, `${x.kind === "drop" ? T("was dropped") : T("reopened")} (${fmtS(x.at)})${x.why ? ": " : ""}`), ...(x.why ? [mdInline(x.why, view)] : [])]), " · ", who(x));
     const card = (r) => {
-        const st = r.state, wait = st === "open" ? age(r.at) : null, can = writer ? r.can ?? {} : {}, dis = busy.has(r.id) ? "" : null;
+        // the card is drawn from the data: a write recorded from this page is confirmed by the fresh view — the row shows it (the mark is dropped);
+        // until then the mark stays: the confirmation line is shown and the answer controls are off
+        let w = wrote.get(r.id) ?? null;
+        if (w && w.reflects(r)) { wrote.delete(r.id); w = null; }
+        const pend = !!w, st = r.state, wait = st === "open" ? age(r.at) : null, can = writer ? r.can ?? {} : {}, dis = busy.has(r.id) || pend ? "" : null;
         const one = r.total === 1 ? r.parts?.[0] : null;
         // The old single-part view does not change. Parts with new properties and multi-part questions — with a shared context and part blocks.
         const detailed = r.total > 1 || !!(one && (one.title || one.text !== r.text || one.multi || one.rec?.options?.length || one.options?.some((o) => o.description)));
         // can answer: an open one — at once, an answered one — in "change answer" mode; prev — the last answer record, also for a partial one
-        const answering = can.answer && (st === "open" || edit.has(r.id)), prev = r.answer?.uid ?? "none";
+        const answering = can.answer && (st === "open" || edit.has(r.id)) && !pend, prev = r.answer?.uid ?? "none";
         const pkey = (p) => `${r.id}\npart:${p.n}`;
         const forms = [];
         let send = null;
         const filled = (f) => f.inputs.some((x) => x.checked) || !!f.ta.value.trim();
-        const refreshSend = () => { if (send) send.disabled = busy.has(r.id) || !forms.some(filled); };
+        const refreshSend = () => { if (send) send.disabled = busy.has(r.id) || pend || !forms.some(filled); };
         const partAnswer = (p) => {
             const a = p.answer;
             if (!a) return null;
@@ -505,7 +549,10 @@ function qCards(view, state, rerender, panel, tab) {
                 own ? h("span", {}, opts.length ? " · " : "", mdInline(a.text, view)) : null,
                 h("div", { class: "qm" }, who(a.author)));
         };
-        const el = h("article", { class: `qc ${st}`, id: qAnchor(r), "data-q": r.id },
+        // a link to a question (#q-<plan>-<n>): the card is marked .tgt — the :target pseudo-class does not apply to a card drawn after the page
+        // loaded (in the shell the view arrives after the token), so the focus is ours
+        const tgt = qHashId() === qAnchor(r);
+        const el = h("article", { class: `qc ${st}${tgt ? " tgt" : ""}`, id: qAnchor(r), "data-q": r.id, tabindex: tgt ? "-1" : null },
             // the question text first (the card's title), the id row — Q-n with the copy button, the plan, the age, the asker — on the line below it
             mdNode(r.text, view),
             h("div", { class: "qh" }, h("code", {}, r.id), copyBtn("⧉", r.id), h("a", { href: `${B(view)}/p/${encodeURIComponent(r.plan)}`, title: r.planTitle }, r.planTitle),
@@ -519,7 +566,7 @@ function qCards(view, state, rerender, panel, tab) {
                 const sect = h("section", { class: "qpart", "data-part": String(p.n) },
                     h("div", { class: "qh" }, h("b", {}, `${p.n}. `, p.title ? mdInline(p.title, view) : null)));
                 const text = mdNode(p.text, view); text.classList.add("qpt"); sect.append(text);
-                const changing = edit.has(pkey(p)), editable = can.answer && ((st === "open" && !p.answer) || changing);
+                const changing = edit.has(pkey(p)), editable = can.answer && !pend && ((st === "open" && !p.answer) || changing);
                 const rec = new Set(p.rec?.options ?? []), inputs = [];
                 if (p.options?.length) {
                     const selected = drafts.get(`${r.id}\np${p.n}options`) ?? [];
@@ -604,6 +651,9 @@ function qCards(view, state, rerender, panel, tab) {
                 if (!why.value.trim()) { errs.set(r.id, T("reopen: a reason is needed")); rerender(); return; } act(r, "reopen", { why: why.value.trim() }); } }, T("Reopen"))));
             el.append(det);
         }
+        // a write recorded from this page, not yet confirmed by the fresh view: what was recorded, said at the card (the answer controls are off
+        // until the data shows it — see act()); the fresh view brings the recorded answer itself
+        if (w) el.append(h("div", { class: "qok", role: "status" }, h("b", {}, T("recorded: ")), ...wroteWhat(r, w), " ", h("span", { class: "qm" }, `· ${T("refreshing the list")}`)));
         if (errs.has(r.id)) el.append(h("div", { class: "err", role: "alert" }, errs.get(r.id)));
         return el;
     };
@@ -653,10 +703,40 @@ export function renderQuestions(container, view, state = {}) {
         box.append(...mine.map(card));
         if (!mine.length) box.append(h("div", { class: "sub" }, on ? T("no answered or dropped questions match the filter") : T("no answered or dropped questions")));
     }
+    // a link to a question that is not in this list (another filter, a removed one, a plan not visible): said, not silently ignored
+    if (qHashId() && !box.querySelector(".qc.tgt")) box.prepend(h("div", { class: "sub qmiss" }, `${T("question ")}${qHashId()}${T(" is not in this list")}${on ? " · " : ""}`,
+        on ? h("a", { href: `${qHref(view, { plan: null, who: null, to: null, mine: null }, tab)}#${encodeURIComponent(qHashId())}` }, T("show it")) : null));
     work.append(box);
     mount(container, root, state);
-    // navigation by a link to a question (#q-<plan>-<n>): scroll to it after the first render
-    if (!state.qScrolled && typeof location !== "undefined" && location.hash.startsWith("#q-")) { state.qScrolled = true; let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {} document.getElementById(id)?.scrollIntoView(); }
+    // a link to a question (#q-<plan>-<n>): the card is marked .tgt, brought into view and focused on the first draw and on a step to another
+    // question (the # of the address changes: popstate in the shell, hashchange in a page); :target does not apply to a card drawn after loading
+    const focusHash = () => {
+        const id = qHashId();
+        for (const x of container.querySelectorAll(".qc.tgt")) { x.classList.remove("tgt"); if (x.getAttribute("tabindex") === "-1") x.removeAttribute("tabindex"); }
+        const el = id ? [...container.querySelectorAll(".qc")].find((x) => x.id === id) : null;
+        if (!el) return false;
+        el.classList.add("tgt");
+        if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+        try { el.focus({ preventScroll: true }); } catch { /* old engines */ }
+        el.scrollIntoView({ block: "start" });
+        return true;
+    };
+    if (!state.qScrolled && qHashId()) { state.qScrolled = true; focusHash(); }
+    state.onQHash = () => {
+        const id = qHashId();
+        if (!id) { for (const x of container.querySelectorAll(".qc.tgt")) { x.classList.remove("tgt"); if (x.getAttribute("tabindex") === "-1") x.removeAttribute("tabindex"); } return; }
+        const r = rows.find((x) => qAnchor(x) === id);
+        if (!r) { rerender(); return; } // a question that is not in the list: the line about it
+        const missing = !!container.querySelector(".qmiss");
+        if (!shown(r) && state.qtab !== qTabOf(r)) { state.qtab = qTabOf(r); rerender(); } // the question on the other tab: its tab first, then the focus
+        else if (missing) rerender(); // the line about a missing question is no longer true
+        focusHash();
+    };
+    if (!state.qHashHooked && typeof addEventListener !== "undefined") {
+        state.qHashHooked = true;
+        addEventListener("popstate", () => state.onQHash?.());
+        addEventListener("hashchange", () => state.onQHash?.());
+    }
 }
 
 // "Pilots": two tabs — "Open" (?state=open, default; by the nearest check, without one — at the end) and "Closed" (?state=closed; newest

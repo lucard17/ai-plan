@@ -815,13 +815,14 @@ function sideRefresh() {
 }
 // view polling: fetchText() → JSON text, null (nothing to show) or { failed: HTTP code } (the view was not given: no plan, no access, a failure);
 // a refusal on a screen where the view is not drawn yet (the first answer, a soft navigation) — a placeholder instead of the previous view: the address is already new, and a write
-// from another screen would go to the wrong place; on a drawn one — like a network error, until the next poll. The same text — we do nothing; while the person has
-// text selected — we do not touch the screen until the next poll. A network error is swallowed (the next poll), a drawing error is not.
+// from another screen would go to the wrong place; on a drawn one — the screen keeps the last view and a note says that it could not be refreshed (the read
+// repeats in a short while, not at the next period). The same text — we do nothing; while the person has text selected — we do not touch the screen until
+// the next poll. A failing read is never silent on a drawn page, a drawing error is not swallowed.
 // Period — 10 s, ?poll=<ms> in the page address (at least 300) — for the regression.
 // poll.reset() — a soft navigation (ui/shell.js): fetchText already looks at the new view; the screen's state — from scratch, an answer of the previous view
 // that arrives later is dropped, the new one is drawn at once (the selection does not wait); until the answer the screen shows the previous view, not emptiness
 // state keys that survive a view change: handlers on window are set once and take state by reference
-const STATE_HOOKS = ["popHooked", "historyHooked", "hooked", "visHooked"];
+const STATE_HOOKS = ["popHooked", "historyHooked", "hooked", "visHooked", "qHashHooked"];
 function live(container, { first, fetchText, base }) {
     const state = {};
     let last = first ? JSON.stringify(first) : "";
@@ -831,38 +832,74 @@ function live(container, { first, fetchText, base }) {
     const every = Math.max(300, Number(new URLSearchParams(location.search).get("poll")) || 10000);
     // a slow answer does not stack polls on each other: while one is going, the next is skipped; epoch — the view number
     let busy = -1, epoch = 0;
+    // a write from the page (state.refresh): gap grows; an answer to a read asked before the write is older than the write and is dropped, the read runs
+    // again; again — a refresh came while a read was in flight: it runs as soon as that read ends, not at the next period; retry — a failed read repeats shortly
+    let gap = 0, again = false, retry = 0, retryIn = 0;
+    // the note of a failed read on a drawn page: the screen keeps the last view, the person is told it is not fresh
+    let note = null;
+    const showNote = (status) => {
+        if (typeof document === "undefined") return;
+        if (!note) {
+            note = document.createElement("div"); note.className = "rdnote"; note.setAttribute("role", "status");
+            note.style.cssText = "position:fixed;right:12px;bottom:12px;z-index:1000;max-width:420px;padding:8px 12px;border-radius:8px;background:#92400e;color:#fff;font:13px system-ui,sans-serif;box-shadow:0 2px 10px #0008";
+            document.body.append(note);
+        }
+        note.textContent = `${T("could not refresh the page")}${status ? ` (HTTP ${status})` : ""}${T(" — the data may be out of date; retrying…")}`;
+    };
+    const hideNote = () => { note?.remove(); note = null; };
     // the cross-plan parts: revalidated on the cadence (every sixth poll) and at once when the view's load set differs from the loaded one
     const sideTick = () => sideRefresh().then((changed) => { if (changed && shown) drawView(container, withSide(shown), state); });
     // a served page's boot copy of the load is for the default canvas: a set or an area on the first view needs its own load at once
     if (shown && SIDE.loadKey !== sideLoadKey(shown)) sideTick();
     const poll = async (force = false) => {
-        const my = epoch;
-        if (busy === my) return;
-        let t;
-        busy = my;
-        try {
-            // the shell has no boot copy: the first view waits for the people directory (the names are from it)
-            if (!SIDE.people && !SIDE.busy) await sideRefresh();
-            t = await fetchText();
-        } catch { return; } finally { if (busy === my) busy = -1; }
-        if (my !== epoch || t == null) return;
-        SIDE.polls++;
-        if (SIDE.polls % 6 === 0 || SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
-        if (t === last) return;
-        if (typeof t === "object") { if (!state.drawn) container.replaceChildren(h("div", { class: "miss", style: "padding:24px;color:var(--muted);font:14px system-ui,sans-serif" }, `${T("The page did not open: no such page or no access (HTTP ")}${Number(t.failed) || "?"})`)); return; }
-        if (!force && document.getSelection()?.isCollapsed === false) return;
-        last = t;
-        draw(JSON.parse(t));
-        if (SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
+        for (;;) {
+            const my = epoch;
+            if (busy === my) { if (force) again = true; return; }
+            const g0 = gap; // a write made after this read starts makes its answer stale
+            let t;
+            busy = my;
+            try {
+                // the shell has no boot copy: the first view waits for the people directory (the names are from it)
+                if (!SIDE.people && !SIDE.busy) await sideRefresh();
+                t = await fetchText();
+            } catch { t = null; } finally { if (busy === my) busy = -1; }
+            if (my !== epoch) return; // the view changed (soft navigation): the answer belongs to the previous one
+            if (t == null || typeof t === "object") {
+                const status = t != null && typeof t === "object" ? Number(t.failed) || 0 : 0; // fetchText: null — no token/network, { failed } — the HTTP code
+                if (!state.drawn) {
+                    if (t != null) container.replaceChildren(h("div", { class: "miss", style: "padding:24px;color:var(--muted);font:14px system-ui,sans-serif" }, `${T("The page did not open: no such page or no access (HTTP ")}${status || "?"})`));
+                } else {
+                    showNote(status);
+                    if (!retry) { retryIn = retryIn ? Math.min(retryIn * 2, 10000) : 1500; retry = setTimeout(() => { retry = 0; poll(); }, retryIn); }
+                }
+            } else if (g0 !== gap) {
+                again = true; // a write came while this read was in flight: the answer is older than the write — read again
+            } else {
+                SIDE.polls++;
+                if (SIDE.polls % 6 === 0 || SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
+                hideNote(); retryIn = 0;
+                if (retry) { clearTimeout(retry); retry = 0; }
+                if (t !== last && (force || document.getSelection()?.isCollapsed !== false)) {
+                    last = t;
+                    draw(JSON.parse(t));
+                    if (SIDE.loadKey !== sideLoadKey(SIDE_VIEW)) sideTick();
+                }
+            }
+            if (!again) return;
+            again = false; force = true;
+        }
     };
     // a hidden tab (another tab in front, a minimized window) does not poll; when it is shown again it polls at once (and the cross-plan parts)
     setInterval(() => { if (!document.hidden) poll(); }, every);
     if (!state.visHooked) { state.visHooked = true; document.addEventListener("visibilitychange", () => { if (!document.hidden) { sideTick(); poll(); } }); }
-    // after a write from the page (an answer to a question) the screen refreshes at once, without waiting for the poll — view and cross-plan parts
-    const refresh = () => { sideTick(); return poll(); };
+    // after a write from the page (an answer to a question) the screen refreshes at once, without waiting for the poll — view and cross-plan parts;
+    // a read already in flight when the write happened is dropped when it answers, and the fresh read follows it at once
+    const refresh = () => { gap++; if (retry) { clearTimeout(retry); retry = 0; } sideTick(); return poll(true); };
     state.refresh = refresh;
     poll.reset = () => {
-        epoch++; last = "";
+        epoch++; last = ""; again = false; retryIn = 0;
+        if (retry) { clearTimeout(retry); retry = 0; }
+        hideNote();
         for (const k of Object.keys(state)) if (!STATE_HOOKS.includes(k)) delete state[k];
         state.refresh = refresh;
         return poll(true);

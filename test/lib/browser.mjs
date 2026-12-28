@@ -193,6 +193,16 @@
 //                                                                tab; "change answer" with own text (harmful markup did not run, the previous one is
 //                                                                visible) and "reopen" from the window; dropped=<id> is a dropped one on ?state=done: only
 //                                                                "reopen", reopening from the window
+//   node browser.mjs <base> qfocus <path#q-id> <another id> [<answered id>] [<absent id>]   a link to a question: the card is marked .tgt
+//                                                                (not :target), focused and in view; a step to another question moves the focus; a link to
+//                                                                an answered one opens the "Answered and dropped" tab; a link to a question
+//                                                                not in the list gets a line saying so
+//   node browser.mjs <base> qanswer <path> <id> <another id> <old body file>   an answer from the page: "recorded: …" at once and no answer
+//                                                                controls while the view is stale; with the GET /api/questions failing (503, by CDP Fetch)
+//                                                                the confirmation stays, the note names the failure, the read repeats and the fresh
+//                                                                view shows the answer — one POST; a poll in flight that answers with the old
+//                                                                list body (the file) is dropped and the fresh read follows at once (the page's
+//                                                                poll period is long, so a pass cannot come from the next period)
 //   node browser.mjs <base> me <path> anon | <id to me> <my id to another> <plan/key of my stage> [shell]   "For me" (ui/me.js), the first page:
 //                                                                anon — a note and the link to Hanging; otherwise the question card with option buttons,
 //                                                                my question without an answer, my stage under "In progress", harmful markup is text;
@@ -1579,6 +1589,91 @@ try {
         }
         if (errors.length) bad(`questions${shell ? " (shell)" : ""}: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
         else ok(`questions${shell ? " (shell)" : ""}: no page errors and no CSP violations`);
+    } else if (mode === "qfocus") {
+        // a link to a question (#q-<plan>-<n>): the card is marked .tgt (the :target pseudo-class does not apply to a card drawn after the page loaded),
+        // brought into view and focused on the first draw and on a step to another question; a question of the other tab opens that tab (and its card
+        // is focused); a link to a question that is not in the list is said in a line
+        const [path, alt, other, miss] = args;
+        const card = (id) => `document.getElementById(${JSON.stringify(id)})`;
+        const at = (id) => evalJs(`(() => { const el = ${card(id)}; if (!el) return null; const r = el.getBoundingClientRect(), q = document.querySelector('.qs')?.getBoundingClientRect();
+            return { tgt: el.classList.contains('tgt'), focus: document.activeElement === el, shadow: getComputedStyle(el).boxShadow, top: Math.round(r.top), vtop: Math.round(q?.top ?? 0), vbottom: Math.round(q?.bottom ?? 0), tab: document.querySelector('.qtabs .qtab.on')?.dataset.tab ?? null }; })()`);
+        const good = (s) => !!s && s.tgt && s.focus && s.shadow !== "none" && s.top >= s.vtop - 1 && s.top < s.vbottom - 40;
+        const id1 = path.split("#")[1];
+        await go(path);
+        const s1 = await until(`!!${card(id1)}?.classList.contains('tgt')`, 8000).then(() => at(id1));
+        good(s1) ? ok(`qfocus: ${id1} — the card of the link is marked .tgt, focused and in view (top ${s1.top}, list ${s1.vtop}…${s1.vbottom})`) : bad(`qfocus: ${id1} — ${JSON.stringify(s1)}`);
+        const step = async (id) => {
+            await evalJs(`(() => { const a = document.createElement('a'); a.href = location.pathname + location.search + '#${id}'; document.body.append(a); a.click(); a.remove(); })()`);
+            return until(`!!${card(id)}?.classList.contains('tgt') && document.activeElement === ${card(id)}`, 5000).then(() => at(id));
+        };
+        if (alt) {
+            const s2 = await step(alt), s1b = await at(id1);
+            good(s2) && !s1b?.tgt ? ok(`qfocus: a step to ${alt} — the focus moved to it, ${id1} is no longer marked`) : bad(`qfocus: a step to ${alt} — ${JSON.stringify({ s2, before: s1b?.tgt })}`);
+        }
+        if (other) {
+            const s3 = await step(other);
+            good(s3) && s3.tab === "done" ? ok(`qfocus: a link to the answered ${other} opens the "Answered and dropped" tab and focuses its card`) : bad(`qfocus: a link to the answered ${other} — ${JSON.stringify(s3)}`);
+        }
+        if (miss) {
+            await go(`/questions?state=open#${miss}`);
+            const m = await until(`!!document.querySelector('.qmiss')`, 5000).then(() => evalJs(`document.querySelector('.qmiss')?.textContent ?? ''`));
+            m ? ok(`qfocus: a link to a question that is not in the list is said — "${m.trim()}"`) : bad(`qfocus: a link to the missing ${miss} — no line`);
+        }
+        if (errors.length) bad(`qfocus: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
+        else ok("qfocus: no page errors and no CSP violations");
+    } else if (mode === "qanswer") {
+        // an answer written from the page: recorded — the card says so at once and has no answer controls until the fresh view shows it (a second click
+        // cannot write twice); a failed read after the write keeps the confirmation and a note, the read repeats; a poll asked before the write and
+        // answered with the old list is dropped, the fresh read follows it at once, not at the next period
+        const [path, qid, qid2, oldFile] = args;
+        const card = (id) => `document.querySelector('.qc[data-q="${id}"]')`;
+        const oldBody = readFileSync(oldFile, "utf8");
+        const wire = { fail: false, hold: false, held: null, gets: 0, posts: 0 };
+        listeners.push((m) => {
+            if (m.sessionId !== sessionId || m.method !== "Fetch.requestPaused") return;
+            const { requestId, request } = m.params, u = new URL(request.url);
+            if (request.method === "POST" && /\/questions\/Q-\d+\/answer$/.test(u.pathname)) wire.posts++;
+            if (!(request.method === "GET" && /\/api\/questions$/.test(u.pathname))) { page("Fetch.continueRequest", { requestId }).catch(() => {}); return; }
+            wire.gets++;
+            if (wire.fail) { page("Fetch.fulfillRequest", { requestId, responseCode: 503, responseHeaders: [{ name: "content-type", value: "text/plain" }], body: Buffer.from("unavailable").toString("base64") }).catch(() => {}); return; }
+            if (wire.hold) { wire.hold = false; wire.held = requestId; return; }
+            page("Fetch.continueRequest", { requestId }).catch(() => {});
+        });
+        await page("Fetch.enable", { patterns: [{ urlPattern: "*api/questions*", requestStage: "Request" }, { urlPattern: "*questions/Q-*/answer", requestStage: "Request" }] });
+        const ready = async (id) => { await go(path); return until(`!!${card(id)}?.querySelector('button[data-act=option]')`, 10000); };
+        // A. the write is recorded, the fresh read fails with 503
+        (await ready(qid)) ? ok(`qanswer: ${qid} is drawn with answer buttons`) : bad(`qanswer: no card ${qid} with buttons`);
+        const opt = await evalJs(`(() => { const li = ${card(qid)}?.querySelector('ol.qo li'); if (!li) return ""; const k = li.cloneNode(true); for (const b of k.querySelectorAll('button')) b.remove(); return k.textContent.trim(); })()`);
+        wire.fail = true;
+        await evalJs(`${card(qid)}?.querySelector('button[data-act=option]')?.click()`);
+        const qok = await until(`!!${card(qid)}?.querySelector('.qok')`, 6000).then(() => evalJs(`(() => { const c = ${card(qid)}; return c && { ok: c.querySelector('.qok')?.textContent ?? '', enabled: c.querySelectorAll('button[data-act=option]:not([disabled])').length, ta: c.querySelectorAll('textarea').length,
+            note: document.querySelector('.rdnote')?.textContent ?? '' }; })()`));
+        qok?.ok && /recorded|записано/i.test(qok.ok) && opt && qok.ok.includes(opt) && !qok.enabled && !qok.ta ? ok(`qanswer: recorded at once — "${qok.ok.trim()}", no answer controls while the view is stale`) : bad(`qanswer: the confirmation after the write — ${JSON.stringify({ qok, opt })}`);
+        qok?.note && /503/.test(qok.note) ? ok(`qanswer: the failed read is said — "${qok.note}"`) : bad(`qanswer: the failed read note — ${JSON.stringify(qok?.note)}`);
+        wire.fail = false;
+        const freshA = await until(`!!${card(qid)}?.classList.contains('answered') && !${card(qid)}?.querySelector('.qok')`, 8000);
+        const afterA = await evalJs(`({ note: !!document.querySelector('.rdnote'), posts: ${wire.posts} })`);
+        freshA && !afterA.note && afterA.posts === 1 ? ok(`qanswer: after the read recovered the fresh view shows the answer, the note is gone, one POST`) : bad(`qanswer: after the read recovered — ${JSON.stringify({ freshA, afterA })}`);
+        // B. a poll in flight when the write happens answers with the old list
+        (await ready(qid2)) ? ok(`qanswer: ${qid2} is drawn with answer buttons`) : bad(`qanswer: no card ${qid2} with buttons`);
+        wire.hold = true; wire.posts = 0;
+        await evalJs("document.dispatchEvent(new Event('visibilitychange'))");
+        for (let i = 0; i < 60 && !wire.held; i++) await sleep(50);
+        if (!wire.held) bad("qanswer: the poll was not seen in flight");
+        else {
+            await evalJs(`${card(qid2)}?.querySelector('button[data-act=option]')?.click()`);
+            const conf = await until(`!!${card(qid2)}?.querySelector('.qok')`, 6000);
+            conf ? ok(`qanswer: ${qid2} — recorded while a poll was in flight`) : bad(`qanswer: ${qid2} — no confirmation while the poll is in flight`);
+            const t0 = Date.now(), gets0 = wire.gets;
+            await page("Fetch.fulfillRequest", { requestId: wire.held, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(oldBody).toString("base64") }).catch(() => {});
+            wire.held = null;
+            const freshB = await until(`!!${card(qid2)}?.classList.contains('answered') && !${card(qid2)}?.querySelector('.qok')`, 4000);
+            const took = Date.now() - t0, reads = wire.gets - gets0;
+            freshB && reads >= 1 && wire.posts === 1 ? ok(`qanswer: the old list from the poll in flight was dropped; the fresh read followed at once (${took} ms, ${reads} read)`) : bad(`qanswer: the poll in flight — ${JSON.stringify({ freshB, took, reads, posts: wire.posts })}`);
+        }
+        await page("Fetch.disable").catch(() => {});
+        if (errors.length) bad(`qanswer: page error — ${errors[0].split("\n").slice(0, 2).join(" ")}`);
+        else ok("qanswer: no page errors and no CSP violations");
     } else if (mode === "me") {
         // "For me" (ui/me.js): anon — the page without an account: a note and the link to the full Hanging; otherwise a question to me (a card with
         // option buttons), my question without an answer, my stage in progress; harmful markup in the question and the stage title is text and did not run;

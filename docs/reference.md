@@ -1221,8 +1221,9 @@ navigation:
   and rewrite the address (`replaceState`); "Feed", "Questions" and "Pilots" filter on the server: a filter change is a move to the new address.
 - **Live update** — the view is polled every 10 s (`?poll=<ms>`, at least 300 — for regression); the same answer — no redraw, selected text —
   until the next poll. A redraw does not reset the open panel, scroll and focus (`data-keep`), hover, filters and an open menu. When the view is
-  not given (missing, no access, a failure) on a screen not yet drawn — the stub "The page did not open … (HTTP N)", on a drawn one — the
-  previous stays until the next poll.
+  not given (missing, no access, a failure) on a screen not yet drawn — the stub "The page did not open … (HTTP N)"; on a drawn one — the
+  previous view stays and a note at the page says that it could not be refreshed (with the HTTP code), the read repeats shortly (1.5 s, then
+  doubling up to 10 s) until it succeeds.
 - **An author on every write**: in the stage panel's journal, in "Feed", "Done", "Questions" and "Pilots" — who wrote it and through what; an
   agent — "agent X · for Y"; "before the move" (grey) — only `via=legacy` or no `via`, a local write without an account — "base owner".
 - **"Hanging" counters:** yellow — only "waits for a decision", the rest as a neutral number with a breakdown in the tooltip; red — only
@@ -1400,7 +1401,10 @@ top, by days in the plan time zone, in pages of 50. There are no notifications.
 the tab, the page picks it, and the counters are needed for both. Model and rights — "Questions" above and [`model.md`](model.md).
 
 - **Tabs** "Open (N)" (`?state=open`, default) and "Answered and dropped (M)" (`?state=done`). A link to a question (`#q-<plan>-<n>`: "Hanging",
-  the stage panel, `<plan>/Q-<n>` in a text, `/s/<uuid>`) opens its tab even if the address has a stale one.
+  the stage panel, `<plan>/Q-<n>` in a text, `/s/<uuid>`) opens its tab even if the address has a stale one. The card of the link is marked
+  `.tgt` (outlined, not by `:target`: a card drawn after the page loaded gets no `:target`), brought into view and focused — on the first
+  draw and on every step to another question (the `#` changes: `popstate` in the shell, `hashchange` in a page); a link to a question that
+  is not in the list (another filter, a removed one) gets a line saying so and, with filters on, "show it".
 - **Open** — grouped by addressee: "To me" first, "plan owner" second, people by name; inside — oldest on top, the group has "waiting longest —
   N days". Answered and dropped — newest on top.
 - **Filters** — plan, addressee (`to`: a person or `owner`), "only to me" (`mine=1`); `who` (the asker) — only through the address; selection on
@@ -1415,7 +1419,10 @@ the tab, the page picks it, and the counters are needed for both. Model and righ
   the answer, redirect — the addressee or the plan owner; drop and reopen — also the asker; a plan without an owner and a local base without an
   account — everyone. A server error — at the card.
 - The card just worked on stays on its tab until a move; typed and unfolded content survives a poll update; after a write the screen updates
-  at once. A page without writes (local `serve --host` on a non-loopback address) has the mark "answer — with the aiplan answer command".
+  at once. A write recorded from the page is said at the card at once ("recorded: …" — the option, one's text, the reason, the addressee),
+  and the card has no answer controls until a view read after the write shows it (a second click cannot write twice); a poll asked before
+  the write is dropped when it answers and the fresh read follows it at once. A page without writes (local `serve --host` on a non-loopback
+  address) has the mark "answer — with the aiplan answer command".
 
 ### Pilots screen
 

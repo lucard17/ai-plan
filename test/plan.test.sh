@@ -3105,6 +3105,21 @@ if ready "$qport" "$qpid" "serve of questions"; then
     expect "serve: a trailing slash in the events route — 404" "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"ev":"start"}' "$QU/api/plans/qp/items/a/events/"
     expect "serve: boards are not a page write — 404"     "404" curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H "x-plan-write: $wtok" -H "origin: http://$QU" -d '{"space":"root","key":"x","title":"t"}' "$QU/api/boards"
     [ "$have_browser" = 1 ] && browser "http://$QU" questions /questions qp/Q-8 qp/Q-9 dropped=qp/Q-2
+    # links to a question and the confirmation of an answer (28.12): a link #q-<plan>-<n> marks the card .tgt (the :target of a card drawn after the
+    # page loaded is not relied on), brings it into view and focuses it — on the first draw and on a step to another question, to another tab;
+    # a link to a question that is not in the list is said. An answer written from the page is recorded at once ("recorded: …"), the answer
+    # controls are off until the fresh view shows it (one POST, not two); a failed read is said and retried; a poll in flight that answers with
+    # the old list is dropped and the fresh read follows at once
+    if [ "$have_browser" = 1 ]; then
+        for i in 1 2 3; do qq ask qp "filler question for the links check number $i: yes or no?" --option yes --option no >/dev/null; done
+        qq ask qp/a "answer target A: choose alpha or beta" --option alpha --option beta >/dev/null
+        qq ask qp/a "answer target B: choose gamma or delta" --option gamma --option delta >/dev/null
+        browser "http://$QU" qfocus '/questions?state=open#q-qp-14' q-qp-13 q-qp-8 q-ghost-99
+        curl -s "$QU/api/questions?state=all" > "$T/qold.json"
+        browser "http://$QU" qanswer '/questions?state=open&poll=60000' qp/Q-13 qp/Q-14 "$T/qold.json"
+        expect "qanswer: one answer record for Q-13 (a second click cannot write again)" "│ 1 │" qq sql --plan qp "select count(*) c from question_events where ev = 'answer' and question_uid = (select uid from questions where plan = 'qp' and n = 13)"
+        expect "qanswer: one answer record for Q-14 (the answer made while a poll was in flight)" "│ 1 │" qq sql --plan qp "select count(*) c from question_events where ev = 'answer' and question_uid = (select uid from questions where plan = 'qp' and n = 14)"
+    fi
     kill "$qpid" 2>/dev/null; wait "$qpid" 2>/dev/null
     # serve not on loopback (--host 0.0.0.0): any network client would get the page — it has no write token, a write is 403
     hport=$(freeport); PLAN_DB="$QD" "$P" serve --host 0.0.0.0 --port "$hport" >/dev/null 2>"$T/qserve0.err" & hpid=$!
