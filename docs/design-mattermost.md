@@ -19,7 +19,7 @@ This draft describes the production plugin. Facts marked *(to verify)* have not 
 
 | Part | What | Where it comes from |
 | --- | --- | --- |
-| Gateway (server, Go) | `/plugins/ai-plan/plan/*` → `aiplan serve --shared` with `x-service-key` + `x-acting-*` (+ `x-acting-user-locale`); strips client identity headers; buffers bodies (RPC has no Content-Length) | `mattermost/server` |
+| Gateway (server, Go) | `/plugins/ai-plan/plan/*` → `aiplan serve --shared` with `x-service-key` + `x-acting-*` (+ `x-acting-user-locale`); strips client identity headers; buffers bodies (RPC has no Content-Length); a canceled browser request (a dead RPC response stream, whose `Header()` is nil) is answered quietly and never panics the plugin process | `mattermost/server` |
 | Page tickets | `/plugins/ai-plan/token`: a 10-minute HMAC ticket for the session user, the page's bearer | proof |
 | Product page | product switcher entry → `/plan/…`, deep links | proof |
 | App Bar button | App Bar icon → the Questions page (centre; no right-hand panel) | proof |

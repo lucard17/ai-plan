@@ -156,7 +156,32 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// rpcSafeWriter: a response writer whose Header() is never nil. Over the plugin RPC the response goes through a stream
+// that Mattermost closes when the browser cancels the request; after that the RPC writer's Header() returns nil, and a
+// handler (http.Error, http.NotFound, writeJSON, the reverse proxy) calling Header().Set would panic on it and kill the
+// whole plugin process. A throwaway map absorbs those writes: the response is simply lost with the client.
+type rpcSafeWriter struct{ http.ResponseWriter }
+
+func (w rpcSafeWriter) Header() http.Header {
+	if h := w.ResponseWriter.Header(); h != nil {
+		return h
+	}
+	return http.Header{}
+}
+
+// Unwrap lets net/http's ResponseController reach Flush on the writer underneath (the reverse proxy flushes through it).
+func (w rpcSafeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Request) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			p.API.LogError("ai-plan: request handler panicked", "path", r.URL.Path, "err", fmt.Sprint(rec))
+		}
+	}()
+	p.serveHTTP(rpcSafeWriter{w}, r)
+}
+
+func (p *Plugin) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/token":
 		uid := r.Header.Get("Mattermost-User-Id") // a ticket is only ever minted for a Mattermost session
