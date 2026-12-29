@@ -162,8 +162,9 @@ expect "drop: the stage leaves ls" "Parallel"             sh -c "\"$P\" ls | gre
 "$P" review x --why "decide app!7 https://example.kaiten.ru/space/1/card/73584279" >/dev/null
 expect "hanging: waits for a decision" "waits for a decision (1)" "$P" hanging
 "$P" person bob "Bob" >/dev/null; "$P" set c --who bob >/dev/null
-a0=$("$P" show c | grep '"end"'); "$P" off 2026-11-01 2026-12-31 --who bob >/dev/null
-a1=$("$P" show c | grep '"end"'); [ "$a0" != "$a1" ] && ok "an assignee's own day off moves their stage" || bad "bob's day off did not move c: $a0"
+# the off day is the stage's own start day: the dates follow today, a fixed range would fall out of the stage's dates
+a0=$("$P" show c | grep '"end"'); cst=$("$P" show c | grep '"start"' | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1); "$P" off "$cst" "$cst" --who bob >/dev/null
+a1=$("$P" show c | grep '"end"'); [ "$a0" != "$a1" ] && ok "an assignee's own day off moves their stage" || bad "bob's day off on $cst did not move c: $a0"
 expect "set: assignee without person: refused" "no assignee" "$P" set a --who nobody
 expect "id <plan>/<key> instead of --plan" '"key": "c"' "$P" show ex/c
 # an address without a key gives a hint, not a stack: an empty address reached parameter binding and crashed the command
