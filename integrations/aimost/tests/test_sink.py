@@ -63,17 +63,25 @@ class SinkTest(unittest.TestCase):
         got = A.Sink().buttons(self.SPEC, 2, conn={"PLAN_PLUGIN": "ai-plan"})
         self.assertEqual(got, [
             {"name": "now", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "option": 1}}},
-            {"name": "later", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "option": 2}}}])
+            {"name": "later", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "option": 2}}},
+            {"name": "✍️ own answer", "integration": {"url": "/plugins/ai-plan/actions/answer", "context": {"v": 1, "q": "hash/Q-3", "part": 2, "custom": True}}}])
         long = A.Sink().buttons(self.SPEC, 1, conn={"PLAN_PLUGIN": "ai-plan"})[1]["name"]
         self.assertEqual(len(long), A.NAME_MAX)
         self.assertTrue(long.endswith("…"))
+
+    def test_the_own_answer_button_comes_after_the_options(self):
+        got = A.Sink().buttons(self.SPEC, 1, conn={"PLAN_PLUGIN": "ai-plan"})
+        self.assertEqual(got[0]["name"], "Postgres")
+        self.assertTrue(got[1]["name"].startswith("SQLite "))
+        self.assertEqual(got[2]["name"], "✍️ own answer")
+        self.assertEqual(got[2]["integration"]["context"], {"v": 1, "q": "hash/Q-3", "part": 1, "custom": True})
 
     def test_buttons_from_the_environment_as_ai_most_calls_them(self):
         import os
         old = os.environ.get("PLAN_PLUGIN")
         os.environ["PLAN_PLUGIN"] = "ai-plan"
         try:
-            self.assertEqual(len(A.Sink().buttons(self.SPEC, 1)), 2)
+            self.assertEqual(len(A.Sink().buttons(self.SPEC, 1)), 3)
         finally:
             os.environ.pop("PLAN_PLUGIN") if old is None else os.environ.__setitem__("PLAN_PLUGIN", old)
 

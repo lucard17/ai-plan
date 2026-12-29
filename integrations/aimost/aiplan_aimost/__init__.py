@@ -12,8 +12,9 @@
   PLAN_WAITING_S seconds (300).
 
 - Buttons: with ``PLAN_PLUGIN`` set (the bridge's environment or the connection; the aiplan Mattermost plugin's id, ``ai-plan``), ``buttons`` gives each
-  option a button whose action is the plugin's ``/plugins/<id>/actions/answer``: the plugin writes the answer as the person who
-  pressed and marks the post ``done`` (ai-most then does not call ``answer``). Without it — ai-most's own buttons, and
+  option a button whose action is the plugin's ``/plugins/<id>/actions/answer``, and one more button "own answer" (``custom``) that
+  makes the plugin open a dialog for a free text: the plugin writes the answer as the person who pressed and marks the post
+  ``done`` (ai-most then does not call ``answer``). Without it — ai-most's own buttons, and
   ``answer`` writes under the connection's account (docs/design-mattermost.md, "The button contract").
 
 Enable: install this package next to ai-most (``pip install ./integrations/aimost``) and list ``plan`` in the connection's
@@ -32,13 +33,14 @@ import time
 from .read_rule import read_rule
 
 NAME = "plan"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 KINDS = ("answer_sink",)
 
 QID = re.compile(r"[a-z0-9][a-z0-9_.~-]*/Q-\d+")
 CONN_KEYS = ("PLAN_URL", "PLAN_TOKEN", "PLAN_DB", "PLAN_BIN")
 PLUGIN_ID = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
 NAME_MAX = 60   # a button label
+CUSTOM = "✍️ own answer"   # the button of one's own text; the plugin opens a dialog for it (its context carries "custom")
 
 
 def waiting_s() -> float:
@@ -69,7 +71,8 @@ class Sink:
 
     def buttons(self, spec, part, conn=None):
         """Buttons of item ``part`` (from 1) that the aiplan plugin answers; ``None`` — ai-most's own buttons. ai-most calls
-        ``buttons(spec, part)``: ``PLAN_PLUGIN`` comes from the connection when given, else from the bridge's environment."""
+        ``buttons(spec, part)``: ``PLAN_PLUGIN`` comes from the connection when given, else from the bridge's environment.
+        Each option gets a button, and the last one is "own answer" (``custom``): the plugin opens a dialog for the text."""
         pid = (conn.get("PLAN_PLUGIN") if conn is not None else None) or os.environ.get("PLAN_PLUGIN") or ""
         ref = spec.get("ref") or ""
         parts = spec.get("parts") or []
@@ -79,8 +82,11 @@ class Sink:
         if not opts:
             return None
         cut = lambda t: t if len(t) <= NAME_MAX else t[:NAME_MAX - 1] + "…"
-        return [{"name": cut(" ".join(o.split())) or str(m), "integration": {"url": f"/plugins/{pid}/actions/answer",
-                 "context": {"v": 1, "q": ref, "part": part, "option": m}}} for m, o in enumerate(opts, 1)]
+        url = f"/plugins/{pid}/actions/answer"
+        out = [{"name": cut(" ".join(o.split())) or str(m), "integration": {"url": url,
+                "context": {"v": 1, "q": ref, "part": part, "option": m}}} for m, o in enumerate(opts, 1)]
+        out.append({"name": CUSTOM, "integration": {"url": url, "context": {"v": 1, "q": ref, "part": part, "custom": True}}})
+        return out
 
     def answer(self, conn, q, part, a, title, ref=None):
         from aimost.plugins import SinkRefused

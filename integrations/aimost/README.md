@@ -19,6 +19,9 @@ commands are refused by the bridge.
 Tests: `python3 -m unittest discover -s tests -t .` (no aiplan, no ai-most needed).
 
 With aiplan behind its Mattermost plugin, set `PLAN_PLUGIN=ai-plan` in the bridge's environment (or the connection): the
-question's buttons then call the plugin, which writes the answer **as the person who pressed** and marks the post, so the
-bridge does not call `aiplan answer` (docs/design-mattermost.md, "The button contract"; needs ai-most 0.1.3+). Without it,
-the answer is written under the connection's account, and the text names the person who pressed the button.
+question's buttons then call the plugin, which writes the answer **as the person who pressed**, marks the post and draws the
+card as answered at once, so the bridge does not call `aiplan answer` (docs/design-mattermost.md, "The button contract"; needs
+ai-most 0.1.3+). Each option gets a button, and after them "✍️ own answer": that button opens a dialog for a free text, which
+the plugin writes to aiplan the same way (the button needs the plugin with the own-answer dialog, the plugin of ai-plan
+0.7.0; with an older plugin it answers with an error). Without the plugin, the answer is written under the connection's
+account, and the text names the person who pressed the button.

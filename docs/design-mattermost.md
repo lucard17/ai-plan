@@ -85,8 +85,21 @@ interactive message action:
 - ai-most's side (v0.1.3): the sink's `buttons(spec, part) -> [action] | None` (part from 1; `q` comes from `spec["ref"]`;
   an action is `{name, integration: {url, context}}`, the core sets `id` and `type`). The buttons are kept in
   `<prefix>_ask.parts[i].actions` (the server hides `integration` from the API's attachments). The post must come from the
-  connection's bot. ai-most redraws the post after a `done` mark, so the plugin only merges the mark and does not redraw.
-- A free-text answer and "open in aiplan" are links to the panel (`/plan/questions?q=<plan>/Q-<n>`), not actions.
+  connection's bot. ai-most redraws the post after a `done` mark. When the mark completes the question (every part answered)
+  the plugin draws the card as answered in the same update (the answer instead of the buttons, in the layout of ai-most's
+  `questions.render`), so the card changes at the press and not when the bridge's pass redraws it; a redraw the bridge asks
+  for afterwards is refused as an edit, and the answer event and the registry record are already written. A part of a
+  multi-part question is not drawn by the plugin: the card keeps its content (a card edited by the plugin would no longer
+  pass ai-most's "unedited" check, which its declining, deadline closing and "ask about" still need while the question is
+  open) and the bridge redraws it on its pass.
+- **Own answer** (`custom`): the sink's buttons end with one more action, `"✍️ own answer"`, context
+  `{"v": 1, "q": "<plan>/Q-<n>", "part": N, "custom": true}` (no option). The press opens an interactive dialog (plugin API
+  `OpenInteractiveDialog`, trigger from the action request) that submits to the plugin route `/plugins/<plugin id>/answer-dialog`;
+  the dialog's state is a one-time random token kept in the plugin KV (`dlg:<token>`, one hour), holding the question part, the
+  post and the person it was opened for — only that person's submission is taken. The text is written as
+  `{parts: [{n, text}]}` as the person, recorded and marked like an option press (the mark carries `text` instead of `option`,
+  the record answers `text` to the bridge's question), and the card is drawn as answered: `✅ **«text»** — @who`.
+- "Open in aiplan" is a link to the panel (`/plan/questions?q=<plan>/Q-<n>`), not an action.
 
 ## Delivery of questions
 
